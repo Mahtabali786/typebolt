@@ -1,6 +1,108 @@
+import {
+  changePasswordRequestSchema,
+  forgotPasswordRequestSchema,
+  loginRequestSchema,
+  registerRequestSchema,
+  resetPasswordRequestSchema,
+  usernameAvailabilityQuerySchema,
+  verifyEmailRequestSchema,
+  type AuthSession,
+} from "@typinglab/shared";
+import type { Request, Response } from "express";
+
 import { handle } from "../../utils/http/handler.js";
-import { getSession } from "./auth.service.js";
+import { clearAuthCookies, readRefreshToken, setAuthCookies } from "./auth.cookies.js";
+import {
+  changePassword,
+  checkUsername,
+  getSession,
+  login,
+  logout,
+  logoutEverywhere,
+  refresh,
+  register,
+  requestPasswordReset,
+  resendVerification,
+  resetPassword,
+  verifyEmail,
+  type AuthResult,
+  type ClientMeta,
+} from "./auth.service.js";
+
+const ACCEPTED = { accepted: true } as const;
+
+function clientMeta(req: Request): ClientMeta {
+  return { userAgent: req.get("user-agent") ?? null, ipAddress: req.ip ?? null };
+}
+
+/** Puts the credentials in HTTP-only cookies; the body only describes the user. */
+function signedIn(res: Response, result: AuthResult): AuthSession {
+  setAuthCookies(res, result.tokens);
+  return { authenticated: true, user: result.user, canRefresh: false };
+}
 
 export const authController = {
-  session: handle({ auth: "optional" }, ({ auth }) => getSession(auth)),
+  session: handle({ auth: "optional" }, ({ auth, req }) =>
+    getSession(auth, readRefreshToken(req) !== undefined),
+  ),
+
+  usernameAvailability: handle({ query: usernameAvailabilityQuerySchema }, ({ query }) =>
+    checkUsername(query.username),
+  ),
+
+  register: handle({ body: registerRequestSchema, status: 201 }, async ({ body, req, res }) =>
+    signedIn(res, await register(body, clientMeta(req))),
+  ),
+
+  login: handle({ body: loginRequestSchema }, async ({ body, req, res }) =>
+    signedIn(res, await login(body, clientMeta(req))),
+  ),
+
+  refresh: handle({}, async ({ req, res }) => {
+    try {
+      return signedIn(res, await refresh(readRefreshToken(req), clientMeta(req)));
+    } catch (error) {
+      clearAuthCookies(res);
+      throw error;
+    }
+  }),
+
+  logout: handle({}, async ({ req, res }) => {
+    await logout(readRefreshToken(req));
+    clearAuthCookies(res);
+  }),
+
+  logoutEverywhere: handle({ auth: "required" }, async ({ auth, res }) => {
+    await logoutEverywhere(auth);
+    clearAuthCookies(res);
+  }),
+
+  verifyEmail: handle({ body: verifyEmailRequestSchema }, async ({ body }) => {
+    await verifyEmail(body.token);
+    return ACCEPTED;
+  }),
+
+  resendVerification: handle({ auth: "required", status: 202 }, async ({ auth }) => {
+    await resendVerification(auth);
+    return ACCEPTED;
+  }),
+
+  forgotPassword: handle({ body: forgotPasswordRequestSchema, status: 202 }, async ({ body }) => {
+    await requestPasswordReset(body.email);
+    return ACCEPTED;
+  }),
+
+  resetPassword: handle({ body: resetPasswordRequestSchema }, async ({ body, res }) => {
+    await resetPassword(body);
+    clearAuthCookies(res);
+    return ACCEPTED;
+  }),
+
+  changePassword: handle(
+    { body: changePasswordRequestSchema, auth: "required" },
+    async ({ body, auth }) => {
+      await changePassword(auth, body);
+      return ACCEPTED;
+    },
+  ),
 };

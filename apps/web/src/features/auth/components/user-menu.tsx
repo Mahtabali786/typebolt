@@ -1,0 +1,113 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+
+import { Avatar } from "@/components/ui/avatar";
+import { ButtonLink } from "@/components/ui/button";
+
+import { useAuth, useLogout } from "../api";
+
+/** Signed-in: avatar menu. Signed-out: sign-in links. Loading: a quiet placeholder. */
+export function UserMenu() {
+  const { user, isLoading } = useAuth();
+  const logout = useLogout();
+  const [open, setOpen] = useState(false);
+  const container = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: MouseEvent | KeyboardEvent) => {
+      if (
+        event instanceof KeyboardEvent
+          ? event.key === "Escape"
+          : !container.current?.contains(event.target as Node)
+      ) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, [open]);
+
+  if (isLoading)
+    return (
+      <span className="size-8 animate-pulse rounded-full bg-surface-muted" aria-hidden="true" />
+    );
+
+  if (!user) {
+    return (
+      <div className="flex items-center gap-1">
+        <ButtonLink href="/login" variant="ghost" className="h-9">
+          Sign in
+        </ButtonLink>
+        <ButtonLink href="/signup" className="h-9">
+          Get started
+        </ButtonLink>
+      </div>
+    );
+  }
+
+  return (
+    <div ref={container} className="relative">
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => {
+          setOpen((current) => !current);
+        }}
+        className="flex items-center gap-2 rounded-full p-0.5 pr-3 hover:bg-surface-muted"
+      >
+        <Avatar name={user.displayName} url={user.avatarUrl} size="sm" />
+        <span className="hidden text-sm font-medium sm:inline">{user.displayName}</span>
+      </button>
+      {open && (
+        <div
+          role="menu"
+          className="absolute right-0 z-20 mt-2 w-56 rounded-xl border border-border bg-surface p-1.5 shadow-lg"
+        >
+          <div className="px-2.5 py-2 text-xs text-fg-muted">
+            Signed in as <span className="font-medium text-fg">@{user.username}</span>
+          </div>
+          {[
+            { href: "/settings/profile", label: "Profile" },
+            { href: "/settings/account", label: "Account & security" },
+            { href: "/settings/typing", label: "Settings" },
+          ].map((item) => (
+            <Link
+              key={item.href}
+              role="menuitem"
+              href={item.href}
+              onClick={() => {
+                setOpen(false);
+              }}
+              className="block rounded-md px-2.5 py-2 text-sm hover:bg-surface-muted"
+            >
+              {item.label}
+            </Link>
+          ))}
+          <button
+            type="button"
+            role="menuitem"
+            disabled={logout.isPending}
+            onClick={async () => {
+              // Sign-out always clears local state (even if the request fails), then goes home;
+              // protected pages skip their sign-in redirect while it is in progress.
+              await logout.mutateAsync().catch(() => undefined);
+              // Full load: discards every in-memory trace of the account, then shows home.
+              window.location.replace("/");
+            }}
+            className="block w-full rounded-md px-2.5 py-2 text-left text-sm text-error hover:bg-surface-muted"
+          >
+            {logout.isPending ? "Signing out…" : "Sign out"}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

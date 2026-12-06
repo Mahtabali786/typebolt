@@ -1,3 +1,4 @@
+import { CSRF_HEADER } from "@typinglab/shared";
 import cors from "cors";
 
 import { env } from "../config/env.js";
@@ -16,7 +17,7 @@ export const corsMiddleware = cors({
   },
   credentials: true,
   methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
-  allowedHeaders: ["Content-Type", "Authorization", REQUEST_ID_HEADER],
+  allowedHeaders: ["Content-Type", "Authorization", REQUEST_ID_HEADER, CSRF_HEADER],
   exposedHeaders: [REQUEST_ID_HEADER, "RateLimit", "RateLimit-Policy", "Retry-After"],
   maxAge: 600,
 });

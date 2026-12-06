@@ -1,32 +1,105 @@
-import type { CurrentUser, PublicProfile } from "@typinglab/shared";
+import type {
+  CurrentUser,
+  PublicProfile,
+  UpdateProfileRequest,
+  UpdateUserPreferencesRequest,
+  UpdateUserSettingsRequest,
+  UserPreferences,
+  UserSettings,
+} from "@typinglab/shared";
 
 import type { AuthContext } from "../../types/auth.js";
 import { HttpError } from "../../utils/http-error.js";
-import { usersRepository } from "./users.repository.js";
+import { definedOnly } from "../../utils/http/filters.js";
+import { deleteAvatarFile, storeAvatar } from "./users.avatar.js";
+import { usersRepository, type PreferencesRow, type SettingsRow } from "./users.repository.js";
 
+async function requireActiveUser(userId: string) {
+  const user = await usersRepository.findWithProfile(userId);
+  if (user?.status !== "ACTIVE" || !user.profile) throw HttpError.notFound("User");
+  return { ...user, profile: user.profile };
+}
+
+/** Private view: only ever returned to the owner (it contains the email address). */
 export async function getCurrentUser(auth: AuthContext): Promise<CurrentUser> {
-  const user = await usersRepository.findWithProfile(auth.userId);
-  if (user?.status !== "ACTIVE") throw HttpError.notFound("User");
+  const user = await requireActiveUser(auth.userId);
   return {
     id: user.id,
     email: user.email,
     username: user.username,
     role: user.role,
     emailVerified: user.emailVerifiedAt !== null,
+    hasPassword: user.passwordHash !== null,
     createdAt: user.createdAt.toISOString(),
-    profile: user.profile && {
+    profile: {
       displayName: user.profile.displayName,
+      bio: user.profile.bio,
       avatarUrl: user.profile.avatarUrl,
       countryCode: user.profile.countryCode,
+      location: user.profile.location,
       visibility: user.profile.visibility,
       xp: user.profile.xp,
     },
   };
 }
 
+/** Users can only edit their own profile: the id comes from the verified token, never the request. */
+export async function updateProfile(
+  auth: AuthContext,
+  input: UpdateProfileRequest,
+): Promise<CurrentUser> {
+  await requireActiveUser(auth.userId);
+  await usersRepository.updateProfile(auth.userId, definedOnly(input));
+  return getCurrentUser(auth);
+}
+
+export async function setAvatar(
+  auth: AuthContext,
+  contentType: string | undefined,
+  body: unknown,
+): Promise<CurrentUser> {
+  await requireActiveUser(auth.userId);
+  const url = await storeAvatar(auth.userId, contentType, body);
+  const previous = await usersRepository.replaceAvatar(auth.userId, url);
+  await deleteAvatarFile(previous);
+  return getCurrentUser(auth);
+}
+
+export async function removeAvatar(auth: AuthContext): Promise<CurrentUser> {
+  await requireActiveUser(auth.userId);
+  const previous = await usersRepository.replaceAvatar(auth.userId, null);
+  await deleteAvatarFile(previous);
+  return getCurrentUser(auth);
+}
+
+const toSettings = (row: SettingsRow): UserSettings => row as UserSettings;
+const toPreferences = (row: PreferencesRow): UserPreferences => row as UserPreferences;
+
+export async function getSettings(auth: AuthContext): Promise<UserSettings> {
+  return toSettings(await usersRepository.getSettings(auth.userId));
+}
+
+export async function updateSettings(
+  auth: AuthContext,
+  input: UpdateUserSettingsRequest,
+): Promise<UserSettings> {
+  return toSettings(await usersRepository.updateSettings(auth.userId, definedOnly(input)));
+}
+
+export async function getPreferences(auth: AuthContext): Promise<UserPreferences> {
+  return toPreferences(await usersRepository.getPreferences(auth.userId));
+}
+
+export async function updatePreferences(
+  auth: AuthContext,
+  input: UpdateUserPreferencesRequest,
+): Promise<UserPreferences> {
+  return toPreferences(await usersRepository.updatePreferences(auth.userId, definedOnly(input)));
+}
+
 /**
  * Public profile, honouring the owner's visibility setting. Hidden profiles return 404
- * rather than 403 so their existence is not disclosed.
+ * rather than 403 so their existence is not disclosed. Never includes the email address.
  */
 export async function getPublicProfile(
   username: string,

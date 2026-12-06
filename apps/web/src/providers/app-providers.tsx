@@ -5,6 +5,7 @@ import { useState, type ReactNode } from "react";
 
 import { createQueryClient } from "@/lib/query-client";
 
+import { AuthProvider } from "./auth-provider";
 import { ThemeSync } from "./theme-sync";
 
 export function AppProviders({ children }: { children: ReactNode }) {
@@ -14,7 +15,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
   return (
     <QueryClientProvider client={queryClient}>
       <ThemeSync />
-      {children}
+      <AuthProvider>{children}</AuthProvider>
     </QueryClientProvider>
   );
 }

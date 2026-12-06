@@ -4,7 +4,7 @@ Typing tests, adaptive practice, a typing academy and real-time multiplayer race
 
 Architecture and roadmap: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Database design (ERD, every model, index and constraint): [docs/DATABASE.md](docs/DATABASE.md). REST API conventions and endpoints: [docs/API.md](docs/API.md).
 
-**Current state:** Phases 1–3 are done: the foundation, the complete database schema, and the backend API foundation (versioned `/api/v1`, a standard response envelope, validation, auth middleware, and initial routes for every module). Product features such as typing tests and sign-in come next.
+**Current state:** Phases 1–4 are done: the foundation, the database schema, the backend API foundation, and authentication and accounts. That covers sign-up and sign-in with HTTP-only cookie sessions, refresh-token rotation, email verification, password reset, CSRF protection, profiles, avatars, and typing, keyboard and appearance settings. Typing tests come next.
 
 ## Stack
 
@@ -24,7 +24,9 @@ apps/
       app/                 routes, layouts, global styles (design tokens)
       components/          app-wide UI (ui/ = primitives such as Button, SegmentedControl)
       features/<feature>/  api.ts (React Query hooks), components/, hooks/, lib/ (pure logic)
-      lib/                 api client, socket client, env, query client
+      lib/                 api client (CSRF + transparent refresh), socket client, env, query client
+      hooks/               shared hooks (useZodForm: forms validated by the shared schemas)
+      proxy.ts             edge redirect of signed-out visitors away from /settings
       providers/           client providers (React Query, theme sync)
       stores/              Zustand stores (client-only state)
   server/                  Express + Socket.IO API
@@ -84,7 +86,8 @@ npm run db:seed      # languages, English word set, current season, achievements
 npm run dev
 ```
 
-- Web: http://localhost:3000. The home page shows live API, database, realtime and clock-sync status.
+- Web: http://localhost:3000. The home page shows live API, database, realtime and clock-sync status. Create an account at `/signup`; settings live at `/settings`.
+- **Emails in development** (verification and password-reset links) are printed to the server log in the `npm run dev` output, not sent.
 - API: http://localhost:4000/api/v1/health
 
 ## Scripts (run from the repo root)
@@ -124,6 +127,11 @@ npm run dev
 | server | `ACCESS_TOKEN_TTL_SECONDS` | `900`                  | Access-token lifetime                     |
 | server | `RATE_LIMIT_WINDOW_MS` / `RATE_LIMIT_MAX` | `60000` / `300` | Per-IP request limit             |
 | server | `BODY_LIMIT`             | `100kb`                  | Maximum JSON body size                    |
+| server | `APP_URL`                | first `CORS_ORIGINS` entry | Web URL used in email links            |
+| server | `REFRESH_TOKEN_TTL_DAYS` | `30`                     | Refresh-token (session) lifetime          |
+| server | `COOKIE_SECURE`          | `true` in production     | `Secure` flag + `__Host-`/`__Secure-` cookie prefixes |
+| server | `COOKIE_SAME_SITE`       | `lax`                    | `none` requires `COOKIE_SECURE=true`      |
+| server | `UPLOAD_DIR`             | `uploads`                | Local avatar storage (git-ignored)        |
 | server | `LOG_LEVEL`              | `info`                   | `debug` · `info` · `warn` · `error`       |
 | server | `NODE_ENV`               | `development`            | `production` switches to JSON logs        |
 | web    | `API_URL`                | `http://localhost:4000`  | Target of the `/api` proxy (server-side)  |

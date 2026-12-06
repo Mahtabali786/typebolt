@@ -1,6 +1,7 @@
 import { Router } from "express";
 
 import { authenticate } from "./middleware/authenticate.js";
+import { csrfProtection } from "./middleware/csrf.js";
 import { apiRateLimiter } from "./middleware/rate-limit.js";
 import { achievementsRoutes } from "./modules/achievements/achievements.routes.js";
 import { adminRoutes } from "./modules/admin/admin.routes.js";
@@ -13,6 +14,7 @@ import { lessonsRoutes } from "./modules/lessons/lessons.routes.js";
 import { matchmakingRoutes } from "./modules/matchmaking/matchmaking.routes.js";
 import { practiceRoutes } from "./modules/practice/practice.routes.js";
 import { typingRoutes } from "./modules/typing/typing.routes.js";
+import { avatarsRoutes } from "./modules/users/avatars.routes.js";
 import { usersRoutes } from "./modules/users/users.routes.js";
 
 /** Versioned REST API, mounted at API_PREFIX (/api/v1). */
@@ -20,7 +22,10 @@ export function createApiRouter(): Router {
   const api = Router();
   // Health is exempt from rate limiting so load-balancer probes never get throttled.
   api.use("/health", healthRoutes);
+  // Public, immutable images: served before rate limiting, auth and CSRF.
+  api.use("/avatars", avatarsRoutes);
   api.use(apiRateLimiter);
+  api.use(csrfProtection);
   api.use(authenticate);
   api.use("/auth", authRoutes);
   api.use("/users", usersRoutes);

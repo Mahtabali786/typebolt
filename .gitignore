@@ -15,3 +15,6 @@ npm-debug.log*
 .DS_Store
 .vscode/*
 !.vscode/extensions.json
+
+# Local user uploads (avatars)
+apps/server/uploads/

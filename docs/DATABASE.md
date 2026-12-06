@@ -323,3 +323,8 @@ Prisma has no syntax for CHECK constraints, so they are appended to the migratio
 | `friendships_canonical_pair` | `user_low_id < user_high_id` and requester ∈ pair |
 | `user_profiles_xp_non_negative` | `xp ≥ 0` |
 | `user_profiles_country_code` | two upper-case letters when present |
+| `users_username_format` | handle is `^[a-z0-9_]{3,24}$` (migration `identity_constraints`) |
+| `users_email_lowercase` | `email = lower(email)`, so `UNIQUE` is effectively case-insensitive |
+| `user_profiles_text_lengths` | display name 1–40, bio ≤ 280, location ≤ 80, matching the shared validation constants |
+| `user_settings_default_duration` | default test duration 5–3600 s |
+| `auth_sessions_expiry_after_creation` / `verification_tokens_expiry_after_creation` | credentials expire after they are issued |

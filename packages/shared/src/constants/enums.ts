@@ -88,3 +88,15 @@ export const ACHIEVEMENT_CATEGORIES = [
   "SOCIAL",
 ] as const;
 export type AchievementCategory = (typeof ACHIEVEMENT_CATEGORIES)[number];
+
+export const THEME_PREFERENCES = ["LIGHT", "DARK", "SYSTEM"] as const;
+export type ThemePreference = (typeof THEME_PREFERENCES)[number];
+
+export const CARET_STYLES = ["UNDERLINE", "BAR", "BLOCK"] as const;
+export type CaretStyle = (typeof CARET_STYLES)[number];
+
+export const TEXT_SIZES = ["SMALL", "MEDIUM", "LARGE"] as const;
+export type TextSize = (typeof TEXT_SIZES)[number];
+
+export const BOARD_MODES = ["GUIDE", "HEAT", "MINIMAL", "OFF"] as const;
+export type BoardMode = (typeof BOARD_MODES)[number];

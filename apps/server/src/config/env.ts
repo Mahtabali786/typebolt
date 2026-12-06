@@ -41,8 +41,36 @@ const envSchema = z
       .string()
       .regex(/^\d+(b|kb|mb)$/i)
       .default("100kb"),
+
+    /** Public URL of the web app, used to build links in emails. Defaults to the first CORS origin. */
+    APP_URL: z.url().optional(),
+    REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(30),
+    /**
+     * Cookie `Secure` flag. Defaults to on in production. Must be on for SameSite=None.
+     * When on, cookies use the __Host- / __Secure- prefixes, which browsers only accept over HTTPS.
+     */
+    COOKIE_SECURE: z
+      .enum(["true", "false"])
+      .transform((value) => value === "true")
+      .optional(),
+    /** "lax" suits the same-site deployment (web proxies /api); "none" only for cross-site APIs. */
+    COOKIE_SAME_SITE: z.enum(["lax", "strict", "none"]).default("lax"),
+    /** Directory for user uploads (avatars) when using local file storage. */
+    UPLOAD_DIR: z.string().min(1).default("uploads"),
   })
+  .transform((value) => ({
+    ...value,
+    APP_URL: value.APP_URL ?? value.CORS_ORIGINS[0] ?? "http://localhost:3000",
+    COOKIE_SECURE: value.COOKIE_SECURE ?? value.NODE_ENV === "production",
+  }))
   .superRefine((value, ctx) => {
+    if (value.COOKIE_SAME_SITE === "none" && !value.COOKIE_SECURE) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["COOKIE_SAME_SITE"],
+        message: "SameSite=None requires COOKIE_SECURE=true",
+      });
+    }
     if (value.NODE_ENV === "production" && value.JWT_ACCESS_SECRET.startsWith(DEV_SECRET_PREFIX)) {
       ctx.addIssue({
         code: "custom",

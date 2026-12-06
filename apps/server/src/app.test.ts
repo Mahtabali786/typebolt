@@ -95,7 +95,7 @@ describe("module routes", () => {
       const body = dataEnvelope(authSessionSchema).parse(
         await (await fetch(api("/auth/session"), { headers })).json(),
       );
-      expect(body.data).toEqual({ authenticated: false, user: null });
+      expect(body.data).toEqual({ authenticated: false, user: null, canRefresh: false });
     }
   });
 

@@ -13,13 +13,13 @@ CREATE FUNCTION pg_temp.expect_ok(label text, stmt text) RETURNS text LANGUAGE p
 BEGIN EXECUTE stmt; RETURN 'PASS  ' || label; END $$;
 
 -- Valid baseline data
-INSERT INTO languages (code,name,native_name,direction) VALUES ('en','English','English','LTR');
+INSERT INTO languages (code,name,native_name,direction) VALUES ('en','English','English','LTR') ON CONFLICT (code) DO NOTHING;
 INSERT INTO users (id,email,username,updated_at) VALUES
  ('00000000-0000-7000-8000-000000000001','a@x.test','alice',now()),
  ('00000000-0000-7000-8000-000000000002','b@x.test','bob',now());
 INSERT INTO user_profiles (user_id,display_name,updated_at) VALUES ('00000000-0000-7000-8000-000000000001','Alice',now());
 INSERT INTO user_settings (user_id,updated_at) VALUES ('00000000-0000-7000-8000-000000000001',now());
-INSERT INTO word_sets (id,slug,name,language_code,words,updated_at) VALUES ('00000000-0000-7000-8000-0000000000a1','english-200','English 200','en','{the,be}',now());
+INSERT INTO word_sets (id,slug,name,language_code,words,updated_at) VALUES ('00000000-0000-7000-8000-0000000000a1','check-words','Check words','en','{the,be}',now());
 INSERT INTO typing_tests (id,mode,language_code,duration_seconds,word_set_id,seed,content,config_key)
  VALUES ('00000000-0000-7000-8000-0000000000b1','TIME','en',30,'00000000-0000-7000-8000-0000000000a1',1,'the be','time:30:en:standard:p0:n0');
 INSERT INTO typing_attempts (id,user_id,test_id,context,status,expires_at,completed_at)
@@ -29,7 +29,7 @@ INSERT INTO typing_results (attempt_id,wpm,raw_wpm,accuracy,consistency,correct_
 INSERT INTO personal_records (id,user_id,config_key,result_id,updated_at) VALUES ('00000000-0000-7000-8000-0000000000d1','00000000-0000-7000-8000-000000000001','time:30:en:standard:p0:n0','00000000-0000-7000-8000-0000000000c1',now());
 INSERT INTO attempt_replays (attempt_id,keystrokes) VALUES ('00000000-0000-7000-8000-0000000000c1','\x00');
 INSERT INTO daily_challenges (id,starts_on,title,description,language_code,test_config,criteria) VALUES ('00000000-0000-7000-8000-0000000000e1','2026-12-06','t','d','en','{}','{}');
-INSERT INTO seasons (id,number,name,starts_at,ends_at) VALUES ('00000000-0000-7000-8000-0000000000f1',4,'Season 4',now(),now()+interval '90 days');
+INSERT INTO seasons (id,number,name,starts_at,ends_at) VALUES ('00000000-0000-7000-8000-0000000000f1',9004,'Season 4',now(),now()+interval '90 days');
 
 SELECT pg_temp.expect_ok  ('challenge attempt with matching owner', $s$INSERT INTO challenge_attempts (attempt_id,challenge_id,user_id,passed) VALUES ('00000000-0000-7000-8000-0000000000c1','00000000-0000-7000-8000-0000000000e1','00000000-0000-7000-8000-000000000001',true)$s$);
 SELECT pg_temp.expect_fail('challenge attempt user must own the attempt (composite FK)', $s$INSERT INTO challenge_attempts (attempt_id,challenge_id,user_id,passed) VALUES ('00000000-0000-7000-8000-0000000000c1','00000000-0000-7000-8000-0000000000e1','00000000-0000-7000-8000-000000000002',true)$s$);
@@ -53,6 +53,11 @@ SELECT pg_temp.expect_ok  ('canonical friend pair', $s$INSERT INTO friendships (
 SELECT pg_temp.expect_fail('requester outside pair', $s$UPDATE friendships SET requester_id = '00000000-0000-7000-8000-000000000009'$s$);
 SELECT pg_temp.expect_fail('country code lower-case', $s$UPDATE user_profiles SET country_code = 'pk'$s$);
 SELECT pg_temp.expect_fail('negative xp', $s$UPDATE user_profiles SET xp = -1$s$);
+SELECT pg_temp.expect_fail('username must be lower-case handle', $s$UPDATE users SET username = 'Alice' WHERE username = 'alice'$s$);
+SELECT pg_temp.expect_fail('email must be lower-case', $s$UPDATE users SET email = 'A@x.test' WHERE username = 'alice'$s$);
+SELECT pg_temp.expect_fail('display name length', $s$UPDATE user_profiles SET display_name = ''$s$);
+SELECT pg_temp.expect_fail('default duration range', $s$UPDATE user_settings SET default_duration_seconds = 4$s$);
+SELECT pg_temp.expect_fail('session must expire after creation', $s$INSERT INTO auth_sessions (id,user_id,token_hash,family_id,expires_at,created_at) VALUES ('00000000-0000-7000-8000-000000000401','00000000-0000-7000-8000-000000000001','h1','00000000-0000-7000-8000-000000000402',now(),now())$s$);
 SELECT pg_temp.expect_fail('Restrict: delete word set used by a test', $s$DELETE FROM word_sets$s$);
 SELECT pg_temp.expect_fail('Restrict: delete test with attempts', $s$DELETE FROM typing_tests$s$);
 SELECT pg_temp.expect_fail('Restrict: delete season with ratings/competitions', $s$DELETE FROM seasons$s$);

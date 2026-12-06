@@ -21,11 +21,14 @@ Every response carries `X-Request-Id`: a caller-supplied id if it is safe (8–6
 |---|---|---|
 | `BAD_REQUEST` | 400 | Malformed JSON or other unparseable input |
 | `UNAUTHORIZED` | 401 | No token, or the token is invalid |
+| `INVALID_CREDENTIALS` | 401 | Sign-in failed. One message for unknown accounts and wrong passwords |
 | `TOKEN_EXPIRED` | 401 | A valid token whose time has passed; the client should refresh |
-| `FORBIDDEN` | 403 | Authenticated but the role is not allowed |
+| `FORBIDDEN` | 403 | Authenticated but the role is not allowed, or the account is suspended |
+| `CSRF_INVALID` | 403 | A cookie-authenticated write without a matching `X-CSRF-Token`, or from a disallowed `Origin` |
 | `NOT_FOUND` | 404 | Unknown route or resource, including profiles hidden by privacy settings (so their existence isn't disclosed) |
-| `CONFLICT` | 409 | Reserved for uniqueness conflicts |
-| `PAYLOAD_TOO_LARGE` | 413 | Body over `BODY_LIMIT` |
+| `CONFLICT` | 409 | Email or username already registered (`details` names the field); email already verified |
+| `PAYLOAD_TOO_LARGE` | 413 | Body over `BODY_LIMIT` (avatars: over 1 MB) |
+| `UNSUPPORTED_MEDIA_TYPE` | 415 | Avatar that is not a real PNG, JPEG or WebP |
 | `VALIDATION_FAILED` | 422 | `details` lists **every** invalid field as `{ path: "query.pageSize", message }` |
 | `RATE_LIMITED` | 429 | Over `RATE_LIMIT_MAX` per window; standard `RateLimit` / `Retry-After` headers |
 | `INTERNAL_ERROR` | 500 | A bug. In production the message is generic and details are only in the logs |
@@ -39,13 +42,42 @@ Every response carries `X-Request-Id`: a caller-supplied id if it is safe (8–6
 | enum filters | `status=A,B` or `status=A&status=B` | Unknown values give a 422 |
 | `from`, `to` | ISO date or date-time | Inclusive; `from` must not be after `to` |
 
-### Authentication
+### Authentication and sessions
 
-- The access token is a short-lived HS256 JWT (`ACCESS_TOKEN_TTL_SECONDS`, default 15 min). Its claims are `sub` (user id), `role`, and an optional `sid` (session id).
-- It is read from the HTTP-only cookie `tl_access` (browsers) or `Authorization: Bearer …` (API clients). The header wins if both are present.
-- `authenticate` runs on every route and never blocks. An invalid or expired token on a **public** route is treated as anonymous. Protected routes return 401 `UNAUTHORIZED` or `TOKEN_EXPIRED`.
-- Authorisation: `requireAuth`, `requireRole("ADMIN", …)`, or `handle({ auth: "required" }, …)`. The role comes from the token, so a role change takes effect within one token lifetime.
-- Sign-up, sign-in, refresh rotation and sign-out arrive in the authentication phase. The refresh-token storage (`AuthSession`) already exists.
+**Credentials live only in HTTP-only cookies**; page scripts never see them.
+
+| Cookie (dev name; production adds `__Host-` / `__Secure-`) | Contents | Scope |
+|---|---|---|
+| `tl_access` | HS256 JWT: `sub`, `role`, `sid` (`ACCESS_TOKEN_TTL_SECONDS`, default 15 min) | Path `/`, HTTP-only |
+| `tl_refresh` | Opaque 256-bit token, stored only as a SHA-256 hash (`REFRESH_TOKEN_TTL_DAYS`, default 30) | Path `/api/v1/auth`, HTTP-only |
+| `tl_session` | `1`: a marker so the web app's edge proxy can redirect signed-out visitors | Path `/`, HTTP-only |
+| `tl_csrf` | Double-submit CSRF token | Path `/`, **readable** by scripts (it is not a credential) |
+
+- **Cookie flags:** `Secure` follows `COOKIE_SECURE` (default on in production). When it is on, the `__Host-` and `__Secure-` prefixes stop subdomains or plain HTTP from planting cookies. `SameSite` is `COOKIE_SAME_SITE` (default `lax`, because the web app reaches the API same-site through its `/api` proxy). `none` is allowed only together with `Secure`.
+- **Bearer tokens:** API clients may send `Authorization: Bearer <access token>` instead of cookies. The header wins if both are present.
+- **Refresh rotation:** every `POST /auth/refresh` replaces the refresh token. All tokens descending from one sign-in form a *family*. Presenting an already-rotated token means it was copied, so the **whole family is revoked** (theft detection). The only exception is a 10-second grace window that tolerates two tabs refreshing at once. Expired or revoked tokens, and accounts that are suspended or deleted, get 401 and the cookies are cleared.
+- **Client behaviour:** the web client retries once after a refresh on any 401 from a non-auth endpoint. When the access cookie expires the browser drops it, so a stale session usually shows up as `UNAUTHORIZED` rather than `TOKEN_EXPIRED`. `GET /auth/session` returns `canRefresh: true` when only the refresh cookie remains, so a page load can restore the session first.
+- **Revocation:** sign-out revokes the device's token family. "Sign out everywhere", password reset and password change revoke the others. A change keeps the current device; a reset signs out every device. An access token stays valid until it expires (at most 15 minutes), and the role inside it is refreshed on rotation.
+- **Authorisation:** `authenticate` runs on every route and never blocks, so a bad token on a public route is treated as anonymous. Protected routes use `requireAuth`, `requireRole("ADMIN", …)` or `handle({ auth: "required" }, …)`. The user id always comes from the verified token, never from the request, so nobody can edit another account.
+
+**Passwords** are hashed with Argon2id (19 MiB memory, 2 iterations, 1 lane — OWASP's baseline). The rules favour length over composition: 10–128 characters. Login doesn't reveal whether an account exists: unknown accounts are checked against a dummy hash so they take the same time, and failures always return one message. A suspended account is reported only after the correct password has been given.
+
+**Email links** (verification valid 24 hours, password reset 30 minutes) carry a single-use 256-bit token, stored hashed. A new link replaces the outstanding one. Consuming a token is atomic, so two clicks can't both succeed. `POST /auth/password/forgot` returns 202 whether or not the email is registered. In development the mailer prints messages, including their links, to the server log; tests use an in-memory outbox.
+
+**CSRF:** unsafe methods are rejected with 403 `CSRF_INVALID` if the `Origin` header is present but not on the allow-list. If the request carries cookies, `X-CSRF-Token` must also match the `tl_csrf` cookie (compared in constant time). Cookie-less API clients aren't exposed to CSRF and skip the token check.
+
+**Rate limits (auth):**
+
+| Endpoint | Limit |
+|---|---|
+| Sign-in | 30 per 15 min per IP, **and** 10 per 15 min per account identifier |
+| Registration | 10 per hour per IP |
+| Forgot password | 10 per hour per IP, **and** 3 per hour per email |
+| Reset, verify, refresh, resend, password change, username check | per-IP limits |
+
+Under `NODE_ENV=test` the per-IP limits are multiplied by 100, because all test clients share 127.0.0.1. The per-account limits stay real so their behaviour is still tested.
+
+**Avatars:** `PUT /users/me/avatar` takes the raw image as the body (`Content-Type: image/png|jpeg|webp`, at most 1 MB). The declared type must match the file's real signature, so SVG, HTML and polyglot files are rejected. EXIF/GPS, XMP, IPTC and text metadata are stripped before storage. Files get server-generated names and are served from `GET /avatars/:file` with `nosniff`, `default-src 'none'; sandbox` and a one-year immutable cache. Storage sits behind a `FileStorage` interface: local disk in development (`UPLOAD_DIR`), an object store later.
 
 ### Security and limits
 
@@ -61,9 +93,26 @@ Every response carries `X-Request-Id`: a caller-supplied id if it is safe (8–6
 |---|---|---|
 | `GET /health` | — | Readiness: version, uptime, database status (`no-store`) |
 | `GET /health/live` | — | Liveness, with no dependency checks |
-| `GET /auth/session` | optional | `{ authenticated, user }`. A valid token for a missing or suspended user counts as signed out |
-| `GET /users/me` | required | The current account with its profile |
-| `GET /users/:username` | optional | Public profile, honouring `PUBLIC` / `FRIENDS` / `PRIVATE` |
+| `GET /auth/session` | optional | `{ authenticated, user, canRefresh }`. A valid token for a missing or suspended user counts as signed out. Also issues the CSRF cookie |
+| `GET /auth/username-availability` | — | `?username=`: `{ available, reason: taken\|invalid\|null, message }` |
+| `POST /auth/register` | — | `{ email, username, password }` → 201, signed in, verification email sent |
+| `POST /auth/login` | — | `{ identifier (email or username), password }` → session cookies |
+| `POST /auth/refresh` | refresh cookie | Rotates credentials |
+| `POST /auth/logout` | — | Revokes this device's family and clears cookies (204, idempotent) |
+| `POST /auth/logout-all` | required | Revokes every session (204) |
+| `POST /auth/email/verify` | — | `{ token }` from the email link |
+| `POST /auth/email/resend` | required | New verification link (202); 409 if already verified |
+| `POST /auth/password/forgot` | — | `{ email }` → always 202 |
+| `POST /auth/password/reset` | — | `{ token, password }`: sets the password, signs out everywhere and verifies the email |
+| `POST /auth/password/change` | required | `{ currentPassword, newPassword }`: signs out other devices |
+| `GET /users/me` | required | The current account (private: includes the email and `hasPassword`) |
+| `PATCH /users/me/profile` | required | `displayName`, `bio`, `location`, `countryCode`, `visibility`. Unknown keys rejected; an empty string clears optional text |
+| `PUT /users/me/avatar` | required | Raw image body (see Avatars) |
+| `DELETE /users/me/avatar` | required | Removes the avatar and its file |
+| `GET/PATCH /users/me/settings` | required | Typing and keyboard settings: mode, duration, language, caret, text size, layout, Grid Board, sound |
+| `GET/PATCH /users/me/preferences` | required | Theme, locale, time zone (validated IANA name), notification and privacy toggles |
+| `GET /avatars/:file` | — | Stored avatar image |
+| `GET /users/:username` | optional | Public profile, honouring `PUBLIC` / `FRIENDS` / `PRIVATE` (hidden profiles return 404). Never includes the email |
 | `GET /typing/words` | — | Seeded word list (`language`, `count`, `seed`) |
 | `GET /typing/attempts` | required | My attempts. Sort: `startedAt`, `wpm`, `accuracy`. Filters: `mode`, `context`, `status`, `from`, `to` |
 | `GET /analytics/summary` | required | Tests, average/best wpm, accuracy and typing time over `range=7d\|30d\|90d\|all` |
