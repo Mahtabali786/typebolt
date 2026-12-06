@@ -1,0 +1,36 @@
+{
+  "name": "@typinglab/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "TypingLab REST API and real-time (Socket.IO) server.",
+  "scripts": {
+    "dev": "node --watch --watch-preserve-output --import tsx src/server.ts",
+    "build": "prisma generate && tsc -p tsconfig.build.json",
+    "start": "node dist/server.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "postinstall": "prisma generate",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:deploy": "prisma migrate deploy",
+    "db:studio": "prisma studio"
+  },
+  "dependencies": {
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
+    "@typinglab/shared": "*",
+    "express": "^5.3.0",
+    "helmet": "^8.3.0",
+    "socket.io": "^4.8.4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^24.0.0",
+    "prisma": "7.10.1",
+    "socket.io-client": "^4.8.4",
+    "tsx": "^4.23.15",
+    "vitest": "^5.1.2"
+  }
+}

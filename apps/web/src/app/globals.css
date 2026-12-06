@@ -1,0 +1,76 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * TypingLab design tokens (sampled from the design system).
+ * Components use the semantic Tailwind names below (bg-surface, text-fg-muted, ...),
+ * never raw hex values, so light and dark themes stay in sync.
+ */
+:root {
+  --tl-bg: #f8f8f4;
+  --tl-surface: #fcfcfc;
+  --tl-surface-muted: #f0f0ec;
+  --tl-border: #e4e4e0;
+  --tl-fg: #111114;
+  --tl-fg-muted: #6b6b70;
+  --tl-fg-subtle: #a3a3a6;
+  --tl-accent: #3040f4;
+  --tl-accent-fg: #ffffff;
+  --tl-accent-soft: #ecf0fc;
+  --tl-success: #2e9e6a;
+  --tl-error: #e5484d;
+  --tl-warning: #d98a1c;
+}
+
+.dark {
+  --tl-bg: #0c0c10;
+  --tl-surface: #141418;
+  --tl-surface-muted: #1b1b21;
+  --tl-border: #24242e;
+  --tl-fg: #ededf0;
+  --tl-fg-muted: #9a9aa3;
+  --tl-fg-subtle: #5c5c66;
+  --tl-accent: #7480fc;
+  --tl-accent-fg: #0c0c10;
+  --tl-accent-soft: #181824;
+  --tl-success: #3cc58a;
+  --tl-error: #f06b70;
+  --tl-warning: #f0a940;
+}
+
+@theme inline {
+  --color-bg: var(--tl-bg);
+  --color-surface: var(--tl-surface);
+  --color-surface-muted: var(--tl-surface-muted);
+  --color-border: var(--tl-border);
+  --color-fg: var(--tl-fg);
+  --color-fg-muted: var(--tl-fg-muted);
+  --color-fg-subtle: var(--tl-fg-subtle);
+  --color-accent: var(--tl-accent);
+  --color-accent-fg: var(--tl-accent-fg);
+  --color-accent-soft: var(--tl-accent-soft);
+  --color-success: var(--tl-success);
+  --color-error: var(--tl-error);
+  --color-warning: var(--tl-warning);
+
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, monospace;
+
+  --radius-card: 0.75rem;
+}
+
+@layer base {
+  html {
+    @apply bg-bg text-fg antialiased;
+    font-feature-settings: "cv11", "ss01";
+  }
+
+  ::selection {
+    @apply bg-accent text-accent-fg;
+  }
+
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-accent;
+  }
+}

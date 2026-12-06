@@ -1,0 +1,44 @@
+{
+  "name": "typinglab",
+  "private": true,
+  "type": "module",
+  "description": "TypingLab \u2014 typing tests, training, academy and real-time races.",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "npm run build -w @typinglab/shared && concurrently --kill-others-on-fail -n shared,server,web -c gray,cyan,magenta \"npm:dev -w @typinglab/shared\" \"npm:dev -w @typinglab/server\" \"npm:dev -w @typinglab/web\"",
+    "build": "npm run build -w @typinglab/shared && npm run build -w @typinglab/server && npm run build -w @typinglab/web",
+    "start": "concurrently --kill-others-on-fail -n server,web -c cyan,magenta \"npm:start -w @typinglab/server\" \"npm:start -w @typinglab/web\"",
+    "typecheck": "npm run build -w @typinglab/shared && npm run typecheck --workspaces --if-present",
+    "lint": "eslint . --max-warnings=0",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "npm run test --workspaces --if-present",
+    "db:migrate": "npm run db:migrate -w @typinglab/server",
+    "db:generate": "npm run db:generate -w @typinglab/server",
+    "db:studio": "npm run db:studio -w @typinglab/server",
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm run test"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "concurrently": "^10.1.0",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "16.5.0",
+    "eslint-config-prettier": "^10.1.9",
+    "globals": "^16.4.0",
+    "prettier": "^3.10.2",
+    "prettier-plugin-tailwindcss": "^0.8.1",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.74.0"
+  },
+  "overrides": {
+    "ws": "^8.23.1",
+    "effect": "^3.22.6"
+  }
+}
