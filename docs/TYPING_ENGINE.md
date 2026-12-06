@@ -1,0 +1,117 @@
+# TypingLab — Typing engine specification
+
+The engine lives in [`packages/shared/src/engine/`](../packages/shared/src/engine/). It is pure TypeScript with no DOM or React. The web app drives it live, and the server will replay the recorded events to re-score a submission with the **same code**. Everything below is normative: the unit tests check these exact rules.
+
+## 1. Units: what a "character" is
+
+| Concept | Definition |
+|---|---|
+| **Character** | One **extended grapheme cluster** (`Intl.Segmenter`, granularity `grapheme`): what a reader sees as one character. `"بِ"` (beh + kasra), `"é"`, `"👩‍💻"` and `"क्षि"` are each **one** character, however many UTF-16 code units or code points they use. JavaScript string indices are never used to count or compare characters. |
+| **Normalisation** | Target text and input are normalised to **NFC** before comparison, so `"e" + U+0301` equals `"é"`. Whether a partly typed character is on track is compared in **NFD**. |
+| **Equality** | Exact match after NFC. **Capitalisation, punctuation, digits and symbols all count.** `"A" ≠ "a"`, `"," ≠ "،"`. |
+| **Word** | Target text is split into words on the ASCII space. Runs of spaces collapse and leading/trailing spaces are dropped. Any other character, including `\n`, `\t` and non-ASCII spaces, is an ordinary character inside a word. Text without spaces (e.g. Chinese) is therefore one long word, which still scores correctly. |
+| **Separator** | The space typed between words. It is a real character: it counts toward `correctChars` and toward keystrokes. |
+| **Standard word** | **5 characters**, including separators (the industry convention; `WORD_LENGTH`). It applies to every script, so speeds are comparable across languages. |
+
+## 2. Input model
+
+The engine consumes **edit actions**, not raw key codes. The browser adapter translates `beforeinput` and composition events into these actions.
+
+| Action | Effect |
+|---|---|
+| `insert(text, at)` | Text is split into characters and processed one by one. An IME commit such as `"你好"` or a whole word from an Android keyboard arrives as one `insert`. |
+| `deleteBackward(at)` | Removes the last **code point** if the last character ends in a combining mark (`\p{M}`), so that deleting a diacritic keeps its base letter (`"بِ"` → `"ب"`). Otherwise it removes the whole character (an emoji ZWJ sequence goes at once). |
+| `deleteWordBackward(at)` | Clears the current word. At the start of a word it behaves like `deleteBackward` and goes back into the previous word, clearing it. |
+| `pause(at)` / `resume(at)` | Only when `allowPause` is set. Input while paused resumes automatically. |
+
+**Combining input.** A diacritic typed as a separate keystroke joins the previous character, because the word's typed string is re-segmented after every insert. While a typed character is a strict code-point **prefix** of the target character (for example `"ب"` typed where `"بِ"` is expected), it is **pending**: neither correct nor incorrect yet. Starting the next character while one is still pending abandons it: that keystroke is incorrect, the abandoned character is scored as incorrect, and stop-on-error refuses the keystroke.
+
+**Space rules**
+
+- A space at the start of a word, with nothing typed yet, is **ignored** and is not a keystroke. This prevents accidental double spaces from skipping words.
+- Otherwise a space commits the word and moves to the next one. Characters of the target word that were never typed become **missed**.
+- A space on the last word finishes the test.
+
+**Backspace rules**
+
+- `allowBackspace: false` (the no-backspace challenge) rejects every delete.
+- At the start of a word, backspace moves back into the previous word only if `allowReturnToPreviousWord` is set (the default) **and** that word is not entirely correct. Correct words are locked.
+
+**Stop on error.** With `stopOnError`, an insert that would be incorrect (including an early space) is recorded as a keystroke error but **not applied**. The cursor stays until the right character is typed.
+
+## 3. Timing
+
+- **Clock.** Every action carries a timestamp from a **monotonic** clock: `performance.now()` or `event.timeStamp`, which share the same time origin. Wall-clock time (`Date.now()`) is never used, because it can jump. A timestamp earlier than the previous one is raised to the previous value.
+- **Start.** The clock starts at the **first insert** keystroke, even if stop-on-error rejects it.
+- **Elapsed time:** `elapsed(at) = at − startedAt − totalPausedTime`.
+- **Time mode:**
+  - The test finishes when `elapsed ≥ durationMs`, checked on every action and on `tick(now)`. It ends **exactly** at the boundary, so a late tick never stretches the test; inputs stamped after the end are rejected.
+  - `remaining = max(0, durationMs − elapsed)`.
+  - The text can be extended with `appendText()`. If the user types to the end of the text anyway, the test ends early.
+- **Words, quote and custom modes:**
+  - The test finishes when the last word reaches its full length (correct or not), unless the last character is still pending, or when a space is typed on the last word.
+  - The duration is the elapsed time at the finishing keystroke.
+- **Pause** is only possible with `allowPause` (practice and lessons). Paused time is excluded from every metric and from the speed history.
+
+## 4. Counts
+
+Counts come from the **final text state**: what the user actually left on screen.
+
+| Count | Definition |
+|---|---|
+| `correctChars` | Characters equal to the target at their position, **plus one per committed separator** |
+| `incorrectChars` | Characters at a target position that differ from the target (substitutions) |
+| `extraChars` | Characters typed beyond a word's length |
+| `missedChars` | Target characters never typed in a word that was committed early |
+| *pending* | A trailing partial character in the current word. Counted nowhere |
+
+Keystroke counts are kept **per keystroke**, at the moment of typing:
+
+| Count | Definition |
+|---|---|
+| `keystrokes` | Characters inserted (each character of an `insert`, including separators and inserts stop-on-error rejected, excluding ignored leading spaces). Deletes are not keystrokes. |
+| `correctKeystrokes` | Keystrokes that matched what was expected at that moment. A space is correct when the word has reached its full length. A character is correct when the character it produces equals, or is a prefix of, the target. |
+| `errors` | `keystrokes − correctKeystrokes`: every mistake made, **whether or not it was later corrected** |
+| `backspaces` | Accepted delete actions |
+
+## 5. Formulas
+
+With `minutes = durationMs / 60 000` and `W = 5`:
+
+| Metric | Formula | Corrected mistakes | Uncorrected mistakes |
+|---|---|---|---|
+| **WPM** (net, the headline) | `(correctChars / W) / minutes` | Not counted, but the time spent fixing them lowers WPM | Excluded: they contribute 0 |
+| **Raw WPM** | `(keystrokes / W) / minutes` | **Counted** (every character typed, including deleted ones) | Counted |
+| **CPM** | `correctChars / minutes` | As WPM | As WPM |
+| **Raw CPM** | `keystrokes / minutes` | As raw | As raw |
+| **Accuracy** | `100 × correctKeystrokes / keystrokes` (0 when there are no keystrokes) | **Counted as errors** | Counted as errors |
+| **Error count** | `errors` | Counted | Counted |
+| **Words completed** | Words committed (or finished last) that are **entirely** correct | Counted once fixed | Not counted |
+
+**Consistency** comes from the per-second raw speeds `r₁ … rₙ` in the speed history (§6):
+
+```
+μ = mean(r)
+σ = population standard deviation(r)
+c = σ / μ                                   (coefficient of variation)
+consistency = 100 × (1 − tanh(c + c³/3 + c⁵/5))
+```
+
+- `c = 0` gives exactly 100, and the score falls smoothly towards 0 as speed varies more.
+- It is 0 when there are no samples or `μ = 0`, and 100 for a single sample.
+
+## 6. Speed history
+
+- The history has one sample per **active** second (paused time excluded), `k = 1 … n`. The final partial second is included only if it lasted at least 500 ms; its rates use its real length.
+- Windows are half-open, `[start, end)`, so a keystroke exactly on a boundary belongs to the next second. Only a window that ends exactly at the end of the test includes that final instant.
+- `wpm_k`: **cumulative** net WPM at the end of second `k`, which is `correctChars` at that instant over the elapsed time. This is the line on the result chart.
+- `raw_k`: raw WPM **within** second `k` only: keystrokes in that second ÷ 5 ÷ the length of the second in minutes. It drives consistency.
+- `errors_k`: incorrect keystrokes in second `k` (the red dots on the chart).
+
+## 7. Per-key statistics
+
+For every keystroke where a target character was expected, statistics are kept per **expected** character: `presses`, `errors` and `totalLatencyMs`. Latency is the time since the previous keystroke and is not recorded for the first keystroke. These feed the result-page heatmap and, later, the daily `KeyPerformance` aggregates.
+
+## 8. Determinism and re-scoring
+
+The engine records every accepted action in an event log: inserts, deletes, pause, resume and appended text. `scoreEvents(config, events)` replays a log through a fresh engine and returns the same result as the live session; the tests check this. The server will use it to compute the official score from a submitted log, as described in ARCHITECTURE.md §8.1.

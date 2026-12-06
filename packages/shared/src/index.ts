@@ -17,3 +17,4 @@ export * from "./contracts/typing.js";
 export * from "./contracts/users.js";
 export * from "./content/words.js";
 export * from "./random.js";
+export * from "./engine/index.js";

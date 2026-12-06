@@ -4,7 +4,7 @@ Typing tests, adaptive practice, a typing academy and real-time multiplayer race
 
 Architecture and roadmap: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Database design (ERD, every model, index and constraint): [docs/DATABASE.md](docs/DATABASE.md). REST API conventions and endpoints: [docs/API.md](docs/API.md).
 
-**Current state:** Phases 1–4 are done: the foundation, the database schema, the backend API foundation, and authentication and accounts. That covers sign-up and sign-in with HTTP-only cookie sessions, refresh-token rotation, email verification, password reset, CSRF protection, profiles, avatars, and typing, keyboard and appearance settings. Typing tests come next.
+**Current state:** Phases 1–4 are done: the foundation, the database schema, the backend API foundation, and authentication and accounts. That covers sign-up and sign-in with HTTP-only cookie sessions, refresh-token rotation, email verification, password reset, CSRF protection, profiles, avatars, and typing, keyboard and appearance settings. Phase 5 adds the core typing engine ([docs/TYPING_ENGINE.md](docs/TYPING_ENGINE.md)) and a functional test page at `/test`. Its full designed experience comes next.
 
 ## Stack
 
@@ -43,7 +43,8 @@ apps/
       app.ts               builds the Express app (no listen, so tests can mount it)
       server.ts            HTTP + Socket.IO bootstrap, timeouts, graceful shutdown
 packages/
-  shared/                  Zod schemas, API/socket contracts, constants, word lists, seeded RNG
+  shared/                  Zod schemas, API/socket contracts, constants, word lists, seeded RNG,
+                           engine/ (the typing engine: Unicode-aware scoring, timing, replay)
 docs/
 docker-compose.yml         optional PostgreSQL + Redis
 ```
