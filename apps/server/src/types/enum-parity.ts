@@ -1,0 +1,29 @@
+/**
+ * Compile-time guard: the enum value lists exposed by @typinglab/shared must match the
+ * Prisma enums exactly. If either side changes without the other, `tsc` fails here.
+ */
+import type * as Shared from "@typinglab/shared";
+
+import type * as Db from "../generated/prisma/enums.js";
+
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+type Assert<T extends true> = T;
+
+export type EnumParity = [
+  Assert<Same<Shared.UserRole, Db.UserRole>>,
+  Assert<Same<Shared.ProfileVisibility, Db.ProfileVisibility>>,
+  Assert<Same<Shared.TestMode, Db.TestMode>>,
+  Assert<Same<Shared.TestVariant, Db.TestVariant>>,
+  Assert<Same<Shared.AttemptContext, Db.AttemptContext>>,
+  Assert<Same<Shared.AttemptStatus, Db.AttemptStatus>>,
+  Assert<Same<Shared.Difficulty, Db.Difficulty>>,
+  Assert<Same<Shared.ExerciseType, Db.ExerciseType>>,
+  Assert<Same<Shared.CourseCategory, Db.CourseCategory>>,
+  Assert<Same<Shared.LessonKind, Db.LessonKind>>,
+  Assert<Same<Shared.CompetitionType, Db.CompetitionType>>,
+  Assert<Same<Shared.CompetitionStatus, Db.CompetitionStatus>>,
+  Assert<Same<Shared.CompetitionVisibility, Db.CompetitionVisibility>>,
+  Assert<Same<Shared.ParticipantStatus, Db.ParticipantStatus>>,
+  Assert<Same<Shared.MatchmakingOutcome, Db.MatchmakingOutcome>>,
+  Assert<Same<Shared.AchievementCategory, Db.AchievementCategory>>,
+];

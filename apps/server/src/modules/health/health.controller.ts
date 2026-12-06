@@ -1,10 +1,12 @@
-import type { RequestHandler } from "express";
-
+import { handle } from "../../utils/http/handler.js";
 import { getHealth } from "./health.service.js";
 
 export const healthController = {
-  /** Always 200 so the web app can render a degraded state; `status` carries the verdict. */
-  get: (async (_req, res) => {
-    res.set("Cache-Control", "no-store").json(await getHealth());
-  }) satisfies RequestHandler,
+  /** Readiness: always 200 so dashboards can render a degraded state; `status` carries the verdict. */
+  get: handle({}, async ({ res }) => {
+    res.set("Cache-Control", "no-store");
+    return getHealth();
+  }),
+  /** Liveness: the process is up and serving requests (no dependency checks). */
+  live: handle({}, () => ({ status: "ok" as const })),
 };

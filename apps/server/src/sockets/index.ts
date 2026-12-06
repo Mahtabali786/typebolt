@@ -17,7 +17,7 @@ export type AppSocket = Socket<ClientToServerEvents, ServerToClientEvents>;
 export function createSocketServer(httpServer: HttpServer): AppServer {
   const io: AppServer = new Server(httpServer, {
     path: SOCKET_PATH,
-    cors: { origin: env.WEB_ORIGIN, credentials: true },
+    cors: { origin: env.CORS_ORIGINS, credentials: true },
     // Lets a briefly disconnected racer resume with the same socket state.
     connectionStateRecovery: { maxDisconnectionDuration: 15_000 },
   });

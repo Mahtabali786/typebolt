@@ -9,6 +9,11 @@ import { logger } from "./utils/logger.js";
 const httpServer = createServer(createApp());
 const io = createSocketServer(httpServer);
 
+// Bound slow or stalled clients (slowloris) and outlive typical load-balancer idle timeouts.
+httpServer.requestTimeout = 30_000;
+httpServer.headersTimeout = 15_000;
+httpServer.keepAliveTimeout = 65_000;
+
 httpServer.listen(env.PORT, env.HOST, () => {
   logger.info(`TypingLab server listening on http://localhost:${env.PORT}`, {
     env: env.NODE_ENV,

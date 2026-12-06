@@ -1,0 +1,37 @@
+import { Router } from "express";
+
+import { authenticate } from "./middleware/authenticate.js";
+import { apiRateLimiter } from "./middleware/rate-limit.js";
+import { achievementsRoutes } from "./modules/achievements/achievements.routes.js";
+import { adminRoutes } from "./modules/admin/admin.routes.js";
+import { analyticsRoutes } from "./modules/analytics/analytics.routes.js";
+import { authRoutes } from "./modules/auth/auth.routes.js";
+import { competitionsRoutes } from "./modules/competitions/competitions.routes.js";
+import { healthRoutes } from "./modules/health/health.routes.js";
+import { leaderboardRoutes } from "./modules/leaderboard/leaderboard.routes.js";
+import { lessonsRoutes } from "./modules/lessons/lessons.routes.js";
+import { matchmakingRoutes } from "./modules/matchmaking/matchmaking.routes.js";
+import { practiceRoutes } from "./modules/practice/practice.routes.js";
+import { typingRoutes } from "./modules/typing/typing.routes.js";
+import { usersRoutes } from "./modules/users/users.routes.js";
+
+/** Versioned REST API, mounted at API_PREFIX (/api/v1). */
+export function createApiRouter(): Router {
+  const api = Router();
+  // Health is exempt from rate limiting so load-balancer probes never get throttled.
+  api.use("/health", healthRoutes);
+  api.use(apiRateLimiter);
+  api.use(authenticate);
+  api.use("/auth", authRoutes);
+  api.use("/users", usersRoutes);
+  api.use("/typing", typingRoutes);
+  api.use("/analytics", analyticsRoutes);
+  api.use("/practice", practiceRoutes);
+  api.use("/courses", lessonsRoutes);
+  api.use("/competitions", competitionsRoutes);
+  api.use("/matchmaking", matchmakingRoutes);
+  api.use("/leaderboards", leaderboardRoutes);
+  api.use("/achievements", achievementsRoutes);
+  api.use("/admin", adminRoutes);
+  return api;
+}

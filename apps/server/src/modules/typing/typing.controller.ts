@@ -1,11 +1,11 @@
-import { wordsQuerySchema } from "@typinglab/shared";
-import type { RequestHandler } from "express";
+import { attemptsQuerySchema, wordsQuerySchema } from "@typinglab/shared";
 
-import { generateWords } from "./typing.service.js";
+import { handle } from "../../utils/http/handler.js";
+import { generateWords, listAttempts } from "./typing.service.js";
 
 export const typingController = {
-  getWords: ((req, res) => {
-    const query = wordsQuerySchema.parse(req.query);
-    res.json(generateWords(query));
-  }) satisfies RequestHandler,
+  getWords: handle({ query: wordsQuerySchema }, ({ query }) => generateWords(query)),
+  listAttempts: handle({ query: attemptsQuerySchema, auth: "required" }, ({ query, auth }) =>
+    listAttempts(auth.userId, query),
+  ),
 };

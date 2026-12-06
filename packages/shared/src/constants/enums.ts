@@ -1,0 +1,90 @@
+/**
+ * Enum values exposed by the API. They mirror the Prisma enums one-to-one; the server
+ * fails to compile if they drift (see apps/server/src/types/enum-parity.ts).
+ */
+
+export const USER_ROLES = ["USER", "MODERATOR", "ADMIN"] as const;
+export type UserRole = (typeof USER_ROLES)[number];
+
+export const PROFILE_VISIBILITIES = ["PUBLIC", "FRIENDS", "PRIVATE"] as const;
+export type ProfileVisibility = (typeof PROFILE_VISIBILITIES)[number];
+
+export const TEST_MODES = ["TIME", "WORDS", "QUOTE", "CODE", "CUSTOM"] as const;
+export type TestMode = (typeof TEST_MODES)[number];
+
+export const TEST_VARIANTS = [
+  "STANDARD",
+  "DIFFICULT_WORDS",
+  "LONG_WORDS",
+  "REVERSE",
+  "MEMORY",
+  "BLIND",
+  "NO_BACKSPACE",
+  "ALTERNATING_HANDS",
+  "NUMPAD",
+  "CAPITALIZATION",
+] as const;
+export type TestVariant = (typeof TEST_VARIANTS)[number];
+
+export const ATTEMPT_CONTEXTS = ["TEST", "PRACTICE", "LESSON", "CHALLENGE", "COMPETITION"] as const;
+export type AttemptContext = (typeof ATTEMPT_CONTEXTS)[number];
+
+export const ATTEMPT_STATUSES = ["IN_PROGRESS", "COMPLETED", "ABANDONED", "INVALIDATED"] as const;
+export type AttemptStatus = (typeof ATTEMPT_STATUSES)[number];
+
+export const DIFFICULTIES = ["BEGINNER", "INTERMEDIATE", "ADVANCED"] as const;
+export type Difficulty = (typeof DIFFICULTIES)[number];
+
+export const EXERCISE_TYPES = [
+  "WEAK_KEYS",
+  "MISTAKE_PATTERNS",
+  "KEY_DRILL",
+  "WORDS",
+  "PASSAGE",
+  "STAMINA",
+  "NUMPAD",
+  "CODE",
+] as const;
+export type ExerciseType = (typeof EXERCISE_TYPES)[number];
+
+export const COURSE_CATEGORIES = [
+  "TOUCH_TYPING",
+  "SPEED_BUILDING",
+  "PUNCTUATION_NUMBERS",
+  "CODE",
+  "DATA_ENTRY",
+  "TRANSCRIPTION",
+  "JOB_EXAM",
+  "NUMPAD",
+] as const;
+export type CourseCategory = (typeof COURSE_CATEGORIES)[number];
+
+export const LESSON_KINDS = ["LESSON", "CHECKPOINT", "EXAM"] as const;
+export type LessonKind = (typeof LESSON_KINDS)[number];
+
+export const COMPETITION_TYPES = ["RANKED", "QUICK", "PRIVATE", "TOURNAMENT"] as const;
+export type CompetitionType = (typeof COMPETITION_TYPES)[number];
+
+export const COMPETITION_STATUSES = ["LOBBY", "IN_PROGRESS", "COMPLETED", "CANCELLED"] as const;
+export type CompetitionStatus = (typeof COMPETITION_STATUSES)[number];
+
+export const COMPETITION_VISIBILITIES = ["LINK", "FRIENDS", "PUBLIC"] as const;
+export type CompetitionVisibility = (typeof COMPETITION_VISIBILITIES)[number];
+
+export const PARTICIPANT_STATUSES = ["JOINED", "FINISHED", "DNF", "LEFT"] as const;
+export type ParticipantStatus = (typeof PARTICIPANT_STATUSES)[number];
+
+export const MATCHMAKING_OUTCOMES = ["MATCHED", "CANCELLED", "TIMED_OUT"] as const;
+export type MatchmakingOutcome = (typeof MATCHMAKING_OUTCOMES)[number];
+
+export const ACHIEVEMENT_CATEGORIES = [
+  "SPEED",
+  "ACCURACY",
+  "CONSISTENCY",
+  "STREAK",
+  "PRACTICE",
+  "ACADEMY",
+  "COMPETITION",
+  "SOCIAL",
+] as const;
+export type AchievementCategory = (typeof ACHIEVEMENT_CATEGORIES)[number];

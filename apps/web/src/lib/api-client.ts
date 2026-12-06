@@ -1,4 +1,4 @@
-import { API_PREFIX, apiErrorSchema, type ErrorCode } from "@typinglab/shared";
+import { API_PREFIX, apiErrorSchema, dataEnvelope, type ErrorCode } from "@typinglab/shared";
 import type { z } from "zod";
 
 export class ApiError extends Error {
@@ -7,6 +7,8 @@ export class ApiError extends Error {
     readonly code: ErrorCode,
     message: string,
     readonly details?: unknown,
+    /** Server correlation id; quote it when reporting a problem. */
+    readonly requestId?: string,
   ) {
     super(message);
     this.name = "ApiError";
@@ -23,8 +25,9 @@ interface RequestOptions {
 }
 
 /**
- * Calls the TypingLab API through the same-origin `/api` proxy and validates the
- * response against a shared Zod schema, so components only ever see typed data.
+ * Calls the versioned TypingLab API through the same-origin `/api` proxy, validates the
+ * `{ data }` envelope against a shared Zod schema and returns `data`, so components only
+ * ever see typed values. Errors become `ApiError` with the server's code and request id.
  */
 export async function apiRequest<TSchema extends z.ZodType>(
   path: string,
@@ -51,8 +54,8 @@ export async function apiRequest<TSchema extends z.ZodType>(
   if (!response.ok) {
     const parsed = apiErrorSchema.safeParse(json);
     if (parsed.success) {
-      const { code, message, details } = parsed.data.error;
-      throw new ApiError(response.status, code, message, details);
+      const { code, message, details, requestId } = parsed.data.error;
+      throw new ApiError(response.status, code, message, details, requestId);
     }
     throw new ApiError(
       response.status,
@@ -61,5 +64,6 @@ export async function apiRequest<TSchema extends z.ZodType>(
     );
   }
 
-  return schema.parse(json);
+  const envelope = dataEnvelope(schema).parse(json) as { data: z.infer<TSchema> };
+  return envelope.data;
 }

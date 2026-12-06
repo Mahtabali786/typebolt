@@ -2,8 +2,9 @@
 
 Typing tests, adaptive practice, a typing academy and real-time multiplayer races.
 
-Architecture and roadmap: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Database design (ERD, every model, index and constraint): [docs/DATABASE.md](docs/DATABASE.md).
-**Current state:** Phase 1 (foundation). The web app, API, database, Socket.IO and shared contracts are connected end to end. Product features start in Phase 2.
+Architecture and roadmap: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Database design (ERD, every model, index and constraint): [docs/DATABASE.md](docs/DATABASE.md). REST API conventions and endpoints: [docs/API.md](docs/API.md).
+
+**Current state:** Phases 1–3 are done: the foundation, the complete database schema, and the backend API foundation (versioned `/api/v1`, a standard response envelope, validation, auth middleware, and initial routes for every module). Product features such as typing tests and sign-in come next.
 
 ## Stack
 
@@ -27,28 +28,30 @@ apps/
       providers/           client providers (React Query, theme sync)
       stores/              Zustand stores (client-only state)
   server/                  Express + Socket.IO API
-    prisma/                schema/*.prisma (split by domain), migrations/, checks/ (constraint tests)
+    prisma/                schema/*.prisma (split by domain), migrations/, checks/ (constraint tests), seed.ts
     src/
       config/              validated environment, app info
-      modules/<module>/    <module>.routes.ts · .controller.ts · .service.ts (+ .repository.ts once it touches the DB)
-      middleware/          request logging, 404, error → ApiErrorBody
+      modules/<module>/    <module>.routes.ts · .controller.ts · .service.ts · .repository.ts (when it touches the DB)
+      middleware/          request id, logging, CORS, rate limit, authenticate/requireAuth/requireRole, 404, errors
       services/            cross-module infrastructure (database client)
       sockets/             Socket.IO server and event handlers
-      utils/               logger, HttpError
+      types/               Express request augmentation, auth types, enum parity check
+      utils/               logger, HttpError, http/ (handle(), Page, pagination, filters)
+      routes.ts            the /api/v1 router (mounts every module)
       app.ts               builds the Express app (no listen, so tests can mount it)
-      server.ts            HTTP + Socket.IO bootstrap and graceful shutdown
+      server.ts            HTTP + Socket.IO bootstrap, timeouts, graceful shutdown
 packages/
   shared/                  Zod schemas, API/socket contracts, constants, word lists, seeded RNG
 docs/
 docker-compose.yml         optional PostgreSQL + Redis
 ```
 
-Folders are created when they get real code, not in advance. The planned feature folders (`auth`, `analytics`, `practice`, `academy`, `multiplayer`, `leaderboard`, `profile`) and server modules (`auth`, `users`, `analytics`, `practice`, `lessons`, `competitions`, `matchmaking`, `leaderboard`, `achievements`) are added in the phases that build them.
+Folders are created when they get real code, not in advance. Every server module exists now: `auth`, `users`, `typing`, `analytics`, `practice`, `lessons`, `competitions`, `matchmaking`, `leaderboard`, `achievements`, `admin` and `health`. The planned web feature folders (`auth`, `analytics`, `practice`, `academy`, `multiplayer`, `leaderboard`, `profile`) are added in the phases that build their screens.
 
 ### Conventions
 
 - **Contracts live in `@typinglab/shared`.** Every REST payload and Socket.IO event has a Zod schema or type there. The server validates input against it, and the web client validates responses with it (`apiRequest(path, schema)`).
-- **Server layering:** routes map URLs to controllers. Controllers parse input and shape HTTP. Services hold business logic. Repositories (added with the first DB-backed module) are the only place that calls Prisma for a module. Errors are thrown as `HttpError`; Zod errors become `422 VALIDATION_FAILED` automatically.
+- **Server layering:** routes → controllers → services → repositories (see [docs/API.md](docs/API.md#server-layering)). Each controller action is a single `handle(spec, fn)` call, which validates input, enforces auth and applies the response envelope. Services hold the business rules and map rows to the shared DTO types. Repositories are the only place a module calls Prisma. Errors are thrown as `HttpError`; request validation failures become `422 VALIDATION_FAILED` listing every invalid field.
 - **No business logic in React components.** Components render. Data fetching lives in `features/*/api.ts`, stateful behaviour in hooks, and pure logic in `features/*/lib` (unit tested).
 - **Styling uses semantic tokens** (`bg-surface`, `text-fg-muted`, `bg-accent`, …) defined in `apps/web/src/app/globals.css` for light and dark themes. Don't use raw hex values in components.
 - ESM everywhere. Server and shared imports use `.js` extensions (NodeNext); the web app uses the `@/` alias.
@@ -73,15 +76,16 @@ CREATE ROLE typinglab LOGIN PASSWORD 'typinglab' CREATEDB;  -- CREATEDB lets Pri
 CREATE DATABASE typinglab OWNER typinglab;
 ```
 
-Then apply migrations and start everything:
+Then apply migrations, seed reference data and start everything:
 
 ```bash
 npm run db:migrate
+npm run db:seed      # languages, English word set, current season, achievements (idempotent)
 npm run dev
 ```
 
 - Web: http://localhost:3000. The home page shows live API, database, realtime and clock-sync status.
-- API: http://localhost:4000/api/health
+- API: http://localhost:4000/api/v1/health
 
 ## Scripts (run from the repo root)
 
@@ -96,6 +100,7 @@ npm run dev
 | `npm test`            | Vitest in every workspace                                            |
 | `npm run check`       | format:check + lint + typecheck + test (CI gate)                     |
 | `npm run db:migrate`  | `prisma migrate dev`                                                 |
+| `npm run db:seed`     | Seed reference data (idempotent)                                     |
 | `npm run db:generate` | Regenerate the Prisma client                                         |
 | `npm run db:validate` | Validate the schema and check formatting                             |
 | `npm run db:verify`   | Run the constraint/cascade checks (rolled back; needs `psql`)        |
@@ -103,8 +108,8 @@ npm run dev
 
 ## How the web app talks to the server
 
-- **REST:** the browser calls same-origin `/api/*`. Next.js rewrites it to `API_URL` (default `http://localhost:4000`). Auth cookies stay first-party and no CORS configuration is needed.
-- **Realtime:** Socket.IO connects directly to `NEXT_PUBLIC_SOCKET_URL`, because Next.js rewrites don't proxy WebSockets. The server allows `WEB_ORIGIN` with credentials. `localhost:3000` and `localhost:4000` are the same *site*, so `SameSite=Lax` cookies are sent.
+- **REST:** the browser calls same-origin `/api/v1/*`. Next.js rewrites `/api/*` to `API_URL` (default `http://localhost:4000`), so auth cookies stay first-party. `apiRequest(path, schema)` unwraps the `{ data }` envelope and throws `ApiError` with the server's error code and request id.
+- **Realtime:** Socket.IO connects directly to `NEXT_PUBLIC_SOCKET_URL`, because Next.js rewrites don't proxy WebSockets. The server allows the `CORS_ORIGINS` with credentials. `localhost:3000` and `localhost:4000` are the same *site*, so `SameSite=Lax` cookies are sent.
 - **Clock sync:** on connect the client sends five `time:ping` messages and keeps the lowest-latency sample to estimate its offset from server time. Race countdowns will rely on this.
 
 ## Environment variables
@@ -113,7 +118,12 @@ npm run dev
 | ------ | ------------------------ | ------------------------ | ----------------------------------------- |
 | server | `DATABASE_URL`           | (required)               | PostgreSQL connection string              |
 | server | `PORT` / `HOST`          | `4000` / `0.0.0.0`       | HTTP listen address                       |
-| server | `WEB_ORIGIN`             | `http://localhost:3000`  | Allowed Socket.IO origin                  |
+| server | `CORS_ORIGINS`           | `http://localhost:3000`  | Comma-separated origins for CORS and Socket.IO |
+| server | `TRUST_PROXY`            | `1`                      | Reverse proxies in front of the API (client IP for rate limiting) |
+| server | `JWT_ACCESS_SECRET`      | (required, ≥ 32 chars)   | Access-token signing key; `dev-only-…` values are rejected in production |
+| server | `ACCESS_TOKEN_TTL_SECONDS` | `900`                  | Access-token lifetime                     |
+| server | `RATE_LIMIT_WINDOW_MS` / `RATE_LIMIT_MAX` | `60000` / `300` | Per-IP request limit             |
+| server | `BODY_LIMIT`             | `100kb`                  | Maximum JSON body size                    |
 | server | `LOG_LEVEL`              | `info`                   | `debug` · `info` · `warn` · `error`       |
 | server | `NODE_ENV`               | `development`            | `production` switches to JSON logs        |
 | web    | `API_URL`                | `http://localhost:4000`  | Target of the `/api` proxy (server-side)  |

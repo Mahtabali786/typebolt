@@ -17,18 +17,24 @@
     "db:studio": "prisma studio",
     "db:verify": "node --import tsx scripts/verify-db.ts",
     "db:reset": "prisma migrate reset",
-    "db:validate": "prisma validate && prisma format --check"
+    "db:validate": "prisma validate && prisma format --check",
+    "db:seed": "prisma db seed"
   },
   "dependencies": {
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
     "@typinglab/shared": "*",
+    "cookie": "^2.0.2",
+    "cors": "^2.8.6",
     "express": "^5.3.0",
+    "express-rate-limit": "^8.7.5",
     "helmet": "^8.3.0",
+    "jose": "^6.3.0",
     "socket.io": "^4.8.4",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/node": "^24.0.0",
     "prisma": "7.10.1",

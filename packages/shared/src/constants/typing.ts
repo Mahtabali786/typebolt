@@ -1,6 +1,3 @@
-export const TEST_MODES = ["time", "words", "quote", "code"] as const;
-export type TestMode = (typeof TEST_MODES)[number];
-
 /** Preset durations (seconds) offered in the test toolbar. */
 export const TIME_PRESETS_SECONDS = [15, 30, 60, 120] as const;
 

@@ -1,6 +1,6 @@
 # TypingLab — Phase 0: Architecture & Implementation Plan
 
-Status: **approved**. Phase 1 (foundation) is implemented; see the root README for the current layout.
+Status: **approved**. Phases 1–3 (foundation, database, backend API foundation) are implemented; see the root README for the current layout.
 
 ---
 
@@ -156,6 +156,8 @@ Express and Socket.IO share one Node process and one HTTP server: shared auth/co
 **Contract rule:** every REST body and every socket payload has a Zod schema in `packages/shared`. API validates on input; web infers types from the same schema. Nothing crosses a boundary unvalidated.
 
 ### REST surface (first cut)
+
+> The implemented v1 surface, its conventions and the server layering are documented in [API.md](API.md). The list below is the original target plan.
 
 ```
 POST /auth/signup | /auth/signin | /auth/signout | /auth/refresh
