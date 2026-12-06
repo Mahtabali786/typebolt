@@ -1,0 +1,20 @@
+// TypingLab database schema. Models are split by domain across this folder.
+// Design rationale, ERD and index/constraint reasoning: docs/DATABASE.md.
+//
+// Conventions
+// - UUID v7 primary keys (time-ordered), natural keys only where stable.
+// - Every DateTime is `timestamptz(3)` (absolute UTC instants); calendar days use `date`.
+// - Tables and columns are snake_case via @@map / @map.
+// - CHECK constraints live in migration SQL (Prisma cannot express them).
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+  runtime             = "nodejs"
+}
+
+datasource db {
+  provider = "postgresql"
+}

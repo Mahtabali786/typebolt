@@ -1,0 +1,122 @@
+// Friends, achievements and leaderboard history. See docs/DATABASE.md §8.
+
+enum FriendshipStatus {
+  PENDING
+  ACCEPTED
+  BLOCKED
+}
+
+enum AchievementCategory {
+  SPEED
+  ACCURACY
+  CONSISTENCY
+  STREAK
+  PRACTICE
+  ACADEMY
+  COMPETITION
+  SOCIAL
+}
+
+enum LeaderboardPeriod {
+  DAILY
+  WEEKLY
+  SEASON
+}
+
+/// One row per pair, stored canonically (user_low_id < user_high_id, CHECK-enforced).
+model Friendship {
+  userLowId   String           @map("user_low_id") @db.Uuid
+  userHighId  String           @map("user_high_id") @db.Uuid
+  /// Who sent the request / placed the block; must be one of the pair (CHECK).
+  requesterId String           @map("requester_id") @db.Uuid
+  status      FriendshipStatus @default(PENDING)
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  respondedAt DateTime?        @map("responded_at") @db.Timestamptz(3)
+
+  userLow   User @relation("FriendshipLow", fields: [userLowId], references: [id], onDelete: Cascade)
+  userHigh  User @relation("FriendshipHigh", fields: [userHighId], references: [id], onDelete: Cascade)
+  requester User @relation("FriendshipRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+
+  // The pair itself; its prefix finds friendships where the user is the low id.
+  @@id([userLowId, userHighId])
+  // Friendships where the user is the high id.
+  @@index([userHighId, status])
+  @@index([requesterId])
+  @@map("friendships")
+}
+
+model Achievement {
+  id          String              @id @default(uuid(7)) @db.Uuid
+  /// Referenced by evaluation code, e.g. "CENTURY", "CLEAN_SHEET".
+  code        String              @unique
+  name        String
+  description String
+  category    AchievementCategory
+  /// Versioned evaluation parameters.
+  criteria    Json
+  /// Progress target for counted achievements ("Podium ×5" → 5); null for one-shot.
+  target      Int?
+  xpReward    Int                 @default(0) @map("xp_reward")
+  isSecret    Boolean             @default(false) @map("is_secret")
+  sortOrder   Int                 @default(0) @map("sort_order")
+  createdAt   DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  users UserAchievement[]
+
+  @@map("achievements")
+}
+
+model UserAchievement {
+  userId        String    @map("user_id") @db.Uuid
+  achievementId String    @map("achievement_id") @db.Uuid
+  progress      Int       @default(0)
+  /// Null while still in progress.
+  unlockedAt    DateTime? @map("unlocked_at") @db.Timestamptz(3)
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  achievement Achievement @relation(fields: [achievementId], references: [id], onDelete: Cascade)
+
+  @@id([userId, achievementId])
+  // "Recent records" on the profile.
+  @@index([userId, unlockedAt])
+  @@index([achievementId])
+  @@map("user_achievements")
+}
+
+/// Frozen ranking at a period boundary; enables "Season 4 · week 49" and rank deltas.
+model LeaderboardSnapshot {
+  id          String            @id @default(uuid(7)) @db.Uuid
+  /// Board identifier, e.g. "rating" or "wpm:time:60:en".
+  board       String
+  /// "GLOBAL" or an ISO country code.
+  scope       String
+  period      LeaderboardPeriod
+  periodStart DateTime          @map("period_start") @db.Timestamptz(3)
+  seasonId    String?           @map("season_id") @db.Uuid
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  season  Season?            @relation(fields: [seasonId], references: [id], onDelete: Restrict)
+  entries LeaderboardEntry[]
+
+  // One snapshot per board per period; "previous snapshot" lookup.
+  @@unique([board, scope, period, periodStart])
+  @@index([seasonId])
+  @@map("leaderboard_snapshots")
+}
+
+model LeaderboardEntry {
+  snapshotId String @map("snapshot_id") @db.Uuid
+  userId     String @map("user_id") @db.Uuid
+  rank       Int
+  score      Float
+
+  snapshot LeaderboardSnapshot @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+  user     User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // "My rank in that snapshot".
+  @@id([snapshotId, userId])
+  // Paging through a snapshot in rank order.
+  @@index([snapshotId, rank])
+  @@index([userId])
+  @@map("leaderboard_entries")
+}

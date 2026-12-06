@@ -1,0 +1,215 @@
+// Academy, practice and challenges. See docs/DATABASE.md §6.
+
+enum CourseCategory {
+  TOUCH_TYPING
+  SPEED_BUILDING
+  PUNCTUATION_NUMBERS
+  CODE
+  DATA_ENTRY
+  TRANSCRIPTION
+  JOB_EXAM
+  NUMPAD
+}
+
+enum LessonKind {
+  LESSON
+  CHECKPOINT
+  EXAM
+}
+
+enum ExerciseType {
+  WEAK_KEYS
+  MISTAKE_PATTERNS
+  KEY_DRILL
+  WORDS
+  PASSAGE
+  STAMINA
+  NUMPAD
+  CODE
+}
+
+enum LessonProgressStatus {
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum ChallengePeriod {
+  DAILY
+  WEEKLY
+}
+
+model Course {
+  id           String         @id @default(uuid(7)) @db.Uuid
+  slug         String         @unique
+  title        String
+  description  String
+  category     CourseCategory
+  level        Difficulty
+  languageCode String         @map("language_code")
+  position     Int
+  isPublished  Boolean        @default(false) @map("is_published")
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  language Language @relation(fields: [languageCode], references: [code], onDelete: Restrict)
+  lessons  Lesson[]
+
+  // Academy catalogue: published courses of a language in display order.
+  @@index([languageCode, isPublished, position])
+  @@map("courses")
+}
+
+/// A lesson within a course; "Unit 3 · 3.4" is (unit = 3, position = 4).
+model Lesson {
+  id               String     @id @default(uuid(7)) @db.Uuid
+  courseId         String     @map("course_id") @db.Uuid
+  slug             String
+  unit             Int
+  position         Int
+  kind             LessonKind @default(LESSON)
+  title            String
+  description      String?
+  /// Keys introduced by this lesson (Academy unlock grid).
+  newKeys          String[]   @map("new_keys")
+  /// Keys emphasised by its exercises.
+  focusKeys        String[]   @map("focus_keys")
+  targetWpm        Int?       @map("target_wpm")
+  /// Percentage 0–100.
+  targetAccuracy   Float?     @map("target_accuracy")
+  timeLimitSeconds Int?       @map("time_limit_seconds")
+  isPublished      Boolean    @default(false) @map("is_published")
+  createdAt        DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  course    Course             @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  exercises PracticeExercise[]
+  progress  LessonProgress[]
+
+  // Stable URLs.
+  @@unique([courseId, slug])
+  // Deterministic order without ties; serves the course outline.
+  @@unique([courseId, unit, position])
+  @@map("lessons")
+}
+
+/// Template that generates a typing test; personalised text goes into TypingTest.content.
+model PracticeExercise {
+  id           String       @id @default(uuid(7)) @db.Uuid
+  /// Set for built-in exercises referenced from code.
+  slug         String?      @unique
+  lessonId     String?      @map("lesson_id") @db.Uuid
+  passageId    String?      @map("passage_id") @db.Uuid
+  type         ExerciseType
+  title        String
+  description  String?
+  languageCode String       @map("language_code")
+  difficulty   Difficulty   @default(BEGINNER)
+  /// Versioned generator parameters (length, key pool, stop-on-error, ...).
+  config       Json
+  /// Order within the lesson.
+  position     Int?
+  isActive     Boolean      @default(true) @map("is_active")
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  lesson   Lesson?           @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  passage  TypingPassage?    @relation(fields: [passageId], references: [id], onDelete: Restrict)
+  language Language          @relation(fields: [languageCode], references: [code], onDelete: Restrict)
+  attempts ExerciseAttempt[]
+
+  // A lesson's exercises in order.
+  @@index([lessonId, position])
+  // Practice-mode picker.
+  @@index([type, languageCode, isActive])
+  @@index([passageId])
+  @@map("practice_exercises")
+}
+
+/// Links an attempt to the exercise it practised (1:1 with TypingAttempt).
+model ExerciseAttempt {
+  attemptId       String   @id @map("attempt_id") @db.Uuid
+  exerciseId      String   @map("exercise_id") @db.Uuid
+  /// Keys actually drilled — the adaptive choice at that moment.
+  focusKeys       String[] @map("focus_keys")
+  difficultyLevel Int      @default(1) @map("difficulty_level")
+  /// Verdict frozen at submission time.
+  passed          Boolean
+
+  attempt  TypingAttempt    @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  exercise PracticeExercise @relation(fields: [exerciseId], references: [id], onDelete: Restrict)
+
+  // Completion statistics per exercise.
+  @@index([exerciseId])
+  @@map("exercise_attempts")
+}
+
+model LessonProgress {
+  id           String               @id @default(uuid(7)) @db.Uuid
+  userId       String               @map("user_id") @db.Uuid
+  lessonId     String               @map("lesson_id") @db.Uuid
+  status       LessonProgressStatus @default(IN_PROGRESS)
+  bestResultId String?              @map("best_result_id") @db.Uuid
+  startedAt    DateTime             @default(now()) @map("started_at") @db.Timestamptz(3)
+  completedAt  DateTime?            @map("completed_at") @db.Timestamptz(3)
+
+  user       User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lesson     Lesson        @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  bestResult TypingResult? @relation(fields: [bestResultId], references: [attemptId], onDelete: SetNull)
+
+  // Upsert target and the per-user course outline.
+  @@unique([userId, lessonId])
+  @@index([lessonId])
+  @@index([bestResultId])
+  @@map("lesson_progress")
+}
+
+/// Daily or weekly challenge.
+model DailyChallenge {
+  id           String          @id @default(uuid(7)) @db.Uuid
+  period       ChallengePeriod @default(DAILY)
+  /// First UTC day the challenge is active.
+  startsOn     DateTime        @map("starts_on") @db.Date
+  title        String
+  description  String
+  languageCode String          @map("language_code")
+  passageId    String?         @map("passage_id") @db.Uuid
+  /// Test configuration (mode, duration, options).
+  testConfig   Json            @map("test_config")
+  /// Pass criteria, e.g. { "minWpm": 60, "minAccuracy": 95 }.
+  criteria     Json
+  xpReward     Int             @default(0) @map("xp_reward")
+  createdAt    DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  language Language           @relation(fields: [languageCode], references: [code], onDelete: Restrict)
+  passage  TypingPassage?     @relation(fields: [passageId], references: [id], onDelete: Restrict)
+  attempts ChallengeAttempt[]
+
+  // Exactly one challenge per day / week.
+  @@unique([period, startsOn])
+  @@index([passageId])
+  @@map("daily_challenges")
+}
+
+/// Links an attempt to a challenge (1:1 with TypingAttempt).
+model ChallengeAttempt {
+  attemptId   String   @map("attempt_id") @db.Uuid
+  challengeId String   @map("challenge_id") @db.Uuid
+  /// Denormalised for the hot "done today?" lookup; kept consistent by the composite FK below.
+  userId      String   @map("user_id") @db.Uuid
+  /// Verdict frozen under the criteria as they were at submission.
+  passed      Boolean
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  attempt   TypingAttempt  @relation(fields: [attemptId, userId], references: [id, userId], onDelete: Cascade)
+  challenge DailyChallenge @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Composite PK so the 1:1 relation can use the composite FK. attempt_id alone is still unique:
+  // the FK forces user_id to equal the attempt's owner, so a second row would collide here.
+  @@id([attemptId, userId])
+  // "Has this user done this challenge?" on every dashboard load.
+  @@index([challengeId, userId])
+  // Challenge history per user.
+  @@index([userId, createdAt])
+  @@map("challenge_attempts")
+}

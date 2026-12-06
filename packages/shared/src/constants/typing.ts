@@ -19,3 +19,6 @@ export const LANGUAGE_CODES = Object.keys(LANGUAGES) as [LanguageCode, ...Langua
 
 /** Standard definition: one "word" is five characters, including spaces. */
 export const CHARS_PER_WORD = 5;
+
+/** Largest PRNG seed; seeds are stored in a signed 32-bit Postgres INT. */
+export const MAX_SEED = 0x7fffffff;

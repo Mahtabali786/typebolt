@@ -14,7 +14,10 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
-    "db:studio": "prisma studio"
+    "db:studio": "prisma studio",
+    "db:verify": "node --import tsx scripts/verify-db.ts",
+    "db:reset": "prisma migrate reset",
+    "db:validate": "prisma validate && prisma format --check"
   },
   "dependencies": {
     "@prisma/adapter-pg": "7.10.1",

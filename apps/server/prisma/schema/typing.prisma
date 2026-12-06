@@ -1,0 +1,254 @@
+// Typing tests, attempts, results and analytics. See docs/DATABASE.md §5.
+
+enum TestMode {
+  TIME
+  WORDS
+  QUOTE
+  CODE
+  CUSTOM
+}
+
+enum TestVariant {
+  STANDARD
+  DIFFICULT_WORDS
+  LONG_WORDS
+  REVERSE
+  MEMORY
+  BLIND
+  NO_BACKSPACE
+  ALTERNATING_HANDS
+  NUMPAD
+  CAPITALIZATION
+}
+
+/// Where an attempt happened; context-specific data lives in the matching 1:1 table.
+enum AttemptContext {
+  TEST
+  PRACTICE
+  LESSON
+  CHALLENGE
+  COMPETITION
+}
+
+enum AttemptStatus {
+  IN_PROGRESS
+  COMPLETED
+  ABANDONED
+  /// Voided by moderation or failed server verification.
+  INVALIDATED
+}
+
+enum IntegrityStatus {
+  PENDING
+  VERIFIED
+  FLAGGED
+}
+
+enum KeyStatKind {
+  KEY
+  BIGRAM
+}
+
+enum GoalType {
+  DAILY_MINUTES
+  TARGET_WPM
+  TARGET_ACCURACY
+  TESTS_PER_DAY
+}
+
+enum GoalPeriod {
+  DAILY
+  WEEKLY
+  ONCE
+}
+
+enum GoalStatus {
+  ACTIVE
+  ACHIEVED
+  ARCHIVED
+}
+
+/// The exact text the server issued plus its configuration. Shared by all racers in a race round.
+model TypingTest {
+  id              String      @id @default(uuid(7)) @db.Uuid
+  mode            TestMode
+  variant         TestVariant @default(STANDARD)
+  languageCode    String      @map("language_code")
+  /// Required for TIME tests (CHECK constraint).
+  durationSeconds Int?        @map("duration_seconds")
+  /// Required for WORDS tests (CHECK constraint).
+  wordCount       Int?        @map("word_count")
+  punctuation     Boolean     @default(false)
+  numbers         Boolean     @default(false)
+  /// 31-bit PRNG seed used to generate `content` from a word set.
+  seed            Int?
+  wordSetId       String?     @map("word_set_id") @db.Uuid
+  passageId       String?     @map("passage_id") @db.Uuid
+  /// Stored so re-scoring, replay and moderation never depend on content that may change.
+  content         String
+  /// Canonical comparable configuration, e.g. "time:30:en:standard:p0:n0". See docs/DATABASE.md §9.
+  configKey       String      @map("config_key")
+  createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  language Language        @relation(fields: [languageCode], references: [code], onDelete: Restrict)
+  wordSet  WordSet?        @relation(fields: [wordSetId], references: [id], onDelete: Restrict)
+  passage  TypingPassage?  @relation(fields: [passageId], references: [id], onDelete: Restrict)
+  attempts TypingAttempt[]
+
+  // Per-mode leaderboards and personal-record recomputation.
+  @@index([configKey])
+  @@index([wordSetId])
+  @@index([passageId])
+  @@map("typing_tests")
+}
+
+/// One user's run at a test. Created when the test is issued, finalised on submit.
+model TypingAttempt {
+  id              String          @id @default(uuid(7)) @db.Uuid
+  userId          String          @map("user_id") @db.Uuid
+  testId          String          @map("test_id") @db.Uuid
+  context         AttemptContext
+  status          AttemptStatus   @default(IN_PROGRESS)
+  integrityStatus IntegrityStatus @default(PENDING) @map("integrity_status")
+  /// Heuristic codes, e.g. UNIFORM_INTERVALS, PASTE_DETECTED, SPEED_OUTLIER.
+  integrityFlags  String[]        @map("integrity_flags")
+  startedAt       DateTime        @default(now()) @map("started_at") @db.Timestamptz(3)
+  /// Submissions after this instant are rejected (prevents replaying an old issued test).
+  expiresAt       DateTime        @map("expires_at") @db.Timestamptz(3)
+  completedAt     DateTime?       @map("completed_at") @db.Timestamptz(3)
+
+  user              User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  test              TypingTest         @relation(fields: [testId], references: [id], onDelete: Restrict)
+  result            TypingResult?
+  replay            AttemptReplay?
+  errors            TypingError[]
+  exerciseAttempt   ExerciseAttempt?
+  challengeAttempt  ChallengeAttempt?
+  competitionResult CompetitionResult?
+
+  // Target for composite FKs that denormalise user_id safely (see ChallengeAttempt).
+  @@unique([id, userId])
+  // History table and "recent tests" — the most frequent query.
+  @@index([userId, startedAt(sort: Desc)])
+  // Analytics time series, streaks, daily-goal minutes.
+  @@index([userId, status, completedAt])
+  // Moderation queue: flagged attempts, newest first.
+  @@index([integrityStatus, completedAt])
+  // Job that marks stale IN_PROGRESS attempts as ABANDONED.
+  @@index([status, expiresAt])
+  // FK index; "everyone who typed this text".
+  @@index([testId])
+  @@map("typing_attempts")
+}
+
+/// Server-recomputed score of a completed attempt (1:1).
+model TypingResult {
+  attemptId      String   @id @map("attempt_id") @db.Uuid
+  wpm            Float
+  rawWpm         Float    @map("raw_wpm")
+  /// Percentage 0–100.
+  accuracy       Float
+  /// Percentage 0–100 (inverse coefficient of variation of per-second speed).
+  consistency    Float
+  correctChars   Int      @map("correct_chars")
+  incorrectChars Int      @map("incorrect_chars")
+  extraChars     Int      @map("extra_chars")
+  missedChars    Int      @map("missed_chars")
+  durationMs     Int      @map("duration_ms")
+  /// Per-second { wpm, raw, errors } samples for the speed chart. Display-only.
+  speedSamples   Json     @map("speed_samples")
+  /// Per-key { presses, errors, latencyMs } for this run. Display-only.
+  keyStats       Json     @map("key_stats")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  attempt         TypingAttempt    @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  personalRecords PersonalRecord[]
+  lessonBests     LessonProgress[]
+
+  @@map("typing_results")
+}
+
+/// Compressed keystroke log for re-scoring, replay and moderation. Retention-limited.
+model AttemptReplay {
+  attemptId     String    @id @map("attempt_id") @db.Uuid
+  formatVersion Int       @default(1) @map("format_version")
+  keystrokes    Bytes
+  /// Null = keep forever (PBs, ranked, flagged); otherwise purged after this instant.
+  retainUntil   DateTime? @map("retain_until") @db.Timestamptz(3)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  attempt TypingAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+
+  // Daily retention purge.
+  @@index([retainUntil])
+  @@map("attempt_replays")
+}
+
+/// Word-level mistake within an attempt (character detail lives in the replay).
+model TypingError {
+  id           String @id @default(uuid(7)) @db.Uuid
+  attemptId    String @map("attempt_id") @db.Uuid
+  wordIndex    Int    @map("word_index")
+  expectedWord String @map("expected_word")
+  typedWord    String @map("typed_word")
+
+  attempt TypingAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+
+  // FK index and per-attempt lookup.
+  @@index([attemptId])
+  @@map("typing_errors")
+}
+
+/// Daily per-user aggregate of key / bigram timing and errors (UTC day).
+model KeyPerformance {
+  userId         String      @map("user_id") @db.Uuid
+  day            DateTime    @db.Date
+  languageCode   String      @map("language_code")
+  kind           KeyStatKind
+  /// A single character for KEY, two characters for BIGRAM.
+  sequence       String
+  presses        Int
+  errors         Int
+  totalLatencyMs BigInt      @map("total_latency_ms")
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  language Language @relation(fields: [languageCode], references: [code], onDelete: Restrict)
+
+  // Upsert target; its (user_id, day) prefix serves 30/90-day window queries.
+  @@id([userId, day, languageCode, kind, sequence])
+  @@map("key_performance")
+}
+
+model TypingGoal {
+  id          String     @id @default(uuid(7)) @db.Uuid
+  userId      String     @map("user_id") @db.Uuid
+  type        GoalType
+  targetValue Int        @map("target_value")
+  period      GoalPeriod
+  status      GoalStatus @default(ACTIVE)
+  createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  achievedAt  DateTime?  @map("achieved_at") @db.Timestamptz(3)
+  archivedAt  DateTime?  @map("archived_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Active goals on the dashboard.
+  @@index([userId, status])
+  @@map("typing_goals")
+}
+
+/// Best result per user per configuration — a deliberate cache, see docs/DATABASE.md §9.
+model PersonalRecord {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  configKey String   @map("config_key")
+  resultId  String   @unique @map("result_id") @db.Uuid
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user   User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  result TypingResult @relation(fields: [resultId], references: [attemptId], onDelete: Cascade)
+
+  // One record per user per configuration; serves the profile PB query.
+  @@unique([userId, configKey])
+  @@map("personal_records")
+}

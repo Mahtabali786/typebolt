@@ -1,14 +1,14 @@
 import { z } from "zod";
 
-import { LANGUAGE_CODES } from "../constants/typing.js";
+import { LANGUAGE_CODES, MAX_SEED } from "../constants/typing.js";
 
 export const languageCodeSchema = z.enum(LANGUAGE_CODES);
 
 export const wordsQuerySchema = z.object({
   language: languageCodeSchema.default("en"),
   count: z.coerce.number().int().min(1).max(500).default(50),
-  /** Same seed + language + count always yields the same words. */
-  seed: z.coerce.number().int().nonnegative().max(0xffffffff).optional(),
+  /** Same seed + language + count always yields the same words. 31-bit: stored in a Postgres INT. */
+  seed: z.coerce.number().int().nonnegative().max(MAX_SEED).optional(),
 });
 export type WordsQuery = z.infer<typeof wordsQuerySchema>;
 /** What a client sends; omitted fields fall back to the schema defaults. */

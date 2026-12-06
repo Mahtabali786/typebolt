@@ -1,0 +1,237 @@
+// Identity, profile, settings and authentication. See docs/DATABASE.md §3.
+
+enum UserRole {
+  USER
+  MODERATOR
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  /// Anonymised account; row kept so other players' race history stays intact.
+  DELETED
+}
+
+enum AuthProvider {
+  GOOGLE
+  GITHUB
+}
+
+enum VerificationPurpose {
+  EMAIL_VERIFICATION
+  PASSWORD_RESET
+}
+
+enum ProfileVisibility {
+  PUBLIC
+  FRIENDS
+  PRIVATE
+}
+
+enum ThemePreference {
+  LIGHT
+  DARK
+  SYSTEM
+}
+
+enum CaretStyle {
+  UNDERLINE
+  BAR
+  BLOCK
+}
+
+enum TextSize {
+  SMALL
+  MEDIUM
+  LARGE
+}
+
+enum BoardMode {
+  GUIDE
+  HEAT
+  MINIMAL
+  OFF
+}
+
+/// Identity and authorisation only; kept narrow because it is loaded on every authenticated request.
+model User {
+  id              String     @id @default(uuid(7)) @db.Uuid
+  /// Stored lower-cased (normalised in the service layer).
+  email           String     @unique
+  /// Public @handle, stored lower-cased; display casing lives in UserProfile.displayName.
+  username        String     @unique
+  /// Argon2id hash; null for OAuth-only accounts.
+  passwordHash    String?    @map("password_hash")
+  role            UserRole   @default(USER)
+  status          UserStatus @default(ACTIVE)
+  emailVerifiedAt DateTime?  @map("email_verified_at") @db.Timestamptz(3)
+  lastActiveAt    DateTime?  @map("last_active_at") @db.Timestamptz(3)
+  createdAt       DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt       DateTime?  @map("deleted_at") @db.Timestamptz(3)
+
+  profile            UserProfile?
+  settings           UserSettings?
+  preferences        UserPreferences?
+  authAccounts       AuthAccount[]
+  sessions           AuthSession[]
+  verificationTokens VerificationToken[]
+
+  typingAttempts    TypingAttempt[]
+  keyPerformance    KeyPerformance[]
+  goals             TypingGoal[]
+  personalRecords   PersonalRecord[]
+  lessonProgress    LessonProgress[]
+  challengeAttempts ChallengeAttempt[]
+
+  ratings             CompetitionRating[]
+  competitionsHosted  Competition[]            @relation("CompetitionHost")
+  competitionEntries  CompetitionParticipant[]
+  invitationsSent     CompetitionInvitation[]  @relation("InvitationInviter")
+  invitationsReceived CompetitionInvitation[]  @relation("InvitationInvitee")
+  matchmakingRecords  MatchmakingRecord[]
+  tournamentsCreated  Tournament[]
+  tournamentEntries   TournamentParticipant[]
+
+  friendshipsLow       Friendship[]       @relation("FriendshipLow")
+  friendshipsHigh      Friendship[]       @relation("FriendshipHigh")
+  friendshipsRequested Friendship[]       @relation("FriendshipRequester")
+  achievements         UserAchievement[]
+  leaderboardEntries   LeaderboardEntry[]
+
+  passagesCreated TypingPassage[]
+  auditLogEntries AdminAuditLog[]
+  reportsFiled    ReportedContent[] @relation("ReportReporter")
+  reportsResolved ReportedContent[] @relation("ReportResolver")
+
+  @@map("users")
+}
+
+/// Public-facing profile, 1:1 with User.
+model UserProfile {
+  userId      String            @id @map("user_id") @db.Uuid
+  displayName String            @map("display_name")
+  bio         String?
+  avatarUrl   String?           @map("avatar_url")
+  /// ISO 3166-1 alpha-2, drives country leaderboards (CHECK: two upper-case letters).
+  countryCode String?           @map("country_code") @db.Char(2)
+  location    String?
+  visibility  ProfileVisibility @default(PUBLIC)
+  /// Running XP total; level is derived from it. See docs/DATABASE.md §9.
+  xp          Int               @default(0)
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_profiles")
+}
+
+/// Typing behaviour (Settings → Typing / Keyboard), 1:1 with User.
+model UserSettings {
+  userId                 String     @id @map("user_id") @db.Uuid
+  defaultMode            TestMode   @default(TIME) @map("default_mode")
+  defaultDurationSeconds Int        @default(30) @map("default_duration_seconds")
+  defaultLanguageCode    String     @default("en") @map("default_language_code")
+  quickRestart           Boolean    @default(true) @map("quick_restart")
+  stopOnError            Boolean    @default(false) @map("stop_on_error")
+  hideUiWhileTyping      Boolean    @default(true) @map("hide_ui_while_typing")
+  caretStyle             CaretStyle @default(UNDERLINE) @map("caret_style")
+  smoothCaret            Boolean    @default(true) @map("smooth_caret")
+  textSize               TextSize   @default(MEDIUM) @map("text_size")
+  /// Layout identifier, e.g. "qwerty-us", "azerty-fr", "dvorak".
+  keyboardLayout         String     @default("qwerty-us") @map("keyboard_layout")
+  boardMode              BoardMode  @default(GUIDE) @map("board_mode")
+  soundOnKeypress        Boolean    @default(false) @map("sound_on_keypress")
+  updatedAt              DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  defaultLanguage Language @relation(fields: [defaultLanguageCode], references: [code], onDelete: Restrict)
+
+  @@map("user_settings")
+}
+
+/// Non-typing preferences: appearance, locale, notifications, privacy. 1:1 with User.
+model UserPreferences {
+  userId               String          @id @map("user_id") @db.Uuid
+  theme                ThemePreference @default(SYSTEM)
+  locale               String          @default("en")
+  /// IANA zone (e.g. "Asia/Karachi"); defines "today" for streaks and daily goals.
+  timeZone             String          @default("UTC") @map("time_zone")
+  emailProductUpdates  Boolean         @default(false) @map("email_product_updates")
+  emailWeeklySummary   Boolean         @default(true) @map("email_weekly_summary")
+  notifyFriendRequests Boolean         @default(true) @map("notify_friend_requests")
+  notifyRaceInvites    Boolean         @default(true) @map("notify_race_invites")
+  showOnLeaderboards   Boolean         @default(true) @map("show_on_leaderboards")
+  allowFriendRequests  Boolean         @default(true) @map("allow_friend_requests")
+  updatedAt            DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_preferences")
+}
+
+/// OAuth identity link. Provider access tokens are intentionally not stored.
+model AuthAccount {
+  id                String       @id @default(uuid(7)) @db.Uuid
+  userId            String       @map("user_id") @db.Uuid
+  provider          AuthProvider
+  providerAccountId String       @map("provider_account_id")
+  /// Email reported by the provider at link time (may differ from User.email).
+  providerEmail     String?      @map("provider_email")
+  createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // OAuth callback lookup; one provider identity can belong to one user only.
+  @@unique([provider, providerAccountId])
+  // "Linked accounts" list and FK cascade.
+  @@index([userId])
+  @@map("auth_accounts")
+}
+
+/// One rotating refresh token. Only its SHA-256 hash is stored.
+model AuthSession {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  tokenHash    String    @unique @map("token_hash")
+  /// All rotations descending from one sign-in share a family; reuse of a rotated token revokes the family.
+  familyId     String    @map("family_id") @db.Uuid
+  replacedById String?   @unique @map("replaced_by_id") @db.Uuid
+  userAgent    String?   @map("user_agent")
+  ipAddress    String?   @map("ip_address")
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastUsedAt   DateTime? @map("last_used_at") @db.Timestamptz(3)
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt    DateTime? @map("revoked_at") @db.Timestamptz(3)
+
+  user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  replacedBy AuthSession? @relation("SessionRotation", fields: [replacedById], references: [id], onDelete: SetNull)
+  replaces   AuthSession? @relation("SessionRotation")
+
+  // "Sign out everywhere" and active-session listing.
+  @@index([userId])
+  // Revoke an entire rotation family on token reuse.
+  @@index([familyId])
+  // Cleanup job for expired sessions.
+  @@index([expiresAt])
+  @@map("auth_sessions")
+}
+
+/// Single-use email verification / password reset token (hash only).
+model VerificationToken {
+  id         String              @id @default(uuid(7)) @db.Uuid
+  userId     String              @map("user_id") @db.Uuid
+  purpose    VerificationPurpose
+  tokenHash  String              @unique @map("token_hash")
+  createdAt  DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt  DateTime            @map("expires_at") @db.Timestamptz(3)
+  consumedAt DateTime?           @map("consumed_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Invalidate older tokens of the same purpose when issuing a new one.
+  @@index([userId, purpose])
+  @@map("verification_tokens")
+}

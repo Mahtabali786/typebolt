@@ -2,7 +2,7 @@
 
 Typing tests, adaptive practice, a typing academy and real-time multiplayer races.
 
-Architecture, data model and roadmap: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Architecture and roadmap: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Database design (ERD, every model, index and constraint): [docs/DATABASE.md](docs/DATABASE.md).
 **Current state:** Phase 1 (foundation). The web app, API, database, Socket.IO and shared contracts are connected end to end. Product features start in Phase 2.
 
 ## Stack
@@ -27,7 +27,7 @@ apps/
       providers/           client providers (React Query, theme sync)
       stores/              Zustand stores (client-only state)
   server/                  Express + Socket.IO API
-    prisma/                schema.prisma, migrations
+    prisma/                schema/*.prisma (split by domain), migrations/, checks/ (constraint tests)
     src/
       config/              validated environment, app info
       modules/<module>/    <module>.routes.ts · .controller.ts · .service.ts (+ .repository.ts once it touches the DB)
@@ -97,6 +97,8 @@ npm run dev
 | `npm run check`       | format:check + lint + typecheck + test (CI gate)                     |
 | `npm run db:migrate`  | `prisma migrate dev`                                                 |
 | `npm run db:generate` | Regenerate the Prisma client                                         |
+| `npm run db:validate` | Validate the schema and check formatting                             |
+| `npm run db:verify`   | Run the constraint/cascade checks (rolled back; needs `psql`)        |
 | `npm run db:studio`   | Prisma Studio                                                        |
 
 ## How the web app talks to the server

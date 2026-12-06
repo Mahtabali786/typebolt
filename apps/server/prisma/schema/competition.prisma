@@ -1,0 +1,278 @@
+// Multiplayer: permanent competition records only. Live race state (queue, seats, progress,
+// countdown, chat) lives in Redis. See docs/DATABASE.md §7.
+
+enum CompetitionType {
+  RANKED
+  QUICK
+  PRIVATE
+  TOURNAMENT
+}
+
+enum CompetitionStatus {
+  LOBBY
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum CompetitionVisibility {
+  LINK
+  FRIENDS
+  PUBLIC
+}
+
+enum ParticipantStatus {
+  JOINED
+  FINISHED
+  DNF
+  LEFT
+}
+
+enum RoundResultStatus {
+  FINISHED
+  DNF
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  EXPIRED
+}
+
+enum MatchmakingOutcome {
+  MATCHED
+  CANCELLED
+  TIMED_OUT
+}
+
+enum TournamentFormat {
+  SINGLE_ELIMINATION
+  DOUBLE_ELIMINATION
+  ROUND_ROBIN
+  SWISS
+}
+
+enum TournamentStatus {
+  DRAFT
+  REGISTRATION
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum TournamentParticipantStatus {
+  REGISTERED
+  ACTIVE
+  ELIMINATED
+  WITHDRAWN
+}
+
+model Season {
+  id       String   @id @default(uuid(7)) @db.Uuid
+  number   Int      @unique
+  name     String
+  startsAt DateTime @map("starts_at") @db.Timestamptz(3)
+  endsAt   DateTime @map("ends_at") @db.Timestamptz(3)
+
+  ratings      CompetitionRating[]
+  competitions Competition[]
+  snapshots    LeaderboardSnapshot[]
+
+  // "Current season" lookup by date.
+  @@index([startsAt])
+  @@map("seasons")
+}
+
+/// Glicko-2 rating per user per season. Tier is derived from rating, not stored.
+model CompetitionRating {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  seasonId    String   @map("season_id") @db.Uuid
+  rating      Float    @default(1500)
+  deviation   Float    @default(350)
+  volatility  Float    @default(0.06)
+  /// Read by the rating algorithm (provisional period) on every ranked match.
+  gamesPlayed Int      @default(0) @map("games_played")
+  peakRating  Float    @default(1500) @map("peak_rating")
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  season Season @relation(fields: [seasonId], references: [id], onDelete: Restrict)
+
+  // Upsert target.
+  @@unique([userId, seasonId])
+  // Season leaderboard and "your rank".
+  @@index([seasonId, rating(sort: Desc)])
+  @@map("competition_ratings")
+}
+
+/// One race or match (possibly best-of-N rounds).
+model Competition {
+  id              String                @id @default(uuid(7)) @db.Uuid
+  type            CompetitionType
+  status          CompetitionStatus     @default(LOBBY)
+  visibility      CompetitionVisibility @default(LINK)
+  name            String?
+  /// Short join code (e.g. "K7QX"); cleared when the competition ends so codes can be reused.
+  roomCode        String?               @unique @map("room_code")
+  hostId          String?               @map("host_id") @db.Uuid
+  languageCode    String                @map("language_code")
+  roundCount      Int                   @default(1) @map("round_count")
+  /// Text kind, mode, duration and other room options.
+  settings        Json
+  /// Required for RANKED (CHECK constraint).
+  seasonId        String?               @map("season_id") @db.Uuid
+  tournamentId    String?               @map("tournament_id") @db.Uuid
+  tournamentRound Int?                  @map("tournament_round")
+  createdAt       DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  startedAt       DateTime?             @map("started_at") @db.Timestamptz(3)
+  endedAt         DateTime?             @map("ended_at") @db.Timestamptz(3)
+
+  host         User?                    @relation("CompetitionHost", fields: [hostId], references: [id], onDelete: SetNull)
+  language     Language                 @relation(fields: [languageCode], references: [code], onDelete: Restrict)
+  season       Season?                  @relation(fields: [seasonId], references: [id], onDelete: Restrict)
+  tournament   Tournament?              @relation(fields: [tournamentId], references: [id], onDelete: SetNull)
+  participants CompetitionParticipant[]
+  invitations  CompetitionInvitation[]
+  matchmaking  MatchmakingRecord[]
+
+  // Public lobby list: open public rooms, newest first.
+  @@index([status, visibility, createdAt])
+  // Season statistics.
+  @@index([seasonId, endedAt])
+  // Tournament bracket view.
+  @@index([tournamentId, tournamentRound])
+  @@index([hostId])
+  @@map("competitions")
+}
+
+model CompetitionParticipant {
+  id            String            @id @default(uuid(7)) @db.Uuid
+  competitionId String            @map("competition_id") @db.Uuid
+  userId        String            @map("user_id") @db.Uuid
+  status        ParticipantStatus @default(JOINED)
+  joinedAt      DateTime          @default(now()) @map("joined_at") @db.Timestamptz(3)
+  leftAt        DateTime?         @map("left_at") @db.Timestamptz(3)
+  finalPlace    Int?              @map("final_place")
+  /// Ranked only: rating before/after this match (rating history comes from these rows).
+  ratingBefore  Float?            @map("rating_before")
+  ratingAfter   Float?            @map("rating_after")
+
+  competition Competition         @relation(fields: [competitionId], references: [id], onDelete: Cascade)
+  user        User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  results     CompetitionResult[]
+
+  // No double-joining; standings query.
+  @@unique([competitionId, userId])
+  // Competition history on the profile, rivals.
+  @@index([userId, joinedAt(sort: Desc)])
+  @@map("competition_participants")
+}
+
+/// A participant's outcome in one round; speed/accuracy come from the linked attempt.
+model CompetitionResult {
+  id            String            @id @default(uuid(7)) @db.Uuid
+  participantId String            @map("participant_id") @db.Uuid
+  round         Int
+  attemptId     String?           @unique @map("attempt_id") @db.Uuid
+  status        RoundResultStatus
+  place         Int?
+  finishedAt    DateTime?         @map("finished_at") @db.Timestamptz(3)
+
+  participant CompetitionParticipant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  attempt     TypingAttempt?         @relation(fields: [attemptId], references: [id], onDelete: SetNull)
+
+  // One outcome per participant per round.
+  @@unique([participantId, round])
+  @@map("competition_results")
+}
+
+/// Direct invite to a user (link invites need no row: the room code is the invitation).
+model CompetitionInvitation {
+  id            String           @id @default(uuid(7)) @db.Uuid
+  competitionId String           @map("competition_id") @db.Uuid
+  inviterId     String           @map("inviter_id") @db.Uuid
+  inviteeId     String           @map("invitee_id") @db.Uuid
+  status        InvitationStatus @default(PENDING)
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  respondedAt   DateTime?        @map("responded_at") @db.Timestamptz(3)
+  expiresAt     DateTime         @map("expires_at") @db.Timestamptz(3)
+
+  competition Competition @relation(fields: [competitionId], references: [id], onDelete: Cascade)
+  inviter     User        @relation("InvitationInviter", fields: [inviterId], references: [id], onDelete: Cascade)
+  invitee     User        @relation("InvitationInvitee", fields: [inviteeId], references: [id], onDelete: Cascade)
+
+  // No duplicate invites to the same room.
+  @@unique([competitionId, inviteeId])
+  // "My pending invites".
+  @@index([inviteeId, status])
+  @@index([inviterId])
+  @@map("competition_invitations")
+}
+
+/// Durable log of a matchmaking queue entry (the live queue is in Redis).
+model MatchmakingRecord {
+  id            String             @id @default(uuid(7)) @db.Uuid
+  userId        String             @map("user_id") @db.Uuid
+  type          CompetitionType
+  languageCode  String             @map("language_code")
+  ratingAtQueue Float?             @map("rating_at_queue")
+  outcome       MatchmakingOutcome
+  queuedAt      DateTime           @map("queued_at") @db.Timestamptz(3)
+  resolvedAt    DateTime           @map("resolved_at") @db.Timestamptz(3)
+  competitionId String?            @map("competition_id") @db.Uuid
+
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  competition Competition? @relation(fields: [competitionId], references: [id], onDelete: SetNull)
+
+  // Per-user queue history.
+  @@index([userId, queuedAt])
+  // Global wait-time metrics and the retention purge.
+  @@index([queuedAt])
+  @@index([competitionId])
+  @@map("matchmaking_records")
+}
+
+/// Extensible future entity: matches are ordinary Competitions with tournamentId set.
+model Tournament {
+  id              String           @id @default(uuid(7)) @db.Uuid
+  slug            String           @unique
+  name            String
+  description     String?
+  format          TournamentFormat
+  status          TournamentStatus @default(DRAFT)
+  maxParticipants Int?             @map("max_participants")
+  settings        Json
+  createdById     String?          @map("created_by_id") @db.Uuid
+  startsAt        DateTime?        @map("starts_at") @db.Timestamptz(3)
+  endsAt          DateTime?        @map("ends_at") @db.Timestamptz(3)
+  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  createdBy    User?                   @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  competitions Competition[]
+  participants TournamentParticipant[]
+
+  // Upcoming / live tournaments list.
+  @@index([status, startsAt])
+  @@index([createdById])
+  @@map("tournaments")
+}
+
+model TournamentParticipant {
+  id           String                      @id @default(uuid(7)) @db.Uuid
+  tournamentId String                      @map("tournament_id") @db.Uuid
+  userId       String                      @map("user_id") @db.Uuid
+  seed         Int?
+  status       TournamentParticipantStatus @default(REGISTERED)
+  finalRank    Int?                        @map("final_rank")
+  registeredAt DateTime                    @default(now()) @map("registered_at") @db.Timestamptz(3)
+
+  tournament Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // One registration per user per tournament.
+  @@unique([tournamentId, userId])
+  @@index([userId])
+  @@map("tournament_participants")
+}

@@ -1,0 +1,91 @@
+// Languages and typing content. See docs/DATABASE.md §4.
+
+enum TextDirection {
+  LTR
+  RTL
+}
+
+enum Difficulty {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+}
+
+enum PassageKind {
+  QUOTE
+  PARAGRAPH
+  CODE
+  TRANSCRIPTION
+  DATA_ENTRY
+}
+
+model Language {
+  /// ISO 639-1 code ("en", "ur", "ps"); natural key, never changes.
+  code       String        @id
+  name       String
+  nativeName String        @map("native_name")
+  direction  TextDirection @default(LTR)
+  isActive   Boolean       @default(true) @map("is_active")
+
+  wordSets       WordSet[]
+  passages       TypingPassage[]
+  tests          TypingTest[]
+  keyPerformance KeyPerformance[]
+  courses        Course[]
+  exercises      PracticeExercise[]
+  challenges     DailyChallenge[]
+  competitions   Competition[]
+  userSettings   UserSettings[]
+
+  @@map("languages")
+}
+
+/// A named word list. Tests copy their generated text, so editing a set never rewrites history.
+model WordSet {
+  id           String     @id @default(uuid(7)) @db.Uuid
+  /// Stable reference used by code and settings, e.g. "english-200".
+  slug         String     @unique
+  name         String
+  languageCode String     @map("language_code")
+  difficulty   Difficulty @default(BEGINNER)
+  words        String[]
+  isActive     Boolean    @default(true) @map("is_active")
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  language Language     @relation(fields: [languageCode], references: [code], onDelete: Restrict)
+  tests    TypingTest[]
+
+  // Word-set picker per language.
+  @@index([languageCode, isActive])
+  @@map("word_sets")
+}
+
+/// Quotes, paragraphs, code snippets, transcription and data-entry texts.
+model TypingPassage {
+  id           String      @id @default(uuid(7)) @db.Uuid
+  languageCode String      @map("language_code")
+  kind         PassageKind
+  title        String?
+  content      String
+  /// Source/author credit shown under quotes.
+  attribution  String?
+  /// Programming language for CODE passages ("typescript", "python", ...).
+  codeLanguage String?     @map("code_language")
+  difficulty   Difficulty  @default(INTERMEDIATE)
+  isActive     Boolean     @default(true) @map("is_active")
+  createdById  String?     @map("created_by_id") @db.Uuid
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  language   Language           @relation(fields: [languageCode], references: [code], onDelete: Restrict)
+  createdBy  User?              @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  tests      TypingTest[]
+  exercises  PracticeExercise[]
+  challenges DailyChallenge[]
+
+  // "Random active passage of kind X in language Y" — every quote/code test.
+  @@index([languageCode, kind, isActive])
+  @@index([createdById])
+  @@map("typing_passages")
+}

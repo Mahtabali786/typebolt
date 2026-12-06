@@ -1,0 +1,73 @@
+// Administration and moderation. See docs/DATABASE.md §10.
+
+enum ReportTargetType {
+  USER
+  PASSAGE
+  ATTEMPT
+  COMPETITION
+}
+
+enum ReportReason {
+  CHEATING
+  OFFENSIVE_CONTENT
+  HARASSMENT
+  SPAM
+  INCORRECT_CONTENT
+  OTHER
+}
+
+enum ReportStatus {
+  OPEN
+  REVIEWING
+  RESOLVED
+  DISMISSED
+}
+
+/// Append-only trail of privileged actions. Survives actor deletion (SetNull).
+model AdminAuditLog {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  actorId    String?  @map("actor_id") @db.Uuid
+  /// Dotted action code, e.g. "attempt.invalidate", "user.suspend".
+  action     String
+  targetType String   @map("target_type")
+  targetId   String   @map("target_id")
+  metadata   Json?
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  // History of a specific target ("what happened to this attempt?").
+  @@index([targetType, targetId])
+  // Actions by a moderator.
+  @@index([actorId, createdAt])
+  // Chronological browsing and the retention purge.
+  @@index([createdAt])
+  @@map("admin_audit_logs")
+}
+
+/// User-submitted report. Automated anti-cheat flags live on TypingAttempt instead.
+model ReportedContent {
+  id             String           @id @default(uuid(7)) @db.Uuid
+  reporterId     String?          @map("reporter_id") @db.Uuid
+  /// Polymorphic target: (targetType, targetId) — no FK because targets span tables.
+  targetType     ReportTargetType @map("target_type")
+  targetId       String           @map("target_id") @db.Uuid
+  reason         ReportReason
+  details        String?
+  status         ReportStatus     @default(OPEN)
+  resolvedById   String?          @map("resolved_by_id") @db.Uuid
+  resolvedAt     DateTime?        @map("resolved_at") @db.Timestamptz(3)
+  resolutionNote String?          @map("resolution_note")
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  reporter   User? @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: SetNull)
+  resolvedBy User? @relation("ReportResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+
+  // Moderation queue: open reports, oldest first.
+  @@index([status, createdAt])
+  // All reports about one target (deduplication, review context).
+  @@index([targetType, targetId])
+  @@index([reporterId])
+  @@index([resolvedById])
+  @@map("reported_content")
+}
