@@ -16,7 +16,10 @@ if (existsSync(".env")) process.loadEnvFile(".env");
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) throw new Error("DATABASE_URL is not set");
 
-const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+const prisma = new PrismaClient({
+  // UTC sessions, as in src/services/database.ts.
+  adapter: new PrismaPg({ connectionString, options: "-c TimeZone=UTC" }),
+});
 
 /** The calendar quarter containing `now`, in UTC. */
 function currentQuarter(now: Date): { startsAt: Date; endsAt: Date } {
@@ -77,7 +80,12 @@ async function main(): Promise<void> {
 
   // The catalogue lives in @typinglab/shared, where its rules are evaluated too.
   for (const { code, ...data } of catalogueRecords()) {
-    await prisma.achievement.upsert({ where: { code }, create: { code, ...data }, update: data });
+    // Existing achievements keep their staff-managed fields; only the rule follows code.
+    await prisma.achievement.upsert({
+      where: { code },
+      create: { code, ...data },
+      update: { category: data.category, criteria: data.criteria, target: data.target },
+    });
   }
 
   await seedContent(prisma);

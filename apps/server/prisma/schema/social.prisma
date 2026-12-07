@@ -58,6 +58,8 @@ model Achievement {
   target      Int?
   xpReward    Int                 @default(0) @map("xp_reward")
   isSecret    Boolean             @default(false) @map("is_secret")
+  /// Retired achievements stop progressing and are hidden unless already unlocked.
+  isActive    Boolean             @default(true) @map("is_active")
   sortOrder   Int                 @default(0) @map("sort_order")
   createdAt   DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
 

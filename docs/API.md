@@ -58,7 +58,7 @@ Every response carries `X-Request-Id`: a caller-supplied id if it is safe (8–6
 - **Refresh rotation:** every `POST /auth/refresh` replaces the refresh token. All tokens descending from one sign-in form a *family*. Presenting an already-rotated token means it was copied, so the **whole family is revoked** (theft detection). The only exception is a 10-second grace window that tolerates two tabs refreshing at once. Expired or revoked tokens, and accounts that are suspended or deleted, get 401 and the cookies are cleared.
 - **Client behaviour:** the web client retries once after a refresh on any 401 from a non-auth endpoint. When the access cookie expires the browser drops it, so a stale session usually shows up as `UNAUTHORIZED` rather than `TOKEN_EXPIRED`. `GET /auth/session` returns `canRefresh: true` when only the refresh cookie remains, so a page load can restore the session first.
 - **Revocation:** sign-out revokes the device's token family. "Sign out everywhere", password reset and password change revoke the others. A change keeps the current device; a reset signs out every device. An access token stays valid until it expires (at most 15 minutes), and the role inside it is refreshed on rotation.
-- **Authorisation:** `authenticate` runs on every route and never blocks, so a bad token on a public route is treated as anonymous. Protected routes use `requireAuth`, `requireRole("ADMIN", …)` or `handle({ auth: "required" }, …)`. The user id always comes from the verified token, never from the request, so nobody can edit another account.
+- **Authorisation:** `authenticate` runs on every route and never blocks, so a bad token on a public route is treated as anonymous. Protected routes use `requireAuth` or `handle({ auth: "required" }, …)`. Admin routes use `requireStaff` (which re-reads the role from the database) and `requirePermission(…)` ([ADMIN.md](ADMIN.md)). The user id always comes from the verified token, never from the request, so nobody can edit another account.
 
 **Passwords** are hashed with Argon2id (19 MiB memory, 2 iterations, 1 lane — OWASP's baseline). The rules favour length over composition: 10–128 characters. Login doesn't reveal whether an account exists: unknown accounts are checked against a dummy hash so they take the same time, and failures always return one message. A suspended account is reported only after the correct password has been given.
 
@@ -164,10 +164,26 @@ Under `NODE_ENV=test` the per-IP limits are multiplied by 100, because all test 
 | `DELETE /friends/:username` | required | Remove a friend |
 | `GET /blocks`, `POST /blocks` `{ username }`, `DELETE /blocks/:username` | required | Users I blocked; block (replaces any friendship or request); unblock (only the blocker) |
 | `POST /reports` | required | `{ username, reason, attemptId?, competitionId?, details? }` → 201. One open report per reporter and target; 10/hour per client |
-| `GET /admin/audit-logs` | ADMIN | Audit trail. Filters: `action`, `actorId`, `targetType`, `from`, `to` |
-| `GET, POST /admin/content/{word-sets,passages,courses,lessons,exams}` | ADMIN | Paginated list (`q`, `language`, `courseId`, `kind`) and create. Every write is validated, audited (`content.<resource>.<verb>`) and clears the content cache |
-| `GET, PATCH, DELETE /admin/content/{resource}/:id` | ADMIN | Read, partial update (merged then validated in full), delete (409 while in use) |
-| `GET, POST /admin/content/languages`, `PATCH, DELETE …/languages/:code` | ADMIN | Languages, keyed by ISO code |
+| `GET /platform` | — | Public platform settings: `{ registrationOpen, matchmakingEnabled, announcement }` |
+| `GET /admin/me` | staff | The caller's role, read from the database. Every `/admin` route re-reads the role and status from the database and needs the permission shown here; see [ADMIN.md](ADMIN.md). Responses are `no-store`; writes are limited to 60/min per client |
+| `GET /admin/dashboard` | `dashboard.view` | Aggregates only: totals, 30-day and 12-month activity, popular modes, live rooms |
+| `GET /admin/audit-logs` | `audit.view` | Audit trail. Filters: `action`, `actorId`, `targetType`, `from`, `to` |
+| `GET /admin/users` | `users.view` | Search (`q`: username or display name), `role`, `status`, `sort` (createdAt, username, lastActiveAt). No email addresses |
+| `GET /admin/users/:id` | `users.view` | Account detail: status, activity counts, reports against, staff history |
+| `POST /admin/users/:id/suspend` | `users.moderate` | `{ reason, confirmUsername }`. Revokes every session. Staff accounts need `users.roles`; never yourself; never the last admin |
+| `POST /admin/users/:id/reactivate` | `users.moderate` | `{ reason }` |
+| `POST /admin/users/:id/role` | `users.roles` | `{ role, reason, confirmUsername }` |
+| `GET /admin/reports` | `reports.view` | `status` (active: the open queue; OPEN, REVIEWING, RESOLVED, DISMISSED, all), `reason`, `targetType`; oldest first |
+| `POST /admin/reports/:id/resolve` | `reports.resolve` | `{ status: REVIEWING\|RESOLVED\|DISMISSED, note?, invalidateResult? }`. Invalidating (result reports only) voids the attempt and moves its personal record |
+| `GET /admin/competitions/live` | `competitions.view` | Live rooms on this server (usernames only) |
+| `GET /admin/competitions` | `competitions.view` | Race history: `status`, `type`, `player`, `from`, `to` |
+| `POST /admin/competitions/live/:code/cancel` | `competitions.manage` | `{ reason }`. Players see that a moderator cancelled it |
+| `GET /admin/achievements`, `PATCH /admin/achievements/:id` | `achievements.manage` | Catalogue with unlock counts; edit name, description, xpReward, sortOrder, isSecret, isActive (rules are code) |
+| `GET, POST /admin/challenges`, `PATCH, DELETE /admin/challenges/:id` | `challenges.manage` | Daily/weekly challenges (`period`, `when`: upcoming, past, all). One per period and date (409); weekly ones start on a Monday; attempted ones can't be deleted or change their test (409) |
+| `GET, PATCH /admin/settings` | `settings.manage` | Platform settings; PATCH needs a `reason` and at least one change |
+| `GET, POST /admin/content/{word-sets,passages,courses,lessons,exams}` | `content.manage` | Paginated list (`q`, `language`, `courseId`, `kind`) and create. Every write is validated, audited (`content.<resource>.<verb>`) and clears the content cache |
+| `GET, PATCH, DELETE /admin/content/{resource}/:id` | `content.manage` | Read, partial update (merged then validated in full), delete (409 while in use) |
+| `GET, POST /admin/content/languages`, `PATCH, DELETE …/languages/:code` | `content.manage` | Languages, keyed by ISO code |
 
 ## Server layering
 

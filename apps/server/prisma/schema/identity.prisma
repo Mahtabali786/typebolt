@@ -101,10 +101,12 @@ model User {
   achievements         UserAchievement[]
   leaderboardEntries   LeaderboardEntry[]
 
-  passagesCreated TypingPassage[]
-  auditLogEntries AdminAuditLog[]
-  reportsFiled    ReportedContent[] @relation("ReportReporter")
-  reportsResolved ReportedContent[] @relation("ReportResolver")
+  passagesCreated        TypingPassage[]
+  auditLogEntries        AdminAuditLog[]
+  reportsFiled           ReportedContent[] @relation("ReportReporter")
+  reportsResolved        ReportedContent[] @relation("ReportResolver")
+  reportsAbout           ReportedContent[] @relation("ReportSubject")
+  platformSettingsEdited PlatformSetting[] @relation("PlatformSettingEditor")
 
   @@map("users")
 }

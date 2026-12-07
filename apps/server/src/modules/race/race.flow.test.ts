@@ -222,13 +222,19 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const socket of opened) socket.disconnect();
   await sockets.close();
-  const competitions = await prisma.competitionParticipant.findMany({
-    where: { user: { email: { in: emails } } },
-    select: { competitionId: true },
+  // Races the test users hosted or joined (rooms everyone left keep only their host).
+  const competitions = await prisma.competition.findMany({
+    where: {
+      OR: [
+        { host: { email: { in: emails } } },
+        { participants: { some: { user: { email: { in: emails } } } } },
+      ],
+    },
+    select: { id: true },
   });
   await prisma.user.deleteMany({ where: { email: { in: emails } } });
   await prisma.competition.deleteMany({
-    where: { id: { in: competitions.map((row) => row.competitionId) } },
+    where: { id: { in: competitions.map((row) => row.id) } },
   });
   await server.close();
 });

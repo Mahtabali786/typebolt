@@ -28,17 +28,30 @@ interface CatalogueRow {
 
 let catalogue: Map<string, CatalogueRow> | null = null;
 
-/** Writes the shared catalogue to the database (idempotent; run by the seed and at boot). */
+/** Writes the shared catalogue's rules to the database (idempotent; run at boot). */
 export async function syncAchievementCatalogue(): Promise<void> {
   for (const { code, ...data } of catalogueRecords()) {
-    await prisma.achievement.upsert({ where: { code }, create: { code, ...data }, update: data });
+    // New achievements are created in full. Existing ones only take the rule from code:
+    // names, rewards, ordering, secrecy and retirement are managed by staff.
+    await prisma.achievement.upsert({
+      where: { code },
+      create: { code, ...data },
+      update: { category: data.category, criteria: data.criteria, target: data.target },
+    });
   }
+  catalogue = null;
+}
+
+/** After staff edit an achievement: reload rewards and retirements on next use. */
+export function invalidateAchievementCatalogue(): void {
   catalogue = null;
 }
 
 async function loadCatalogue(): Promise<Map<string, CatalogueRow>> {
   if (catalogue) return catalogue;
+  // Retired achievements stop progressing.
   const rows = await prisma.achievement.findMany({
+    where: { isActive: true },
     select: { id: true, code: true, name: true, target: true, xpReward: true },
   });
   catalogue = new Map(

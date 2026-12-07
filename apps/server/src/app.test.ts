@@ -126,12 +126,13 @@ describe("module routes", () => {
     expect(await errorCode(response)).toBe("TOKEN_EXPIRED");
   });
 
-  it("admin routes reject non-admins with 403", async () => {
+  it("admin routes trust the stored role, not the token's claim", async () => {
     const response = await fetch(api("/admin/audit-logs"), { headers: await auth("USER") });
     expect(response.status).toBe(403);
-    const ok = await fetch(api("/admin/audit-logs?pageSize=5"), { headers: await auth("ADMIN") });
-    expect(ok.status).toBe(200);
-    expect(pageEnvelope(z.unknown()).parse(await ok.json()).meta.pagination.pageSize).toBe(5);
+    // A token claiming ADMIN for an account that isn't an admin in the database is refused.
+    const forged = await fetch(api("/admin/audit-logs"), { headers: await auth("ADMIN") });
+    expect(forged.status).toBe(403);
+    expect((await fetch(api("/admin/dashboard"))).status).toBe(401);
   });
 
   it("authenticated list endpoints return pages for a user with no history", async () => {

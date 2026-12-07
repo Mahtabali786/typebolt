@@ -17,6 +17,7 @@ import { mailer } from "../../services/mailer.js";
 import { hashPassword, verifyAgainstDummy, verifyPassword } from "../../services/password.js";
 import type { AuthContext } from "../../types/auth.js";
 import { generateToken, hashToken } from "../../utils/crypto.js";
+import { getPlatformSettings } from "../platform/platform.service.js";
 import { HttpError } from "../../utils/http-error.js";
 import { logger } from "../../utils/logger.js";
 import { DAY_MS, type IssuedTokens } from "./auth.cookies.js";
@@ -109,6 +110,9 @@ async function sendVerificationEmail(userId: string, email: string): Promise<voi
 // --- Registration & sign-in -----------------------------------------------------------------
 
 export async function register(input: RegisterRequest, meta: ClientMeta): Promise<AuthResult> {
+  if (!(await getPlatformSettings()).registrationOpen) {
+    throw new HttpError("FORBIDDEN", "Sign-ups are closed at the moment. Please try again later.");
+  }
   const taken = await authRepository.findTakenIdentity(input.email, input.username);
   if (taken) {
     throw new HttpError(

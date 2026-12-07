@@ -122,9 +122,16 @@ export const socialRepository = {
     reporterId: string,
     targetType: "USER" | "ATTEMPT" | "COMPETITION",
     targetId: string,
+    subjectUserId: string,
   ) {
     return prisma.reportedContent.findFirst({
-      where: { reporterId, targetType, targetId, status: { in: ["OPEN", "REVIEWING"] } },
+      where: {
+        reporterId,
+        targetType,
+        targetId,
+        subjectUserId,
+        status: { in: ["OPEN", "REVIEWING"] },
+      },
       select: { id: true },
     });
   },

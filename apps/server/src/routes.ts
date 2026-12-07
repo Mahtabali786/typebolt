@@ -14,6 +14,7 @@ import { healthRoutes } from "./modules/health/health.routes.js";
 import { leaderboardRoutes } from "./modules/leaderboard/leaderboard.routes.js";
 import { academyRoutes } from "./modules/academy/academy.routes.js";
 import { matchmakingRoutes } from "./modules/matchmaking/matchmaking.routes.js";
+import { platformRoutes } from "./modules/platform/platform.routes.js";
 import { practiceRoutes } from "./modules/practice/practice.routes.js";
 import { raceRoutes } from "./modules/race/race.routes.js";
 import { blocksRoutes, friendsRoutes, reportsRoutes } from "./modules/social/social.routes.js";
@@ -33,6 +34,7 @@ export function createApiRouter(): Router {
   api.use(apiRateLimiter);
   api.use(csrfProtection);
   api.use(authenticate);
+  api.use("/platform", platformRoutes);
   api.use("/auth", authRoutes);
   api.use("/users", usersRoutes);
   api.use("/typing", typingRoutes);

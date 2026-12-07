@@ -2,6 +2,7 @@ import { RACE_LIMITS, type LanguageCode, type QueueStatus } from "@typinglab/sha
 
 import { SocketError } from "../../sockets/events.js";
 import { logger } from "../../utils/logger.js";
+import { getPlatformSettings } from "../platform/platform.service.js";
 import { blockedPairKeys } from "../social/social.service.js";
 import { raceRepository } from "./race.repository.js";
 import { formGroups, rangeFor, type QueueEntry } from "./race.queue.js";
@@ -58,6 +59,9 @@ export class MatchmakingService {
   async join(userId: string, language: LanguageCode): Promise<QueueStatus> {
     const existing = this.entries.get(userId);
     if (existing) return this.statusOf(existing);
+    if (!(await getPlatformSettings()).matchmakingEnabled) {
+      throw new SocketError("FORBIDDEN", "Matchmaking is paused at the moment");
+    }
     if (this.placing.has(userId) || this.race.isBusy(userId)) {
       throw new SocketError("INVALID_STATE", "Leave your current race before searching");
     }

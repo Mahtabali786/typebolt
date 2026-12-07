@@ -122,3 +122,26 @@ export type TextSize = (typeof TEXT_SIZES)[number];
 
 export const BOARD_MODES = ["GUIDE", "HEAT", "MINIMAL", "OFF"] as const;
 export type BoardMode = (typeof BOARD_MODES)[number];
+
+export const USER_STATUSES = ["ACTIVE", "SUSPENDED", "DELETED"] as const;
+export type UserStatus = (typeof USER_STATUSES)[number];
+
+export const REPORT_TARGET_TYPES = ["USER", "PASSAGE", "ATTEMPT", "COMPETITION"] as const;
+export type ReportTargetType = (typeof REPORT_TARGET_TYPES)[number];
+
+/** Every reason a report can carry (players choose from `REPORT_REASONS`, a subset). */
+export const ALL_REPORT_REASONS = [
+  "CHEATING",
+  "OFFENSIVE_CONTENT",
+  "HARASSMENT",
+  "SPAM",
+  "INCORRECT_CONTENT",
+  "OTHER",
+] as const;
+export type ReportReason = (typeof ALL_REPORT_REASONS)[number];
+
+export const REPORT_STATUSES = ["OPEN", "REVIEWING", "RESOLVED", "DISMISSED"] as const;
+export type ReportStatus = (typeof REPORT_STATUSES)[number];
+
+export const CHALLENGE_PERIODS = ["DAILY", "WEEKLY"] as const;
+export type ChallengePeriod = (typeof CHALLENGE_PERIODS)[number];

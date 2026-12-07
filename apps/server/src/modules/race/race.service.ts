@@ -15,6 +15,7 @@ import {
   type updateSettingsSchema,
   type EngineEvent,
   type LanguageCode,
+  type LiveRoom,
   type ProgressAck,
   type PublicRoomSummary,
   type RaceAssignment,
@@ -99,6 +100,35 @@ export class RaceService {
       state: room.state,
       settings: room.settings,
     }));
+  }
+
+  /** Every room still open or running, for staff monitoring (usernames only). */
+  monitorRooms(now = this.now()): LiveRoom[] {
+    return this.registry
+      .all()
+      .filter((room) => !isFinalState(room.state))
+      .map((room) => ({
+        code: room.code,
+        competitionId: room.competitionId,
+        state: room.state,
+        visibility: room.visibility,
+        language: room.settings.language,
+        host: room.players.get(room.hostId)?.username ?? "",
+        players: room.active().map((player) => ({
+          username: player.username,
+          connected: player.disconnectedAt === null,
+        })),
+        maxPlayers: room.maxPlayers,
+        idleSeconds: Math.max(0, Math.round((now - room.touchedAt) / 1000)),
+      }));
+  }
+
+  /** Staff cancel a live room (players see the reason). False when no such open room. */
+  async cancelByStaff(code: string): Promise<{ competitionId: string } | null> {
+    const room = this.registry.get(code);
+    if (!room || isFinalState(room.state)) return null;
+    await this.cancel(room, "Cancelled by a moderator");
+    return { competitionId: room.competitionId };
   }
 
   /** A room's public state, for invitation links (null when gone). */

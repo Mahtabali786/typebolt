@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { UserMenu } from "@/features/auth/components/user-menu";
 import { VerifyEmailBanner } from "@/features/auth/components/verify-email-banner";
+import { AnnouncementBanner } from "@/features/system/components/announcement-banner";
 
 import { Logo } from "./logo";
 import { ThemeToggle } from "./theme-toggle";
@@ -65,6 +66,7 @@ export function SiteHeader() {
           <UserMenu />
         </div>
       </header>
+      <AnnouncementBanner />
       <VerifyEmailBanner />
     </div>
   );

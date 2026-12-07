@@ -44,3 +44,5 @@ export * from "./achievements/catalogue.js";
 export * from "./contracts/race.js";
 export * from "./contracts/leaderboards.js";
 export * from "./contracts/social.js";
+export * from "./admin/permissions.js";
+export * from "./contracts/admin-manage.js";

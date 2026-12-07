@@ -1,5 +1,6 @@
 "use client";
 
+import { isStaff } from "@typinglab/shared";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
@@ -83,7 +84,7 @@ export function UserMenu() {
             { href: "/settings/profile", label: "Edit profile" },
             { href: "/settings/account", label: "Account & security" },
             { href: "/settings/typing", label: "Settings" },
-            ...(user.role === "ADMIN" ? [{ href: "/admin/content", label: "Manage content" }] : []),
+            ...(isStaff(user.role) ? [{ href: "/admin", label: "Admin" }] : []),
           ].map((item) => (
             <Link
               key={item.href}

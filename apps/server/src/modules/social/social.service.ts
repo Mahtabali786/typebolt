@@ -184,18 +184,16 @@ export async function reportUser(
     targetType = "COMPETITION";
     targetId = input.competitionId;
   }
-  if (await socialRepository.findOpenReport(auth.userId, targetType, targetId)) {
+  if (await socialRepository.findOpenReport(auth.userId, targetType, targetId, user.id)) {
     return { reported: true };
   }
-  const details = [`Reported user: ${user.username}`, input.details?.trim()]
-    .filter(Boolean)
-    .join("\n");
   await socialRepository.createReport({
     reporterId: auth.userId,
     targetType,
     targetId,
+    subjectUserId: user.id,
     reason: input.reason,
-    details,
+    details: input.details?.trim() ? input.details.trim() : null,
   });
   return { reported: true };
 }

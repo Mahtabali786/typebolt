@@ -52,6 +52,9 @@ model ReportedContent {
   /// Polymorphic target: (targetType, targetId) — no FK because targets span tables.
   targetType     ReportTargetType @map("target_type")
   targetId       String           @map("target_id") @db.Uuid
+  /// The user the report is about (the target itself, or the owner of the result or race
+  /// entry). Lets staff see every report concerning one person.
+  subjectUserId  String?          @map("subject_user_id") @db.Uuid
   reason         ReportReason
   details        String?
   status         ReportStatus     @default(OPEN)
@@ -61,6 +64,7 @@ model ReportedContent {
   createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
 
   reporter   User? @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: SetNull)
+  subject    User? @relation("ReportSubject", fields: [subjectUserId], references: [id], onDelete: SetNull)
   resolvedBy User? @relation("ReportResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
 
   // Moderation queue: open reports, oldest first.
@@ -68,6 +72,22 @@ model ReportedContent {
   // All reports about one target (deduplication, review context).
   @@index([targetType, targetId])
   @@index([reporterId])
+  // Reports concerning a user (user detail page).
+  @@index([subjectUserId, status])
   @@index([resolvedById])
   @@map("reported_content")
+}
+
+/// Platform-wide settings managed by admins (docs/ADMIN.md §5), one row per key. Values are
+/// validated by the shared settings schema; every change is audited.
+model PlatformSetting {
+  key         String   @id
+  value       Json
+  updatedById String?  @map("updated_by_id") @db.Uuid
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  updatedBy User? @relation("PlatformSettingEditor", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([updatedById])
+  @@map("platform_settings")
 }

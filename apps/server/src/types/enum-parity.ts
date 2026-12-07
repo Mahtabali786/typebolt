@@ -12,6 +12,11 @@ type Assert<T extends true> = T;
 export type EnumParity = [
   Assert<Same<Shared.UserRole, Db.UserRole>>,
   Assert<Same<Shared.ProfileVisibility, Db.ProfileVisibility>>,
+  Assert<Same<Shared.UserStatus, Db.UserStatus>>,
+  Assert<Same<Shared.ReportTargetType, Db.ReportTargetType>>,
+  Assert<Same<Shared.ReportReason, Db.ReportReason>>,
+  Assert<Same<Shared.ReportStatus, Db.ReportStatus>>,
+  Assert<Same<Shared.ChallengePeriod, Db.ChallengePeriod>>,
   Assert<Same<Shared.TestMode, Db.TestMode>>,
   Assert<Same<Shared.TestVariant, Db.TestVariant>>,
   Assert<Same<Shared.AttemptContext, Db.AttemptContext>>,

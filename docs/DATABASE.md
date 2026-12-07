@@ -96,6 +96,7 @@ erDiagram
 
   User ||--o{ AdminAuditLog : "acts"
   User ||--o{ ReportedContent : "reports"
+  User ||--o{ ReportedContent : "is reported"
 ```
 
 ### The central idea: test → attempt → result
@@ -258,7 +259,8 @@ Indexes and constraints:
 | Model | Purpose & key decisions |
 |---|---|
 | **Friendship** | **One row per pair**, stored canonically with `userLowId < userHighId` (CHECK). `requesterId` must be one of the two (CHECK). `status` is PENDING/ACCEPTED/BLOCKED. Canonical ordering makes `(A,B)` and `(B,A)` duplicates impossible at the DB level, which a plain unique on `(requester, addressee)` can't guarantee. The composite PK is the pair. |
-| **Achievement** | Catalogue: `code` UNIQUE (referenced by evaluation code), `name`, `description`, `category`, `criteria` JSON, `xpReward`, `target` (for progress such as "Podium ×5"), `isSecret`, `sortOrder`. |
+| **Achievement** | Catalogue: `code` UNIQUE (referenced by evaluation code), `name`, `description`, `category`, `criteria` JSON, `xpReward`, `target` (for progress such as "Podium ×5"), `isSecret`, `isActive` (retired achievements stop progressing), `sortOrder`. Rules come from code; the other fields are staff-managed ([ADMIN.md](ADMIN.md) §4.5). |
+| **PlatformSetting** | `key` PK, `value` JSON (validated by the shared settings schema), `updatedById` (SetNull). Platform switches and the announcement ([ADMIN.md](ADMIN.md) §5). |
 | **UserAchievement** | PK `(userId, achievementId)`, `progress`, `unlockedAt` (null = in progress). |
 | **LeaderboardSnapshot / LeaderboardEntry** | Frozen rankings at period boundaries (daily, weekly, season end) per `board` (`rating`, `wpm:time:60:en`, …) and `scope` (GLOBAL or a country code). The live leaderboard is computed from ratings and results (Redis later). Snapshots exist so that "Season 4 · week 49" history and rank movement (↑38) can be shown without replaying history. Entries are rows, not JSON, so "my rank last week" is an index lookup. |
 
@@ -279,6 +281,7 @@ Indexes and constraints:
 | `UserProfile.xp` | sum of rewards across achievements, challenges, … | Rewards come from several sources and some (race wins) have no single source row. A counter updated in the same transaction as the reward is simplest. |
 | `CompetitionRating.gamesPlayed` / `peakRating` | participant rows | Read by the rating algorithm (provisional period) on every ranked match. |
 | `Competition.ratedAt` | — (a fact, not derivable) | Set once, in the transaction that applies a ranked race's rating changes. The claim `UPDATE … WHERE rated_at IS NULL` makes rating updates exactly-once ([RANKINGS.md](RANKINGS.md) §1). |
+| `ReportedContent.subjectUserId` | target (user) or the result's owner | Result and race reports name a user only through other tables (or not at all, for races). Stored so every report about a person can be counted and filtered by index. |
 | `LessonProgress` | exercise attempts | Unlock checks on every Academy view. |
 | `ChallengeAttempt.passed`, `ExerciseAttempt.passed` | result + criteria | They freeze the verdict under the criteria as they were at submission. |
 | `ChallengeAttempt.userId` | `TypingAttempt.userId` | Hot dashboard lookup. Consistency is **enforced by a composite FK**. |
