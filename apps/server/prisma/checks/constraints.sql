@@ -76,6 +76,20 @@ SELECT pg_temp.expect_ok  ('rules coach report', $s$INSERT INTO coach_reports (i
 SELECT pg_temp.expect_fail('AI coach report names its provider', $s$INSERT INTO coach_reports (id,user_id,source,summary_hash,summary,advice) VALUES ('00000000-0000-7000-8000-000000000502','00000000-0000-7000-8000-000000000001','AI','h','{}','{}')$s$);
 SELECT pg_temp.expect_fail('coach token counts non-negative', $s$UPDATE coach_reports SET input_tokens = -1$s$);
 
+-- Academy content and examinations
+INSERT INTO typing_passages (id,slug,language_code,kind,content,updated_at) VALUES ('00000000-0000-7000-8000-000000000601','check-passage','en','PARAGRAPH','the be',now());
+SELECT pg_temp.expect_ok  ('exam with a passage kind and a criterion', $s$INSERT INTO exam_templates (id,slug,title,description,language_code,duration_seconds,passage_kind,min_wpm,updated_at) VALUES ('00000000-0000-7000-8000-000000000602','check-exam','t','d','en',300,'PARAGRAPH',30,now())$s$);
+SELECT pg_temp.expect_fail('exam needs exactly one passage source', $s$UPDATE exam_templates SET passage_id = '00000000-0000-7000-8000-000000000601' WHERE slug = 'check-exam'$s$);
+SELECT pg_temp.expect_fail('exam needs a passage source', $s$UPDATE exam_templates SET passage_kind = NULL WHERE slug = 'check-exam'$s$);
+SELECT pg_temp.expect_fail('exam needs a passing criterion', $s$UPDATE exam_templates SET min_wpm = NULL WHERE slug = 'check-exam'$s$);
+SELECT pg_temp.expect_fail('exam duration 30-3600 s', $s$UPDATE exam_templates SET duration_seconds = 10 WHERE slug = 'check-exam'$s$);
+SELECT pg_temp.expect_fail('exam accuracy within 0-100', $s$UPDATE exam_templates SET min_accuracy = 101 WHERE slug = 'check-exam'$s$);
+SELECT pg_temp.expect_fail('word set not empty', $s$UPDATE word_sets SET words = '{}' WHERE slug = 'check-words'$s$);
+INSERT INTO exam_attempts (attempt_id,template_id,criteria) VALUES ('00000000-0000-7000-8000-0000000000c1','00000000-0000-7000-8000-000000000602','{}');
+SELECT pg_temp.expect_fail('Restrict: delete exam template with sittings', $s$DELETE FROM exam_templates WHERE slug = 'check-exam'$s$);
+INSERT INTO exam_templates (id,slug,title,description,language_code,duration_seconds,passage_id,require_completion,updated_at) VALUES ('00000000-0000-7000-8000-000000000603','check-exam-fixed','t','d','en',60,'00000000-0000-7000-8000-000000000601',true,now());
+SELECT pg_temp.expect_fail('Restrict: delete passage used by an exam', $s$DELETE FROM typing_passages WHERE slug = 'check-passage'$s$);
+
 -- Hard-delete cascade: removing alice removes all her personal data
 INSERT INTO admin_audit_logs (id,actor_id,action,target_type,target_id) VALUES ('00000000-0000-7000-8000-000000000301','00000000-0000-7000-8000-000000000001','user.suspend','user','x');
 UPDATE competitions SET host_id = '00000000-0000-7000-8000-000000000001' WHERE id = '00000000-0000-7000-8000-000000000102';
@@ -88,7 +102,8 @@ SELECT CASE WHEN
   pg_temp.fixtures('attempt_replays','attempt_id')=0 AND pg_temp.fixtures('personal_records','user_id')=0 AND
   pg_temp.fixtures('challenge_attempts','user_id')=0 AND pg_temp.fixtures('user_profiles','user_id')=0 AND
   pg_temp.fixtures('user_settings','user_id')=0 AND pg_temp.fixtures('competition_participants','user_id')=0 AND
-  pg_temp.fixtures('friendships','user_low_id')=0 AND pg_temp.fixtures('coach_reports','user_id')=0
+  pg_temp.fixtures('friendships','user_low_id')=0 AND pg_temp.fixtures('coach_reports','user_id')=0 AND
+  pg_temp.fixtures('exam_attempts','attempt_id')=0
   THEN 'PASS  user delete cascades personal data' ELSE 'FAIL  cascade incomplete' END;
 SELECT CASE WHEN (SELECT actor_id FROM admin_audit_logs WHERE id='00000000-0000-7000-8000-000000000301') IS NULL
   AND pg_temp.fixtures('admin_audit_logs','id')=1

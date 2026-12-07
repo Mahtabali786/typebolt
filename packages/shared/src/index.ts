@@ -32,3 +32,7 @@ export * from "./contracts/coach.js";
 export * from "./practice/modes.js";
 export * from "./practice/analysis.js";
 export * from "./practice/drills.js";
+export * from "./academy/exercises.js";
+export * from "./academy/exams.js";
+export * from "./contracts/exams.js";
+export * from "./contracts/content.js";

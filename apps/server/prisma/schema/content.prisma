@@ -36,6 +36,7 @@ model Language {
   challenges     DailyChallenge[]
   competitions   Competition[]
   userSettings   UserSettings[]
+  exams          ExamTemplate[]
 
   @@map("languages")
 }
@@ -64,6 +65,8 @@ model WordSet {
 /// Quotes, paragraphs, code snippets, transcription and data-entry texts.
 model TypingPassage {
   id           String      @id @default(uuid(7)) @db.Uuid
+  /// Stable reference for built-in (seeded) passages; null for passages added later.
+  slug         String?     @unique
   languageCode String      @map("language_code")
   kind         PassageKind
   title        String?
@@ -83,6 +86,7 @@ model TypingPassage {
   tests      TypingTest[]
   exercises  PracticeExercise[]
   challenges DailyChallenge[]
+  exams      ExamTemplate[]
 
   // "Random active passage of kind X in language Y" — every quote/code test.
   @@index([languageCode, kind, isActive])

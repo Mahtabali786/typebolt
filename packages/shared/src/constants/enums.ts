@@ -26,7 +26,14 @@ export const TEST_VARIANTS = [
 ] as const;
 export type TestVariant = (typeof TEST_VARIANTS)[number];
 
-export const ATTEMPT_CONTEXTS = ["TEST", "PRACTICE", "LESSON", "CHALLENGE", "COMPETITION"] as const;
+export const ATTEMPT_CONTEXTS = [
+  "TEST",
+  "PRACTICE",
+  "LESSON",
+  "CHALLENGE",
+  "COMPETITION",
+  "EXAM",
+] as const;
 export type AttemptContext = (typeof ATTEMPT_CONTEXTS)[number];
 
 export const ATTEMPT_STATUSES = ["IN_PROGRESS", "COMPLETED", "ABANDONED", "INVALIDATED"] as const;
@@ -63,11 +70,19 @@ export const COURSE_CATEGORIES = [
   "TRANSCRIPTION",
   "JOB_EXAM",
   "NUMPAD",
+  "LONG_FORM",
+  "MULTILINGUAL",
 ] as const;
 export type CourseCategory = (typeof COURSE_CATEGORIES)[number];
 
 export const LESSON_KINDS = ["LESSON", "CHECKPOINT", "EXAM"] as const;
 export type LessonKind = (typeof LESSON_KINDS)[number];
+
+export const PASSAGE_KINDS = ["QUOTE", "PARAGRAPH", "CODE", "TRANSCRIPTION", "DATA_ENTRY"] as const;
+export type PassageKind = (typeof PASSAGE_KINDS)[number];
+
+export const TEXT_DIRECTIONS = ["LTR", "RTL"] as const;
+export type TextDirection = (typeof TEXT_DIRECTIONS)[number];
 
 export const COMPETITION_TYPES = ["RANKED", "QUICK", "PRIVATE", "TOURNAMENT"] as const;
 export type CompetitionType = (typeof COMPETITION_TYPES)[number];

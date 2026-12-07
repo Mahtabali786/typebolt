@@ -1,6 +1,7 @@
 /**
  * Idempotent seed of reference data every environment needs: languages, the default
- * word set, a current ranked season and the achievement catalogue. Safe to run repeatedly.
+ * word set, a current ranked season, the achievement catalogue and the academy content
+ * (courses, lessons, passages and exam templates). Safe to run repeatedly.
  * Usage: npm run db:seed (also run automatically by `prisma migrate reset`).
  */
 import { existsSync } from "node:fs";
@@ -9,6 +10,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { WORD_LISTS } from "@typinglab/shared";
 
 import { PrismaClient } from "../src/generated/prisma/client.js";
+import { seedContent } from "./content/seed-content.js";
 
 if (existsSync(".env")) process.loadEnvFile(".env");
 const connectionString = process.env.DATABASE_URL;
@@ -139,6 +141,8 @@ async function main(): Promise<void> {
       update: data,
     });
   }
+
+  await seedContent(prisma);
 }
 
 main()

@@ -28,6 +28,7 @@ enum AttemptContext {
   LESSON
   CHALLENGE
   COMPETITION
+  EXAM
 }
 
 enum AttemptStatus {
@@ -125,6 +126,7 @@ model TypingAttempt {
   replay            AttemptReplay?
   errors            TypingError[]
   exerciseAttempt   ExerciseAttempt?
+  examAttempt       ExamAttempt?
   challengeAttempt  ChallengeAttempt?
   competitionResult CompetitionResult?
 

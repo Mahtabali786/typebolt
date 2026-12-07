@@ -27,12 +27,16 @@ export interface IssuedExercise {
   focusKeys: string[];
   difficultyLevel: number;
   targetWpm: number | null;
-  targetAccuracy: number;
+  targetAccuracy: number | null;
 }
 
 export interface IssueOptions {
-  context: "TEST" | "PRACTICE";
+  context: "TEST" | "PRACTICE" | "LESSON" | "EXAM";
   exercise?: IssuedExercise;
+  /** The passage the text was taken from (lessons and exams). */
+  passageId?: string;
+  /** An exam sitting, with the template's criteria frozen at issue time. */
+  exam?: { templateId: string; criteria: Prisma.InputJsonValue };
 }
 
 export interface CompletedAttempt {
@@ -52,8 +56,10 @@ export interface CompletedAttempt {
     bigrams: Record<string, KeyStat>;
   };
   personalRecord: { configKey: string } | null;
-  /** Drill verdict, for practice attempts. */
+  /** Drill verdict, for practice and lesson attempts. */
   exercisePassed: boolean | null;
+  /** Exam verdict, for exam sittings. */
+  exam: { passed: boolean; checks: Prisma.InputJsonValue } | null;
 }
 
 /** Bulk-merges per-key/bigram statistics into the daily aggregate with a single statement. */
@@ -92,13 +98,18 @@ export const testsRepository = {
   /** Creates the issued test and the user's in-progress attempt together. */
   async createIssuedTest(data: NewTest, options: IssueOptions = { context: "TEST" }) {
     const { userId, expiresAt, ...test } = data;
-    const { exercise } = options;
+    const { exercise, exam } = options;
     return prisma.typingAttempt.create({
       data: {
         user: { connect: { id: userId } },
         context: options.context,
         expiresAt,
-        test: { create: test },
+        test: { create: { ...test, ...(options.passageId && { passageId: options.passageId }) } },
+        ...(exam && {
+          examAttempt: {
+            create: { template: { connect: { id: exam.templateId } }, criteria: exam.criteria },
+          },
+        }),
         ...(exercise && {
           exerciseAttempt: {
             create: {
@@ -133,9 +144,10 @@ export const testsRepository = {
             difficultyLevel: true,
             targetWpm: true,
             targetAccuracy: true,
-            exercise: { select: { slug: true } },
+            exercise: { select: { id: true, slug: true, lessonId: true } },
           },
         },
+        examAttempt: { select: { criteria: true, template: { select: { slug: true } } } },
       },
     });
   },
@@ -173,6 +185,12 @@ export const testsRepository = {
         await tx.exerciseAttempt.update({
           where: { attemptId: data.attemptId },
           data: { passed: data.exercisePassed },
+        });
+      }
+      if (data.exam) {
+        await tx.examAttempt.update({
+          where: { attemptId: data.attemptId },
+          data: { passed: data.exam.passed, checks: data.exam.checks },
         });
       }
       await tx.attemptReplay.create({

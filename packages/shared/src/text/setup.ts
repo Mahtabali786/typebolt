@@ -45,6 +45,11 @@ export const testSetupSchema = z.object({
   paragraphLength: z.enum(PARAGRAPH_LENGTHS).default("medium"),
   codeLanguage: z.enum(CODE_LANGUAGES).default("typescript"),
   customText: z.string().max(CUSTOM_TEXT_MAX).default(""),
+  /**
+   * Time limit for a fixed (custom) text, 0 for none: the test ends when the text is done
+   * or the time is up, whichever comes first. Used by examinations.
+   */
+  timeLimitSeconds: z.number().int().min(0).max(CUSTOM_DURATION_LIMITS_SECONDS.max).default(0),
   wordSet: z.enum(WORD_SETS).default("common"),
   difficulty: z.enum(DIFFICULTY_LEVELS).default("easy"),
   language: z.enum(LANGUAGE_CODES).default("en"),
@@ -127,6 +132,7 @@ export function unavailableReason(
 /** Replaces unavailable choices with defaults so any stored setup is playable. */
 export function normalizeSetup(setup: TestSetup): TestSetup {
   const next = { ...setup };
+  if (next.mode !== "custom") next.timeLimitSeconds = 0;
   if (unavailableReason(next, next.wordSet)) next.wordSet = "common";
   for (const flag of ["punctuation", "numbers", "capitalization"] as const) {
     if (next[flag] && unavailableReason(next, flag)) next[flag] = false;

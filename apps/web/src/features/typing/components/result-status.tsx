@@ -1,6 +1,6 @@
 "use client";
 
-import type { PracticeOutcome, SubmittedTest } from "@typinglab/shared";
+import type { LessonOutcome, PracticeOutcome, SubmittedTest } from "@typinglab/shared";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -82,6 +82,36 @@ function PracticeVerdict({ outcome }: { outcome: PracticeOutcome }) {
         {outcome.passed
           ? "Two passes in a row move you up a level."
           : "Two misses in a row ease the level; slow down and aim for clean runs."}
+      </span>
+    </p>
+  );
+}
+
+/** The verdict on a lesson exercise and what it did to the lesson. */
+function LessonVerdict({ outcome }: { outcome: LessonOutcome }) {
+  const { targets } = outcome;
+  const goal = [
+    ...(targets.accuracy === null ? [] : [`${targets.accuracy.toFixed(0)}% accuracy`]),
+    ...(targets.wpm === null ? [] : [`${String(targets.wpm)} wpm`]),
+  ].join(" and ");
+  return (
+    <p className="inline-flex flex-wrap items-center gap-2 text-sm">
+      <span
+        className={
+          outcome.passed
+            ? "rounded-full bg-success/15 px-2.5 py-0.5 font-medium text-success"
+            : "rounded-full bg-warning/15 px-2.5 py-0.5 font-medium text-warning"
+        }
+      >
+        {outcome.passed ? "Exercise passed" : "Not yet"}
+      </span>
+      <span className="text-fg-muted">
+        {goal ? `Target: ${goal}. ` : ""}
+        {outcome.lessonCompleted
+          ? "Lesson complete: the next lesson is unlocked."
+          : outcome.passed
+            ? "Pass every exercise to complete the lesson."
+            : "Slow down a little and aim for a clean run."}
       </span>
     </p>
   );
@@ -171,13 +201,15 @@ export function ResultStatus({ saving }: { saving: SavingState }) {
         <div className="flex flex-col gap-3" aria-live="polite">
           {saving.submission.practice && saving.submission.integrity.status === "VERIFIED" ? (
             <PracticeVerdict outcome={saving.submission.practice} />
+          ) : saving.submission.lesson && saving.submission.integrity.status === "VERIFIED" ? (
+            <LessonVerdict outcome={saving.submission.lesson} />
           ) : (
             <PersonalBest submission={saving.submission} />
           )}
-          {/* Drills are exercises, not results to show off. */}
-          {saving.submission.integrity.status === "VERIFIED" && !saving.submission.practice && (
-            <ShareButton attemptId={saving.submission.attemptId} />
-          )}
+          {/* Drills and lessons are exercises, not results to show off. */}
+          {saving.submission.integrity.status === "VERIFIED" &&
+            !saving.submission.practice &&
+            !saving.submission.lesson && <ShareButton attemptId={saving.submission.attemptId} />}
         </div>
       );
   }

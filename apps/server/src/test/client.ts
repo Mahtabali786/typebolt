@@ -88,4 +88,7 @@ export class TestClient {
   patch(path: string, json: unknown, options?: RequestOptions) {
     return this.request("PATCH", path, { ...options, json });
   }
+  delete(path: string, options?: RequestOptions) {
+    return this.request("DELETE", path, options);
+  }
 }

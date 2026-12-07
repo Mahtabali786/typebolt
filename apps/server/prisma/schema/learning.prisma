@@ -9,6 +9,8 @@ enum CourseCategory {
   TRANSCRIPTION
   JOB_EXAM
   NUMPAD
+  LONG_FORM
+  MULTILINGUAL
 }
 
 enum LessonKind {
@@ -76,6 +78,10 @@ model Lesson {
   kind             LessonKind @default(LESSON)
   title            String
   description      String?
+  /// Teaching text: paragraphs separated by blank lines (plain text, rendered safely).
+  instructions     String     @default("")
+  /// Short practical tips shown beside the exercises.
+  tips             String[]
   /// Keys introduced by this lesson (Academy unlock grid).
   newKeys          String[]   @map("new_keys")
   /// Keys emphasised by its exercises.
@@ -250,4 +256,76 @@ model CoachReport {
   // Latest report, and AI reports counted against the daily limit.
   @@index([userId, createdAt(sort: Desc)])
   @@map("coach_reports")
+}
+
+enum ExamErrorMode {
+  /// Mistakes left in the text (incorrect, extra and missed characters).
+  UNCORRECTED
+  /// Every wrong keystroke, corrected or not.
+  KEYSTROKES
+}
+
+enum ExamSpeedBasis {
+  /// Net WPM: correct characters only.
+  NET
+  /// Gross WPM: every keystroke.
+  GROSS
+}
+
+/// A configurable typing examination: time limit, passage and pass criteria.
+model ExamTemplate {
+  id                String         @id @default(uuid(7)) @db.Uuid
+  slug              String         @unique
+  title             String
+  description       String
+  languageCode      String         @map("language_code")
+  difficulty        Difficulty     @default(INTERMEDIATE)
+  durationSeconds   Int            @map("duration_seconds")
+  /// A fixed passage, or a random active passage of `passageKind`.
+  passageId         String?        @map("passage_id") @db.Uuid
+  passageKind       PassageKind?   @map("passage_kind")
+  minWpm            Float?         @map("min_wpm")
+  speedBasis        ExamSpeedBasis @default(NET) @map("speed_basis")
+  minAccuracy       Float?         @map("min_accuracy")
+  maxErrors         Int?           @map("max_errors")
+  errorMode         ExamErrorMode  @default(UNCORRECTED) @map("error_mode")
+  /// The whole passage must be typed before time runs out.
+  requireCompletion Boolean        @default(false) @map("require_completion")
+  allowBackspace    Boolean        @default(true) @map("allow_backspace")
+  /// Live WPM/accuracy while typing; real exams often hide them.
+  showLiveStats     Boolean        @default(false) @map("show_live_stats")
+  maxAttemptsPerDay Int?           @map("max_attempts_per_day")
+  isPublished       Boolean        @default(false) @map("is_published")
+  position          Int            @default(0)
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  language Language       @relation(fields: [languageCode], references: [code], onDelete: Restrict)
+  passage  TypingPassage? @relation(fields: [passageId], references: [id], onDelete: Restrict)
+  attempts ExamAttempt[]
+
+  // Exam catalogue: published exams in display order.
+  @@index([isPublished, position])
+  @@index([languageCode])
+  @@index([passageId])
+  @@map("exam_templates")
+}
+
+/// One sitting of an exam (1:1 with TypingAttempt). Criteria are frozen at issue time.
+model ExamAttempt {
+  attemptId  String   @id @map("attempt_id") @db.Uuid
+  templateId String   @map("template_id") @db.Uuid
+  /// The template's criteria when the exam was issued; later edits never change a verdict.
+  criteria   Json
+  /// Null until submitted.
+  passed     Boolean?
+  /// Per-criterion verdicts: required, actual, passed.
+  checks     Json?
+
+  attempt  TypingAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  template ExamTemplate  @relation(fields: [templateId], references: [id], onDelete: Restrict)
+
+  // Attempts per exam, and the daily attempt limit.
+  @@index([templateId])
+  @@map("exam_attempts")
 }

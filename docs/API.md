@@ -122,7 +122,7 @@ Under `NODE_ENV=test` the per-IP limits are multiplied by 100, because all test 
 | `GET /analytics/personal-bests` | required | The best verified result per comparable test setup |
 | `GET /analytics/dna` | required | Typing DNA over 90 days: averages, best, strongest/weakest keys, common errors, improvement trend |
 | `POST /tests` | required | `{ setup, seed? }` → 201 `{ attemptId, seed, setup, expiresAt }`. Issued on the first keystroke so the server knows the exact text |
-| `POST /tests/:attemptId/submit` | required | `{ events, flags }` (≤ 40,000 events, 2 MB body). The server rebuilds the text from setup + seed, checks appended text against the generator, replays the log and scores it. Integrity heuristics may flag it (flagged results are saved but excluded from records, analytics and key statistics). → `{ result, personalBest, integrity, practice }` (`practice` is the drill verdict, null for regular tests). 409 if already submitted; 422 if the log doesn't match or complete the test, or took no time |
+| `POST /tests/:attemptId/submit` | required | `{ events, flags }` (≤ 40,000 events, 2 MB body). The server rebuilds the text from setup + seed, checks appended text against the generator, replays the log and scores it. Integrity heuristics may flag it (flagged results are saved but excluded from records, analytics and key statistics). → `{ result, personalBest, integrity, practice, lesson, exam }` (the drill, lesson-exercise and exam verdicts; each null when it doesn't apply). 409 if already submitted; 422 if the log doesn't match or complete the test, or took no time |
 | `POST /tests/:attemptId/share` | required | Makes a verified result public (409 for flagged results) |
 | `DELETE /tests/:attemptId/share` | required | Makes it private again |
 | `GET /share/results/:attemptId` | — | The public result card: scores, test label, date and public identity only (no email, keystrokes or text). 404 unless shared, verified and the account active |
@@ -132,8 +132,15 @@ Under `NODE_ENV=test` the per-IP limits are multiplied by 100, because all test 
 | `GET /practice/progress` | required | Drills per mode (sessions, passes, next level) and regular tests before and after the first drill |
 | `GET /coach` | required | The current coaching report. Never calls an AI provider |
 | `POST /coach/refresh` | required | Asks the AI coach (if configured, data changed, and within the daily allowance; 5/min per client); otherwise or on failure the rules coach answers. `{ advice, source: ai\|rules, summary, ai: { enabled, dailyLimit, remainingToday }, notice }` |
-| `GET /courses` | — | Published courses with lesson counts (`language`, `category`) |
-| `GET /courses/:slug` | — | A course with its published lesson outline |
+| `GET /courses` | optional | Published courses (`language`, `category`, `level`), with progress when signed in ([ACADEMY.md](ACADEMY.md)) |
+| `GET /courses/:slug` | optional | A course and its lessons with lock/progress status |
+| `GET /courses/:slug/lessons/:lesson` | optional | Lesson instructions, tips and exercises (targets, rules, best run) |
+| `POST /courses/exercises/:exerciseId/start` | required | → 201: the exercise issued as a test. 403 if the lesson is locked. Submit with `POST /tests/:id/submit`; the response's `lesson` field holds the verdict |
+| `GET /exams` | — | Published examination templates with their criteria |
+| `GET /exams/:slug` | optional | One exam, plus today's attempts and recent sittings when signed in |
+| `POST /exams/:slug/start` | required | → 201: a timed sitting with the criteria frozen. 409 when today's attempts are used; 10/min per client |
+| `GET /exams/attempts` | required | My recent sittings |
+| `GET /exams/attempts/:attemptId` | required | The result report: verdict, per-criterion checks and performance (owner only) |
 | `GET /competitions` | — | Public open lobbies (`type`), newest first |
 | `GET /competitions/:id` | — | A competition with its participants and placements |
 | `GET /matchmaking/history` | required | My matchmaking queue history with wait times |
@@ -141,6 +148,9 @@ Under `NODE_ENV=test` the per-IP limits are multiplied by 100, because all test 
 | `GET /achievements` | — | Catalogue (secret achievements hidden) |
 | `GET /achievements/me` | required | My progress, plus secret achievements once unlocked |
 | `GET /admin/audit-logs` | ADMIN | Audit trail. Filters: `action`, `actorId`, `targetType`, `from`, `to` |
+| `GET, POST /admin/content/{word-sets,passages,courses,lessons,exams}` | ADMIN | Paginated list (`q`, `language`, `courseId`, `kind`) and create. Every write is validated, audited (`content.<resource>.<verb>`) and clears the content cache |
+| `GET, PATCH, DELETE /admin/content/{resource}/:id` | ADMIN | Read, partial update (merged then validated in full), delete (409 while in use) |
+| `GET, POST /admin/content/languages`, `PATCH, DELETE …/languages/:code` | ADMIN | Languages, keyed by ISO code |
 
 ## Server layering
 

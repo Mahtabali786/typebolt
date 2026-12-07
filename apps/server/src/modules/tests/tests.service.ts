@@ -7,12 +7,15 @@ import {
   configKeyFor,
   describeSetup,
   drillPassed,
+  examCriteriaSchema,
+  judgeExam,
   MAX_SEED,
   normalizeSetup,
   practiceModeFromSlug,
   replayEvents,
   testSetupSchema,
   type EngineEvent,
+  type ExamOutcome,
   type IssuedTest,
   type IssueTestRequest,
   type PracticeOutcome,
@@ -25,6 +28,7 @@ import {
 import type { TestMode, TestVariant } from "../../generated/prisma/client.js";
 import type { AuthContext } from "../../types/auth.js";
 import { HttpError } from "../../utils/http-error.js";
+import { recordLessonAttempt } from "../academy/academy.progress.js";
 import { assessIntegrity } from "./tests.integrity.js";
 import { testsRepository, type IssueOptions } from "./tests.repository.js";
 
@@ -93,8 +97,8 @@ export async function issueAttempt(
   extraLifetimeMs = 0,
 ): Promise<IssuedTest> {
   const built = buildTest(setup, seed);
-  const lifetimeMs =
-    (setup.mode === "time" ? setup.seconds * 1000 : 0) + SUBMISSION_GRACE_MS + extraLifetimeMs;
+  const limitSeconds = setup.mode === "time" ? setup.seconds : setup.timeLimitSeconds;
+  const lifetimeMs = limitSeconds * 1000 + SUBMISSION_GRACE_MS + extraLifetimeMs;
 
   const attempt = await testsRepository.createIssuedTest(
     {
@@ -197,6 +201,34 @@ export async function submitTest(
         })()
       : null;
 
+  // Lesson exercises: verified and on target. Progress is updated after saving.
+  const lessonExercise = attempt.context === "LESSON" ? exercise : null;
+  const lessonTargets = lessonExercise && {
+    wpm: lessonExercise.targetWpm,
+    accuracy: lessonExercise.targetAccuracy,
+  };
+  const lessonPassed = lessonTargets
+    ? verified &&
+      drillPassed({ wpm: lessonTargets.wpm, accuracy: lessonTargets.accuracy ?? 0 }, result)
+    : null;
+
+  // Exams: judged against the criteria frozen when the sitting was issued.
+  const sitting = attempt.examAttempt;
+  const exam: ExamOutcome | null = sitting
+    ? (() => {
+        const criteria = examCriteriaSchema.parse(sitting.criteria);
+        // Finishing the text ends the test early; running out of time ends it at the limit.
+        const completed = result.durationMs < criteria.durationSeconds * 1000;
+        const verdict = judgeExam(criteria, { ...result, completed });
+        return {
+          slug: sitting.template.slug,
+          // A flagged sitting never passes.
+          passed: verified && verdict.passed,
+          checks: verdict.checks,
+        };
+      })()
+    : null;
+
   const saved = await testsRepository.saveCompletedAttempt({
     attemptId,
     userId: auth.userId,
@@ -237,9 +269,27 @@ export async function submitTest(
       bigrams: result.bigramStats,
     },
     personalRecord: isNew ? { configKey } : null,
-    exercisePassed: practice?.passed ?? null,
+    exercisePassed: practice?.passed ?? lessonPassed,
+    exam: exam && { passed: exam.passed, checks: exam.checks },
   });
   if (!saved) throw new HttpError("CONFLICT", "This test was already submitted");
+
+  const lesson =
+    lessonExercise?.exercise.lessonId && lessonTargets && lessonPassed !== null
+      ? {
+          exerciseId: lessonExercise.exercise.id,
+          targets: lessonTargets,
+          passed: lessonPassed,
+          ...(await recordLessonAttempt({
+            userId: auth.userId,
+            lessonId: lessonExercise.exercise.lessonId,
+            attemptId,
+            wpm: result.wpm,
+            passed: lessonPassed,
+            now,
+          })),
+        }
+      : null;
 
   return {
     attemptId,
@@ -269,6 +319,8 @@ export async function submitTest(
     },
     integrity: { status: verified ? "VERIFIED" : "FLAGGED", flags },
     practice,
+    lesson,
+    exam,
   };
 }
 

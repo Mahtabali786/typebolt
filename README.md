@@ -4,7 +4,7 @@ Typing tests, adaptive practice, a typing academy and real-time multiplayer race
 
 Architecture and roadmap: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Database design (ERD, every model, index and constraint): [docs/DATABASE.md](docs/DATABASE.md). REST API conventions and endpoints: [docs/API.md](docs/API.md).
 
-**Current state:** Phases 1–4 are done: the foundation, the database schema, the backend API foundation, and authentication and accounts. That covers sign-up and sign-in with HTTP-only cookie sessions, refresh-token rotation, email verification, password reset, CSRF protection, profiles, avatars, and typing, keyboard and appearance settings. Phase 5 added the core typing engine ([docs/TYPING_ENGINE.md](docs/TYPING_ENGINE.md)). Phase 6 added the full typing test at `/test`, with every mode, word set and challenge ([docs/TEST_MODES.md](docs/TEST_MODES.md)). Phase 7 saves signed-in results (re-scored and integrity-checked on the server), tracks personal bests, adds shareable public result cards at `/r/:id`, and the `/analytics` page: trends, consistency, an interactive keyboard heatmap, weak letter pairs, error patterns and a Typing DNA profile. Phase 8 adds personalised practice at `/practice`: ten drill modes generated from your weaknesses, with levels that adapt to your results and a before/after comparison. It also adds a typing coach that is built in, with an optional AI provider configured on the server ([docs/PRACTICE.md](docs/PRACTICE.md)).
+**Current state:** Phases 1–4 are done: the foundation, the database schema, the backend API foundation, and authentication and accounts. That covers sign-up and sign-in with HTTP-only cookie sessions, refresh-token rotation, email verification, password reset, CSRF protection, profiles, avatars, and typing, keyboard and appearance settings. Phase 5 added the core typing engine ([docs/TYPING_ENGINE.md](docs/TYPING_ENGINE.md)). Phase 6 added the full typing test at `/test`, with every mode, word set and challenge ([docs/TEST_MODES.md](docs/TEST_MODES.md)). Phase 7 saves signed-in results (re-scored and integrity-checked on the server), tracks personal bests, adds shareable public result cards at `/r/:id`, and the `/analytics` page: trends, consistency, an interactive keyboard heatmap, weak letter pairs, error patterns and a Typing DNA profile. Phase 8 adds personalised practice at `/practice`: ten drill modes generated from your weaknesses, with levels that adapt to your results and a before/after comparison. It also adds a typing coach that is built in, with an optional AI provider configured on the server ([docs/PRACTICE.md](docs/PRACTICE.md)). Phase 9 adds the Typing Academy at `/academy` (beginner to advanced courses and specialised training in code, data entry, the numeric keypad, long-form, transcription and Urdu, with lessons that unlock in order), the examination simulator at `/exams` (configurable timed exams with pass/fail reports), and admin content management at `/admin/content`. All of this content is stored in the database ([docs/ACADEMY.md](docs/ACADEMY.md)).
 
 ## Stack
 
@@ -83,7 +83,7 @@ Then apply migrations, seed reference data and start everything:
 
 ```bash
 npm run db:migrate
-npm run db:seed      # languages, English word set, current season, achievements (idempotent)
+npm run db:seed      # languages, word sets, season, achievements, academy courses, passages and exams (idempotent)
 npm run dev
 ```
 

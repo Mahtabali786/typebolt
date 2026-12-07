@@ -80,6 +80,7 @@ export function UserMenu() {
             { href: "/settings/profile", label: "Profile" },
             { href: "/settings/account", label: "Account & security" },
             { href: "/settings/typing", label: "Settings" },
+            ...(user.role === "ADMIN" ? [{ href: "/admin/content", label: "Manage content" }] : []),
           ].map((item) => (
             <Link
               key={item.href}

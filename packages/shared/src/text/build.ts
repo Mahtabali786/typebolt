@@ -154,10 +154,12 @@ export function buildTest(input: TestSetup, seed: number): BuiltTest {
       break;
   }
 
+  const limited = setup.mode === "custom" && setup.timeLimitSeconds > 0;
   const engine: EngineConfig = {
     text,
-    mode: setup.mode === "time" ? "time" : "words",
+    mode: setup.mode === "time" || limited ? "time" : "words",
     ...(setup.mode === "time" && { durationMs: setup.seconds * 1000 }),
+    ...(limited && { durationMs: setup.timeLimitSeconds * 1000 }),
     stopOnError: setup.stopOnError,
     // The no-backspace challenge is a scoring rule, so the engine enforces it.
     allowBackspace: setup.challenge !== "no-backspace",
@@ -177,7 +179,13 @@ export function buildTest(input: TestSetup, seed: number): BuiltTest {
       memoryPreviewMs: memory
         ? Math.min(20_000, Math.max(4000, 2000 + 300 * wordCountOf(text)))
         : 0,
-      layout: setup.mode === "code" ? "code" : numpad ? "numpad" : "text",
+      // Multi-line custom texts (code, transcripts, forms) keep their line breaks.
+      layout:
+        setup.mode === "code" || (setup.mode === "custom" && text.includes("\n"))
+          ? "code"
+          : numpad
+            ? "numpad"
+            : "text",
       direction:
         setup.mode === "custom" ? textDirection(text) : setup.language === "ur" ? "rtl" : "ltr",
     },

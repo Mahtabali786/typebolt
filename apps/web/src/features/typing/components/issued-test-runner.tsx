@@ -1,0 +1,243 @@
+"use client";
+
+import { buildTest, type IssuedTest } from "@typinglab/shared";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+
+import { cx } from "@/lib/cx";
+
+import { useResultSaving, type SavingState } from "../hooks/use-result-saving";
+import { useTypingInput } from "../hooks/use-typing-input";
+import { useTypingPreferences } from "../hooks/use-typing-preferences";
+import { useTypingSession } from "../hooks/use-typing-session";
+import { TypingSession } from "../lib/typing-session";
+import { GridBoard } from "./grid-board";
+import { ResultView } from "./result-view";
+import { TypingSurface } from "./typing-surface";
+
+export interface IssuedTestRunnerProps {
+  /** A test the server issued (drill, lesson exercise or exam sitting). */
+  test: IssuedTest;
+  header: ReactNode;
+  /** Shown between the header and the text, e.g. focus keys or exam rules. */
+  banner?: ReactNode;
+  /** Live wpm and accuracy while typing; exams may hide them. */
+  showLiveStats?: boolean;
+  /** Label for the result view. */
+  label: string;
+  onNext: () => void;
+  nextLabel: string;
+  /** Replaces the default result view (exams show their own report). */
+  renderResult?: (saving: SavingState) => ReactNode;
+  /** Screen-reader label for the hidden input. */
+  inputLabel?: string;
+}
+
+const formatClock = (ms: number) => {
+  const seconds = Math.max(0, Math.ceil(ms / 1000));
+  return `${String(Math.floor(seconds / 60))}:${String(seconds % 60).padStart(2, "0")}`;
+};
+
+/**
+ * Plays one server-issued test on the shared engine. It is submitted, re-scored and
+ * integrity-checked like any test; the response carries the drill, lesson or exam verdict.
+ * Tab moves on once the test is finished.
+ */
+export function IssuedTestRunner({
+  test,
+  header,
+  banner,
+  showLiveStats = true,
+  label,
+  onNext,
+  nextLabel,
+  renderResult,
+  inputLabel = "Type the text shown",
+}: IssuedTestRunnerProps) {
+  const { preferences } = useTypingPreferences();
+  const input = useRef<HTMLTextAreaElement>(null);
+  const [composition, setComposition] = useState<string | null>(null);
+  const [focused, setFocused] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const built = useMemo(() => buildTest(test.setup, test.seed), [test]);
+  const { session, snapshot } = useTypingSession(
+    () => new TypingSession(built.engine),
+    test.attemptId,
+  );
+  const { state: saving, onFirstInput } = useResultSaving(
+    session,
+    test.setup,
+    test.seed,
+    true,
+    test,
+  );
+
+  const flash = useCallback((message: string) => {
+    setNotice(message);
+  }, []);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => {
+      setNotice(null);
+    }, 2500);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [notice]);
+
+  useTypingInput(input, session, {
+    blocked: false,
+    preferences,
+    onFirstInput,
+    onComposition: setComposition,
+    flash,
+  });
+
+  const finished = snapshot.status === "finished";
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Tab" && finished) {
+        event.preventDefault();
+        onNext();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [finished, onNext]);
+
+  const result = session.result;
+  if (result) {
+    return (
+      <div className="flex flex-col gap-8">
+        {header}
+        {renderResult ? (
+          renderResult(saving)
+        ) : (
+          <ResultView
+            result={result}
+            label={label}
+            layout={preferences.keyboardLayout}
+            onNext={onNext}
+            nextLabel={nextLabel}
+            saving={saving}
+          />
+        )}
+      </div>
+    );
+  }
+
+  const word = snapshot.words[snapshot.cursor.word];
+  const nextChar = word
+    ? (word.chars[snapshot.cursor.char]?.char ??
+      (snapshot.cursor.word === snapshot.words.length - 1 ? null : word.separator))
+    : null;
+  const committed = snapshot.words.filter((item) => item.committed).length;
+  const running = snapshot.status === "running";
+  const timed = built.engine.mode === "time";
+  const numpad = built.display.layout === "numpad";
+
+  return (
+    <div className="flex flex-col gap-8">
+      {header}
+      {banner}
+
+      <div className="flex items-baseline gap-6 tabular-nums">
+        {timed ? (
+          <span className="text-3xl font-semibold text-accent" aria-label="Time remaining">
+            {formatClock(snapshot.remainingMs ?? 0)}
+          </span>
+        ) : (
+          <span className="text-3xl font-semibold text-accent" aria-label="Words completed">
+            {committed}/{snapshot.words.length}
+          </span>
+        )}
+        {showLiveStats ? (
+          <>
+            <span className="text-sm text-fg-muted">
+              wpm{" "}
+              <span className="font-semibold text-fg">
+                {running ? Math.round(snapshot.live.wpm) : "–"}
+              </span>
+            </span>
+            <span className="text-sm text-fg-muted">
+              accuracy{" "}
+              <span className="font-semibold text-fg">
+                {running ? `${snapshot.live.accuracy.toFixed(1)}%` : "–"}
+              </span>
+            </span>
+          </>
+        ) : (
+          <span className="text-sm text-fg-muted">
+            {Math.round(snapshot.progress * 100)}% of the time used
+          </span>
+        )}
+      </div>
+
+      <div
+        className="relative cursor-text"
+        onClick={() => {
+          input.current?.focus();
+        }}
+      >
+        <textarea
+          ref={input}
+          aria-label={inputLabel}
+          autoFocus
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
+          spellCheck={false}
+          className="absolute inset-0 h-full w-full resize-none opacity-0"
+          onFocus={() => {
+            setFocused(true);
+          }}
+          onBlur={() => {
+            setFocused(false);
+          }}
+        />
+        <div className={cx("transition", !focused && "blur-[3px]")}>
+          <TypingSurface
+            snapshot={snapshot}
+            display={built.display}
+            hideUntyped={false}
+            caretStyle={preferences.caretStyle}
+            textSize={preferences.textSize}
+            composition={composition}
+          />
+        </div>
+        {!focused && (
+          <p className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm text-fg-muted">
+            Click here or start typing to focus
+          </p>
+        )}
+      </div>
+
+      <p
+        role="status"
+        className={cx(
+          "h-5 text-center text-sm text-warning transition-opacity",
+          notice ? "opacity-100" : "opacity-0",
+        )}
+      >
+        {notice}
+      </p>
+
+      <div className="hidden justify-center md:flex">
+        <GridBoard
+          mode={preferences.boardMode}
+          layout={preferences.keyboardLayout}
+          nextChar={finished ? null : nextChar}
+          keyStats={
+            preferences.boardMode === "HEAT" && session.engine.status !== "idle"
+              ? session.liveKeyStats()
+              : undefined
+          }
+          showNumberRow
+          numpad={numpad}
+        />
+      </div>
+    </div>
+  );
+}
