@@ -13,10 +13,13 @@ import {
   rankRace,
   testSetupSchema,
   type updateSettingsSchema,
+  type EngineEvent,
   type LanguageCode,
+  type ProgressAck,
   type PublicRoomSummary,
   type RaceAssignment,
   type RaceSettings,
+  type RaceStandingsEvent,
   type RoomState,
 } from "@typinglab/shared";
 import type { z } from "zod";
@@ -26,14 +29,16 @@ import { logger } from "../../utils/logger.js";
 import { issueAttempt } from "../tests/tests.service.js";
 import { RoomRegistry } from "./race.registry.js";
 import { raceRepository } from "./race.repository.js";
-import type { CompetitionResult } from "./race.results.js";
+import { LiveTracker } from "./race.live.js";
+import type { CompetitionResult, SubmissionCheck } from "./race.results.js";
 import { RaceRoom, type Player, type RaceText } from "./race.room.js";
 
 /** Side effects towards connected clients; implemented by the socket layer. */
 export interface RaceBroadcaster {
   state(state: RoomState): void;
   assignment(userId: string, assignment: RaceAssignment): void;
-  progress(code: string, username: string, progress: number): void;
+  /** Live standings for a room (throttled by the service). */
+  standings(event: RaceStandingsEvent): void;
   /** Subscribes or unsubscribes all of a user's sockets to a room's broadcasts. */
   join(userId: string, code: string): void;
   leave(userId: string, code: string): void;
@@ -49,6 +54,10 @@ export interface RaceTimings {
   closedRetentionMs: number;
   /** Lobbies with no activity for this long are cancelled. */
   idleLobbyMs: number;
+  /** Interval of the live standings broadcast. */
+  standingsIntervalMs: number;
+  /** Tests only: end races after this long instead of the configured time limit. */
+  raceMsOverride?: number;
 }
 
 export const DEFAULT_TIMINGS: RaceTimings = {
@@ -57,6 +66,7 @@ export const DEFAULT_TIMINGS: RaceTimings = {
   lobbyReconnectMs: RACE_LIMITS.lobbyReconnectMs,
   closedRetentionMs: 5 * 60_000,
   idleLobbyMs: 30 * 60_000,
+  standingsIntervalMs: RACE_LIMITS.standingsIntervalMs,
 };
 
 type CreateInput = z.output<typeof createRoomSchema>;
@@ -162,6 +172,43 @@ export class RaceService {
     });
   }
 
+  /** Whether the user is seated in a room that hasn't ended (they can't queue or be matched). */
+  isBusy(userId: string): boolean {
+    const room = this.registry.roomOf(userId);
+    return room !== undefined && !isFinalState(room.state);
+  }
+
+  /**
+   * A race arranged by matchmaking: everyone is seated and ready, and the countdown starts
+   * at once. The room is closed to anyone else.
+   */
+  async createMatch(userIds: string[], language: LanguageCode): Promise<RoomState> {
+    const profiles = await Promise.all(userIds.map((userId) => this.profile(userId)));
+    for (const userId of userIds) {
+      if (this.isBusy(userId)) throw new SocketError("INVALID_STATE", "A player is already racing");
+    }
+    for (const userId of userIds) await this.leaveCurrent(userId); // finished rooms only
+    const [host, ...others] = profiles;
+    if (!host || others.length === 0) throw new SocketError("INVALID_STATE", "Too few players");
+    const code = this.registry.newCode();
+    const settings = { ...DEFAULT_SETTINGS, language };
+    const competitionId = await raceRepository.createCompetition({
+      code,
+      hostId: host.userId,
+      visibility: "MATCH",
+      settings: { ...settings, maxPlayers: profiles.length },
+    });
+    const now = this.now();
+    const room = new RaceRoom(code, competitionId, "MATCH", profiles.length, settings, host, now);
+    for (const profile of others) room.addPlayer(profile, now, true);
+    for (const player of room.active()) player.ready = true;
+    room.syncReadiness(now);
+    this.registry.add(room);
+    for (const profile of profiles) this.seat(room, profile.userId);
+    await this.startCountdown(room);
+    return room.snapshot(this.now());
+  }
+
   async leave(userId: string): Promise<null> {
     const room = this.registry.roomOf(userId);
     if (!room) return null;
@@ -189,6 +236,15 @@ export class RaceService {
     const remaining = room.active().length;
     if (remaining === 0) {
       await this.cancel(room, "Everyone left");
+      return;
+    }
+    if (
+      room.visibility === "MATCH" &&
+      room.state === "COUNTDOWN" &&
+      remaining < RACE_LIMITS.minPlayers
+    ) {
+      // A matched race has no lobby to go back to.
+      await this.cancel(room, "Your opponent left before the start");
       return;
     }
     if (room.state === "COUNTDOWN" && remaining < RACE_LIMITS.minPlayers) {
@@ -297,7 +353,13 @@ export class RaceService {
       language: settings.language,
       timeLimitSeconds: settings.timeLimitSeconds,
     });
-    return { seed, setup, passageId, length: graphemes(setup.customText.trim()).length };
+    return {
+      seed,
+      setup,
+      passageId,
+      engine: buildTest(setup, seed).engine,
+      length: graphemes(setup.customText.trim()).length,
+    };
   }
 
   private async startCountdown(room: RaceRoom): Promise<void> {
@@ -305,7 +367,8 @@ export class RaceService {
     room.moveTo("COUNTDOWN", now);
     room.countdownStartedAt = now;
     room.startsAt = now + this.timings.countdownMs;
-    room.endsAt = room.startsAt + room.settings.timeLimitSeconds * 1000;
+    room.endsAt =
+      room.startsAt + (this.timings.raceMsOverride ?? room.settings.timeLimitSeconds * 1000);
     this.publish(room);
 
     const text = await this.chooseText(room);
@@ -329,6 +392,7 @@ export class RaceService {
       const attempt = issued[index];
       if (!attempt) return;
       player.attemptId = attempt.attemptId;
+      player.live = new LiveTracker(text.engine, text.length, room.startsAt ?? now);
       this.registry.trackAttempt(attempt.attemptId, room.code);
       this.sendAssignment(room, player);
     });
@@ -361,17 +425,60 @@ export class RaceService {
     this.publish(room);
     const deadline = (room.endsAt ?? this.now()) + this.timings.submissionGraceMs - this.now();
     this.schedule(room, "end", deadline, () => this.finish(room));
+    this.startStandings(room);
   }
 
-  /** Live progress bars. Display only: clamped, never decreasing, never used for results. */
-  progress(userId: string, chars: number): void {
+  /**
+   * Live standings go to the room on a fixed beat (2 Hz), and only when something changed.
+   * Keystrokes are never relayed to opponents: N players cost N small batches in and at
+   * most two broadcasts out per second, however fast anyone types.
+   */
+  private startStandings(room: RaceRoom): void {
+    let last = "";
+    const timer = setInterval(() => {
+      if (room.state !== "IN_PROGRESS") return;
+      const players = room.liveStandings();
+      const signature = JSON.stringify(players);
+      if (signature === last) return;
+      last = signature;
+      this.broadcast.standings({ code: room.code, serverTime: this.now(), players });
+    }, this.timings.standingsIntervalMs);
+    timer.unref();
+    room.timers.set("standings", timer);
+  }
+
+  /**
+   * A batch of the player's keystrokes. It is validated and replayed by the player's
+   * LiveTracker; anything impossible or malformed rejects their live progress (and later
+   * their result's verification).
+   */
+  progress(userId: string, from: number, events: EngineEvent[]): ProgressAck {
     const room = this.registry.roomOf(userId);
     const player = room?.players.get(userId);
-    if (!room || !player || room.state !== "IN_PROGRESS" || !room.text) return;
-    const next = Math.min(room.text.length, Math.max(player.chars, chars));
-    if (next === player.chars) return;
-    player.chars = next;
-    this.broadcast.progress(room.code, player.username, next / room.text.length);
+    if (!room || !player?.live || player.left) {
+      throw new SocketError("INVALID_STATE", "You are not racing");
+    }
+    // After the end nothing changes any more: acknowledge without applying.
+    if (room.state !== "COUNTDOWN" && room.state !== "IN_PROGRESS") {
+      return { received: player.live.count };
+    }
+    const outcome = player.live.accept(from, events, this.now());
+    if (!outcome.ok) {
+      logger.warn("Race progress rejected", { code: room.code, reason: outcome.reason });
+      throw new SocketError("INVALID_PROGRESS", outcome.reason);
+    }
+    return { received: outcome.received };
+  }
+
+  /** Extra integrity flags for a race submission (see LiveTracker). */
+  checkSubmission(check: SubmissionCheck): string[] {
+    const room = this.registry.roomOfAttempt(check.attemptId);
+    const player = room?.players.get(check.userId);
+    if (!room || player?.attemptId !== check.attemptId || !player.live) return [];
+    const flags: string[] = [];
+    if (player.live.rejection) flags.push("RACE_PROGRESS_REJECTED");
+    else if (!player.live.continuedBy(check.events)) flags.push("RACE_STREAM_MISMATCH");
+    return flags;
   }
 
   /** A server-scored result from the regular submission endpoint. */
@@ -380,6 +487,7 @@ export class RaceService {
     const player = room?.players.get(result.userId);
     if (!room || player?.attemptId !== result.attemptId) return;
     if (room.state !== "IN_PROGRESS") return; // too late (or never started): stays a plain test
+    if (player.result) return; // one result per player
     player.result = {
       wpm: result.wpm,
       accuracy: result.accuracy,
@@ -387,7 +495,6 @@ export class RaceService {
       completed: result.completed,
       verified: result.verified,
     };
-    if (result.completed && room.text) player.chars = room.text.length;
     if (room.allSubmitted()) await this.finish(room);
     else this.publish(room);
   }
@@ -404,7 +511,7 @@ export class RaceService {
         left: player.left,
       })),
     );
-    await raceRepository.finish(
+    const stored = await raceRepository.finish(
       room.competitionId,
       new Date(now),
       room.standings.map((standing) => ({
@@ -413,6 +520,7 @@ export class RaceService {
         attemptId: room.players.get(standing.key)?.attemptId ?? null,
       })),
     );
+    if (!stored) logger.warn("Race already closed; results not stored again", { code: room.code });
     this.publish(room);
   }
 

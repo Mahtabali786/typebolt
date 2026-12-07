@@ -1,6 +1,6 @@
 "use client";
 
-import { buildTest, type EngineSnapshot, type IssuedTest } from "@typinglab/shared";
+import { buildTest, type IssuedTest } from "@typinglab/shared";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { cx } from "@/lib/cx";
@@ -32,8 +32,8 @@ export interface IssuedTestRunnerProps {
   inputLabel?: string;
   /** Ignore typing for now (a race countdown); the text is already visible. */
   blocked?: boolean;
-  /** Called with every engine snapshot, e.g. to report race progress. */
-  onSnapshot?: (snapshot: EngineSnapshot) => void;
+  /** Receives the typing session once it exists, e.g. to stream race keystrokes. */
+  onSession?: (session: TypingSession) => void;
 }
 
 const formatClock = (ms: number) => {
@@ -57,7 +57,7 @@ export function IssuedTestRunner({
   renderResult,
   inputLabel = "Type the text shown",
   blocked = false,
-  onSnapshot,
+  onSession,
 }: IssuedTestRunnerProps) {
   const { preferences } = useTypingPreferences();
   const input = useRef<HTMLTextAreaElement>(null);
@@ -92,8 +92,8 @@ export function IssuedTestRunner({
   }, [notice]);
 
   useEffect(() => {
-    onSnapshot?.(snapshot);
-  }, [snapshot, onSnapshot]);
+    onSession?.(session);
+  }, [session, onSession]);
 
   useTypingInput(input, session, {
     blocked,

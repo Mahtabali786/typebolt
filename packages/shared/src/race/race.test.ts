@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { livePositions, typedCharCount } from "./live.js";
 import { rankRace, type RaceEntry } from "./ranking.js";
 import { canTransition, InvalidTransitionError, RACE_STATES, transition } from "./state.js";
 
@@ -69,5 +70,29 @@ describe("rankRace", () => {
   it("breaks speed ties on accuracy", () => {
     const standings = rankRace([entry("a", done(60, 90)), entry("b", done(60, 97))]);
     expect(standings.map((standing) => standing.key)).toEqual(["b", "a"]);
+  });
+});
+
+describe("live race helpers", () => {
+  it("orders finished players by finish time, then the rest by progress and speed", () => {
+    const positions = livePositions([
+      { key: "slow", progress: 0.4, wpm: 40, finishedAt: null },
+      { key: "late", progress: 1, wpm: 90, finishedAt: 2000 },
+      { key: "first", progress: 1, wpm: 70, finishedAt: 1500 },
+      { key: "fast", progress: 0.4, wpm: 60, finishedAt: null },
+    ]);
+    expect([...positions.entries()]).toEqual([
+      ["first", 1],
+      ["late", 2],
+      ["fast", 3],
+      ["slow", 4],
+    ]);
+  });
+
+  it("counts typed characters with word separators", () => {
+    const word = (length: number) => ({ chars: Array.from({ length }) });
+    expect(
+      typedCharCount({ words: [word(3), word(4), word(2)], cursor: { word: 2, char: 1 } } as never),
+    ).toBe(3 + 1 + 4 + 1 + 1);
   });
 });

@@ -1,7 +1,7 @@
 import type { RoomState } from "@typinglab/shared";
 import { describe, expect, it } from "vitest";
 
-import { countdownSeconds, racePhase, serverNow, typedChars, unwrapAck } from "./race";
+import { countdownSeconds, formatElapsed, ordinal, racePhase, serverNow, unwrapAck } from "./race";
 
 const room = (patch: Partial<RoomState>): RoomState => ({
   code: "ABCDEF",
@@ -38,14 +38,20 @@ describe("race helpers", () => {
     expect(serverNow(undefined, 1_000)).toBe(1_000);
   });
 
-  it("counts typed characters including word separators", () => {
-    const word = (length: number) => ({ chars: Array.from({ length }) });
-    expect(
-      typedChars({
-        words: [word(3), word(4), word(2)],
-        cursor: { word: 2, char: 1 },
-      } as never),
-    ).toBe(3 + 1 + 4 + 1 + 1);
+  it("formats places and elapsed time", () => {
+    expect([1, 2, 3, 4, 11, 12, 13, 21, 22, 101].map(ordinal)).toEqual([
+      "1st",
+      "2nd",
+      "3rd",
+      "4th",
+      "11th",
+      "12th",
+      "13th",
+      "21st",
+      "22nd",
+      "101st",
+    ]);
+    expect(formatElapsed(65_900)).toBe("1:05");
   });
 
   it("unwraps acknowledgements", () => {

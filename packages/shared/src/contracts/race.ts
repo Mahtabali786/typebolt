@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { RACE_STATES } from "../race/state.js";
 import { testSetupSchema } from "../text/setup.js";
+import { engineEventSchema } from "./tests.js";
 import { languageCodeSchema } from "./typing.js";
 
 /**
@@ -19,8 +20,22 @@ export const RACE_LIMITS = {
   submissionGraceMs: 10_000,
   /** How long a disconnected player keeps their seat in the lobby. */
   lobbyReconnectMs: 30_000,
-  /** Progress updates accepted per second per socket (more are dropped). */
+  /** Clients send their new keystrokes this often while racing (4 Hz). */
+  progressIntervalMs: 250,
+  /** Progress batches accepted per second per socket (twice the normal rate, for resends). */
   progressPerSecond: 8,
+  /** Most keystroke events in one progress batch. */
+  maxProgressEvents: 200,
+  /** Live standings are broadcast to the room at most this often (2 Hz), only on change. */
+  standingsIntervalMs: 500,
+  /** Faster than any sustained human typing (about 300 wpm), measured on the server's clock. */
+  maxCharsPerSecond: 25,
+  /** Allowance for network delay and clock differences in the progress checks. */
+  progressToleranceMs: 1500,
+  /** Matched races hold up to this many players. */
+  matchSize: 4,
+  /** A quick-match search gives up after this long. */
+  queueTimeoutMs: 120_000,
 } as const;
 
 /** Six characters without look-alikes (no 0/O, 1/I/L). */
@@ -49,8 +64,10 @@ export const raceSettingsSchema = z.strictObject({
 });
 export type RaceSettings = z.infer<typeof raceSettingsSchema>;
 
+/** Rooms players can open themselves. */
 export const ROOM_VISIBILITIES = ["PUBLIC", "PRIVATE"] as const;
-export type RoomVisibility = (typeof ROOM_VISIBILITIES)[number];
+/** `MATCH` rooms are made by matchmaking and closed to everyone else. */
+export type RoomVisibility = (typeof ROOM_VISIBILITIES)[number] | "MATCH";
 
 // --- Client → server payloads ---------------------------------------------------------------
 
@@ -69,8 +86,17 @@ export const updateSettingsSchema = z.strictObject({
   settings: z.strictObject(raceSettingFields).partial(),
   maxPlayers: z.number().int().min(RACE_LIMITS.minPlayers).max(RACE_LIMITS.maxPlayers).optional(),
 });
-/** Characters typed so far, for the live progress bars only (never for results). */
-export const raceProgressSchema = z.strictObject({ chars: z.number().int().min(0).max(10_000) });
+/**
+ * New keystrokes since the last acknowledged batch: the engine events from index `from`.
+ * The server replays them against the issued text, so live standings come from validated
+ * keystrokes, never from a client's claimed position or speed.
+ */
+export const raceProgressSchema = z.strictObject({
+  from: z.number().int().min(0).max(50_000),
+  events: z.array(engineEventSchema).max(RACE_LIMITS.maxProgressEvents),
+});
+export type RaceProgressBatch = z.infer<typeof raceProgressSchema>;
+export const queueJoinSchema = z.strictObject({ language: languageCodeSchema.default("en") });
 export const emptySchema = z.strictObject({}).default({});
 
 // --- Server → client payloads ---------------------------------------------------------------
@@ -82,8 +108,16 @@ export interface RacePlayer {
   isHost: boolean;
   ready: boolean;
   connected: boolean;
-  /** 0–1 share of the text typed (live display; reported by the player's client). */
+  /** Live, from the server's replay of the player's keystrokes: 0–1 share of the text. */
   progress: number;
+  wpm: number;
+  accuracy: number;
+  /** Typed the whole text. */
+  finished: boolean;
+  /** Live race position (1 = leading), during and after the race. */
+  position: number | null;
+  /** The server rejected this player's progress as impossible or malformed. */
+  rejected: boolean;
   /** Server-scored result once submitted. */
   result: { wpm: number; accuracy: number; completed: boolean; verified: boolean } | null;
   place: number | null;
@@ -120,10 +154,81 @@ export const raceAssignmentSchema = z.object({
 });
 export type RaceAssignment = z.infer<typeof raceAssignmentSchema>;
 
-export interface RaceProgressEvent {
-  username: string;
-  progress: number;
+export type LiveStanding = Pick<
+  RacePlayer,
+  "username" | "progress" | "wpm" | "accuracy" | "finished" | "position" | "rejected"
+>;
+
+/** Throttled live standings for a room (`race:standings`). */
+export interface RaceStandingsEvent {
+  code: string;
+  serverTime: number;
+  players: LiveStanding[];
 }
+
+/** Acknowledges a progress batch: the number of events the server now holds. */
+export interface ProgressAck {
+  received: number;
+}
+
+// --- Matchmaking ------------------------------------------------------------------------------
+
+export interface QueueStatus {
+  language: "en" | "ur";
+  /** Server time the search started. */
+  queuedAt: number;
+  /** Recent average net wpm used for matching; null without enough history (matches anyone). */
+  skill: number | null;
+  /** Accepted skill difference right now; it widens while waiting. Null: anyone. */
+  rangeWpm: number | null;
+  /** Players searching in this language. */
+  searching: number;
+}
+
+export interface QueueMatched {
+  code: string;
+}
+
+export interface QueueEnded {
+  reason: "timeout" | "cancelled";
+}
+
+// --- History ----------------------------------------------------------------------------------
+
+export const raceHistoryItemSchema = z.object({
+  competitionId: z.uuid(),
+  type: z.enum(["QUICK", "PRIVATE", "RANKED", "TOURNAMENT"]),
+  endedAt: z.string(),
+  players: z.number().int(),
+  place: z.number().int().nullable(),
+  status: z.enum(["JOINED", "FINISHED", "DNF", "LEFT"]),
+  wpm: z.number().nullable(),
+  accuracy: z.number().nullable(),
+  winner: z.string().nullable(),
+});
+export type RaceHistoryItem = z.infer<typeof raceHistoryItemSchema>;
+
+export const raceResultSchema = z.object({
+  competitionId: z.uuid(),
+  type: raceHistoryItemSchema.shape.type,
+  status: z.enum(["LOBBY", "IN_PROGRESS", "COMPLETED", "CANCELLED"]),
+  startedAt: z.string().nullable(),
+  endedAt: z.string().nullable(),
+  settings: z.record(z.string(), z.unknown()),
+  participants: z.array(
+    z.object({
+      username: z.string(),
+      displayName: z.string(),
+      avatarUrl: z.string().nullable(),
+      place: z.number().int().nullable(),
+      status: raceHistoryItemSchema.shape.status,
+      wpm: z.number().nullable(),
+      accuracy: z.number().nullable(),
+      verified: z.boolean(),
+    }),
+  ),
+});
+export type RaceResult = z.infer<typeof raceResultSchema>;
 
 /** `GET /races/public`: open public rooms, for the lobby list. */
 export const publicRoomSummarySchema = z.object({
@@ -144,6 +249,7 @@ export const RACE_ERROR_CODES = [
   "INVALID_STATE",
   "FORBIDDEN",
   "RATE_LIMITED",
+  "INVALID_PROGRESS",
   "INTERNAL_ERROR",
 ] as const;
 export type RaceErrorCode = (typeof RACE_ERROR_CODES)[number];

@@ -1,4 +1,4 @@
-import type { Ack, EngineSnapshot, RaceErrorCode, RoomState } from "@typinglab/shared";
+import type { Ack, RaceErrorCode, RoomState } from "@typinglab/shared";
 
 /** Pure race helpers for the client: no React, no sockets. */
 
@@ -60,15 +60,6 @@ export function racePhase(room: RoomState, now: number): RacePhase {
   }
 }
 
-/** Characters typed so far (each completed word plus its separator), for progress bars. */
-export function typedChars(snapshot: Pick<EngineSnapshot, "words" | "cursor">): number {
-  let total = snapshot.cursor.char;
-  for (let index = 0; index < snapshot.cursor.word; index++) {
-    total += (snapshot.words[index]?.chars.length ?? 0) + 1;
-  }
-  return total;
-}
-
 /** Whole seconds left, rounded up: 5, 4, 3, 2, 1. */
 export function countdownSeconds(remainingMs: number): number {
   return Math.max(0, Math.ceil(remainingMs / 1000));
@@ -80,6 +71,19 @@ export const formatRaceClock = (ms: number): string => {
 };
 
 export const invitePath = (code: string): string => `/race/${code}`;
+
+/** "1st", "2nd", "3rd", "4th"… */
+export function ordinal(place: number): string {
+  const tens = place % 100;
+  if (tens >= 11 && tens <= 13) return `${String(place)}th`;
+  return `${String(place)}${["th", "st", "nd", "rd"][place % 10] ?? "th"}`;
+}
+
+/** Elapsed race time, m:ss, counted from the server's start time. */
+export const formatElapsed = (ms: number): string => {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  return `${String(Math.floor(seconds / 60))}:${String(seconds % 60).padStart(2, "0")}`;
+};
 
 export const OUTCOME_LABELS = {
   FINISHED: "Finished",

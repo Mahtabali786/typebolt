@@ -106,25 +106,3 @@ export function bindAcked<E extends AckedEvent, S extends z.ZodType>(
   // Socket.IO's typed `on` can't express a generic event name; the listener validates everything.
   (socket as unknown as { on: (name: string, fn: typeof listener) => void }).on(event, listener);
 }
-
-/** Registers a fire-and-forget event (no ack): validated and rate limited, errors logged. */
-export function bindVolatile<S extends z.ZodType>(
-  socket: AppSocket,
-  event: "race:progress",
-  schema: S,
-  handler: (input: z.output<S>, auth: NonNullable<SocketData["auth"]>) => void,
-  options: { perSecond: number; burst: number },
-): void {
-  const allow = limiter(options.perSecond, options.burst);
-  socket.on(event, (payload: unknown) => {
-    const { auth } = socket.data;
-    if (!auth || !allow()) return;
-    const parsed = schema.safeParse(payload);
-    if (!parsed.success) return;
-    try {
-      handler(parsed.data, auth);
-    } catch (error) {
-      logger.warn("Socket event failed", { event, error: String(error) });
-    }
-  });
-}

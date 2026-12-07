@@ -7,9 +7,14 @@
 import type {
   Ack,
   CreateRoomRequest,
+  ProgressAck,
+  QueueEnded,
+  QueueMatched,
+  QueueStatus,
   RaceAssignment,
-  RaceProgressEvent,
+  RaceProgressBatch,
   RaceSettings,
+  RaceStandingsEvent,
   RoomState,
 } from "./race.js";
 
@@ -37,8 +42,14 @@ export interface ServerToClientEvents {
   "room:state": (state: RoomState) => void;
   /** This player's issued test, at the countdown and again after a reconnect. */
   "race:assignment": (assignment: RaceAssignment) => void;
-  /** Live progress of one player (display only). */
-  "race:progress": (event: RaceProgressEvent) => void;
+  /** Live standings from validated keystrokes, at most twice a second and only on change. */
+  "race:standings": (event: RaceStandingsEvent) => void;
+  /** Matchmaking: the search status, every second while searching. */
+  "queue:status": (status: QueueStatus) => void;
+  /** Matchmaking found opponents: the race room to open (its countdown has begun). */
+  "queue:matched": (match: QueueMatched) => void;
+  /** Matchmaking stopped without a match. */
+  "queue:ended": (ended: QueueEnded) => void;
 }
 
 type Acked<P, T> = (payload: P, ack: (result: Ack<T>) => void) => void;
@@ -56,5 +67,9 @@ export interface ClientToServerEvents {
   "room:start": Acked<Record<string, never>, RoomState>;
   /** Host only, before the countdown. */
   "room:settings": Acked<{ settings: Partial<RaceSettings>; maxPlayers?: number }, RoomState>;
-  "race:progress": (payload: { chars: number }) => void;
+  /** New keystrokes since the last acknowledged batch (about 4 per second while racing). */
+  "race:progress": Acked<RaceProgressBatch, ProgressAck>;
+  /** Quick match: search for opponents of similar skill. Idempotent while searching. */
+  "queue:join": Acked<{ language?: "en" | "ur" }, QueueStatus>;
+  "queue:leave": Acked<Record<string, never>, null>;
 }

@@ -1,6 +1,12 @@
 "use client";
 
-import { isFinalState, isLobbyState, type RaceAssignment, type RoomState } from "@typinglab/shared";
+import {
+  isFinalState,
+  isLobbyState,
+  type RaceAssignment,
+  type RaceStandingsEvent,
+  type RoomState,
+} from "@typinglab/shared";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import type { AppSocket } from "@/lib/socket";
@@ -51,24 +57,28 @@ export function useRaceRoom(
     const onAssignment = (next: RaceAssignment) => {
       if (next.code === code) setAssignment(next);
     };
-    const onProgress = ({ username, progress }: { username: string; progress: number }) => {
+    // Live standings (2 Hz) update the players in place; room states replace everything.
+    const onStandings = (event: RaceStandingsEvent) => {
+      if (event.code !== code) return;
+      const live = new Map(event.players.map((player) => [player.username, player]));
       setRoom(
         (current) =>
           current && {
             ...current,
-            players: current.players.map((player) =>
-              player.username === username ? { ...player, progress } : player,
-            ),
+            players: current.players.map((player) => ({
+              ...player,
+              ...live.get(player.username),
+            })),
           },
       );
     };
     socket.on("room:state", onState);
     socket.on("race:assignment", onAssignment);
-    socket.on("race:progress", onProgress);
+    socket.on("race:standings", onStandings);
     return () => {
       socket.off("room:state", onState);
       socket.off("race:assignment", onAssignment);
-      socket.off("race:progress", onProgress);
+      socket.off("race:standings", onStandings);
     };
   }, [socket, code]);
 

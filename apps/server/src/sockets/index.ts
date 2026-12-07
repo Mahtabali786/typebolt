@@ -10,7 +10,12 @@ import { Server, type Socket } from "socket.io";
 import { env } from "../config/env.js";
 import { registerRaceHandlers } from "../modules/race/race.handlers.js";
 import { setRaceService } from "../modules/race/race.instance.js";
-import { onCompetitionResult } from "../modules/race/race.results.js";
+import {
+  MatchmakingService,
+  type MatchmakingOptions,
+  type QueueBroadcaster,
+} from "../modules/race/race.matchmaking.js";
+import { onCompetitionResult, onCompetitionSubmission } from "../modules/race/race.results.js";
 import {
   DEFAULT_TIMINGS,
   RaceService,
@@ -33,9 +38,8 @@ function createBroadcaster(io: AppServer): RaceBroadcaster {
     state: (state) => io.to(roomChannel(state.code)).emit("room:state", state),
     assignment: (userId, assignment) =>
       io.to(userChannel(userId)).emit("race:assignment", assignment),
-    // Progress is high-frequency and superseded by the next update: drop it under pressure.
-    progress: (code, username, progress) =>
-      io.to(roomChannel(code)).volatile.emit("race:progress", { username, progress }),
+    // Standings are superseded by the next beat: drop them under backpressure.
+    standings: (event) => io.to(roomChannel(event.code)).volatile.emit("race:standings", event),
     join: (userId, code) => {
       io.in(userChannel(userId)).socketsJoin(roomChannel(code));
     },
@@ -47,8 +51,19 @@ function createBroadcaster(io: AppServer): RaceBroadcaster {
   };
 }
 
+function createQueueBroadcaster(io: AppServer): QueueBroadcaster {
+  return {
+    status: (userId, status) => io.to(userChannel(userId)).volatile.emit("queue:status", status),
+    matched: (userId, code) => io.to(userChannel(userId)).emit("queue:matched", { code }),
+    ended: (userId, reason) => io.to(userChannel(userId)).emit("queue:ended", { reason }),
+  };
+}
+
 export interface SocketServerOptions {
   timings?: Partial<RaceTimings>;
+  matchmaking?: MatchmakingOptions;
+  /** Tests only: the server clock used for race timing checks. */
+  now?: () => number;
   /** Interval of the idle-room sweep. */
   sweepMs?: number;
 }
@@ -56,6 +71,7 @@ export interface SocketServerOptions {
 export interface SocketServer {
   io: AppServer;
   race: RaceService;
+  matchmaking: MatchmakingService;
   close: () => Promise<void>;
 }
 
@@ -76,9 +92,18 @@ export function createSocketServer(
     connectionStateRecovery: { maxDisconnectionDuration: 15_000 },
   });
 
-  const race = new RaceService(createBroadcaster(io), { ...DEFAULT_TIMINGS, ...options.timings });
+  const now = options.now ?? Date.now;
+  const broadcaster = createBroadcaster(io);
+  const race = new RaceService(broadcaster, { ...DEFAULT_TIMINGS, ...options.timings }, now);
+  const matchmaking = new MatchmakingService(
+    race,
+    createQueueBroadcaster(io),
+    options.matchmaking,
+    now,
+  );
   setRaceService(race);
   onCompetitionResult((result) => race.recordResult(result));
+  onCompetitionSubmission((check) => race.checkSubmission(check));
 
   io.use((socket, next) => {
     void authenticateSocket(socket, next);
@@ -104,7 +129,12 @@ export function createSocketServer(
       });
     }
     registerTimeSyncHandler(socket);
-    registerRaceHandlers(socket, race);
+    registerRaceHandlers(
+      socket,
+      race,
+      matchmaking,
+      (userId) => broadcaster.socketsOf(userId).length > 0,
+    );
     socket.emit("session:ready", {
       socketId: socket.id,
       serverTime: Date.now(),
@@ -125,10 +155,13 @@ export function createSocketServer(
   return {
     io,
     race,
+    matchmaking,
     close: async () => {
       clearInterval(sweep);
+      await matchmaking.shutdown();
       await race.shutdown();
       onCompetitionResult(null);
+      onCompetitionSubmission(null);
       setRaceService(null);
       await io.close();
     },

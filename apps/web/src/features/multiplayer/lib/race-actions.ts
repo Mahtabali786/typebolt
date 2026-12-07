@@ -1,4 +1,12 @@
-import type { Ack, CreateRoomRequest, RaceSettings, RoomState } from "@typinglab/shared";
+import type {
+  Ack,
+  CreateRoomRequest,
+  EngineEvent,
+  ProgressAck,
+  QueueStatus,
+  RaceSettings,
+  RoomState,
+} from "@typinglab/shared";
 
 import type { AppSocket } from "@/lib/socket";
 
@@ -40,6 +48,11 @@ export function raceActions(socket: AppSocket) {
           ...(maxPlayers !== undefined && { maxPlayers }),
         }),
       ),
+    progress: (from: number, events: EngineEvent[]): Promise<ProgressAck> =>
+      settle(socket.emitWithAck("race:progress", { from, events })),
+    searchMatch: (language: "en" | "ur" = "en"): Promise<QueueStatus> =>
+      settle(socket.emitWithAck("queue:join", { language })),
+    cancelSearch: (): Promise<null> => settle(socket.emitWithAck("queue:leave", {})),
   };
 }
 

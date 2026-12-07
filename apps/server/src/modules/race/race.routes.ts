@@ -1,9 +1,10 @@
-import { roomCodeSchema } from "@typinglab/shared";
+import { paginationQuerySchema, roomCodeSchema, uuidParam } from "@typinglab/shared";
 import { Router } from "express";
 import { z } from "zod";
 
 import { HttpError } from "../../utils/http-error.js";
 import { handle } from "../../utils/http/handler.js";
+import { raceHistory, raceResult } from "./race.history.js";
 import { getRaceService } from "./race.instance.js";
 
 // Mounted at /races. Live rooms are joined and played over Socket.IO; these are read-only.
@@ -11,6 +12,18 @@ export const raceRoutes = Router()
   .get(
     "/public",
     handle({}, () => getRaceService()?.publicRooms() ?? []),
+  )
+  .get(
+    "/history",
+    handle({ query: paginationQuerySchema, auth: "required" }, ({ query, auth }) =>
+      raceHistory(auth.userId, query),
+    ),
+  )
+  .get(
+    "/results/:id",
+    handle({ params: z.object({ id: uuidParam }), auth: "required" }, ({ params, auth }) =>
+      raceResult(params.id, auth.userId),
+    ),
   )
   .get(
     "/:code",

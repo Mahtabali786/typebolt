@@ -1,18 +1,22 @@
 import {
   canTransition,
   isLobbyState,
+  livePositions,
   RACE_LIMITS,
   transition,
+  type LiveStanding,
   type RacePlayer,
   type RaceSettings,
   type RaceState,
   type RaceStanding,
   type RoomState,
   type RoomVisibility,
+  type EngineConfig,
   type TestSetup,
 } from "@typinglab/shared";
 
 import { SocketError } from "../../sockets/events.js";
+import type { LiveTracker } from "./race.live.js";
 
 /**
  * One race room: players, readiness, host and the lifecycle state. Pure domain logic with
@@ -43,8 +47,8 @@ export interface Player extends PlayerProfile {
   joinedAt: number;
   /** Left after the countdown began: kept for the standings, never seated again. */
   left: boolean;
-  /** Characters typed, as last reported (display only). */
-  chars: number;
+  /** The server's replay of this player's keystrokes, from the countdown on. */
+  live: LiveTracker | null;
   attemptId: string | null;
   result: PlayerResult | null;
 }
@@ -52,6 +56,7 @@ export interface Player extends PlayerProfile {
 export interface RaceText {
   seed: number;
   setup: TestSetup;
+  engine: EngineConfig;
   length: number;
   passageId: string | null;
   expiresAt: string;
@@ -95,7 +100,7 @@ export class RaceRoom {
       disconnectedAt: null,
       joinedAt: now,
       left: false,
-      chars: 0,
+      live: null,
       attemptId: null,
       result: null,
     };
@@ -124,7 +129,11 @@ export class RaceRoom {
     if (to === "FINISHED" || to === "CANCELLED") this.closedAt = now;
   }
 
-  addPlayer(profile: PlayerProfile, now: number): Player {
+  /** `invited`: placed by matchmaking (the only way into a MATCH room). */
+  addPlayer(profile: PlayerProfile, now: number, invited = false): Player {
+    if (this.visibility === "MATCH" && !invited) {
+      throw new SocketError("FORBIDDEN", "This race was arranged by matchmaking");
+    }
     if (!isLobbyState(this.state)) {
       throw new SocketError("INVALID_STATE", "This race has already started");
     }
@@ -171,7 +180,7 @@ export class RaceRoom {
       }
       player.ready = false;
       player.attemptId = null;
-      player.chars = 0;
+      player.live = null;
     }
   }
 
@@ -215,13 +224,45 @@ export class RaceRoom {
     this.timers.clear();
   }
 
+  /** Live progress, speed and position of everyone who raced (from validated keystrokes). */
+  liveStandings(): LiveStanding[] {
+    const stats = [...this.players.values()].map((player) => ({
+      player,
+      stats: player.live?.stats() ?? null,
+    }));
+    const positions = livePositions(
+      stats
+        // Ranked once they've typed something; before that nobody leads.
+        .filter(
+          ({ player, stats: live }) =>
+            live && !player.left && !live.rejected && (player.live?.count ?? 0) > 0,
+        )
+        .map(({ player, stats: live }) => ({
+          key: player.userId,
+          progress: live?.progress ?? 0,
+          wpm: live?.wpm ?? 0,
+          finishedAt: live?.finishedAt ?? null,
+        })),
+    );
+    return stats.map(({ player, stats: live }) => ({
+      username: player.username,
+      progress: live?.progress ?? 0,
+      wpm: live?.wpm ?? 0,
+      accuracy: live?.accuracy ?? 100,
+      finished: live?.finished ?? false,
+      position: positions.get(player.userId) ?? null,
+      rejected: live?.rejected ?? false,
+    }));
+  }
+
   snapshot(now: number): RoomState {
     const standings = new Map(this.standings?.map((standing) => [standing.key, standing]));
-    const length = this.text?.length ?? 0;
+    const live = new Map(this.liveStandings().map((entry) => [entry.username, entry]));
     const players: RacePlayer[] = [...this.players.values()]
       .sort((a, b) => a.joinedAt - b.joinedAt)
       .map((player) => {
         const standing = standings.get(player.userId);
+        const current = live.get(player.username);
         return {
           username: player.username,
           displayName: player.displayName,
@@ -229,7 +270,12 @@ export class RaceRoom {
           isHost: player.userId === this.hostId,
           ready: player.ready,
           connected: player.sockets.size > 0,
-          progress: length > 0 ? Math.min(1, player.chars / length) : 0,
+          progress: current?.progress ?? 0,
+          wpm: current?.wpm ?? 0,
+          accuracy: current?.accuracy ?? 100,
+          finished: current?.finished ?? false,
+          position: current?.position ?? null,
+          rejected: current?.rejected ?? false,
           result: player.result && {
             wpm: player.result.wpm,
             accuracy: player.result.accuracy,

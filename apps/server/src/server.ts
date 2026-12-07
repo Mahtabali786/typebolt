@@ -13,7 +13,7 @@ const sockets = createSocketServer(httpServer);
 // Live rooms are in memory: records left open by a previous process can never finish.
 void raceRepository
   .cancelOrphaned(new Date())
-  .then(({ count }) => {
+  .then((count) => {
     if (count > 0) logger.info("Closed race rooms left open by a previous run", { count });
   })
   .catch((error: unknown) => {

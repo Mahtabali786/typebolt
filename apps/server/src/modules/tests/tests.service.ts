@@ -29,7 +29,7 @@ import type { TestMode, TestVariant } from "../../generated/prisma/client.js";
 import type { AuthContext } from "../../types/auth.js";
 import { HttpError } from "../../utils/http-error.js";
 import { recordLessonAttempt } from "../academy/academy.progress.js";
-import { reportCompetitionResult } from "../race/race.results.js";
+import { checkCompetitionSubmission, reportCompetitionResult } from "../race/race.results.js";
 import { assessIntegrity } from "./tests.integrity.js";
 import { testsRepository, type IssueOptions } from "./tests.repository.js";
 
@@ -177,6 +177,12 @@ export async function submitTest(
     clientFlags: input.flags,
     wallClockMs: now.getTime() - attempt.startedAt.getTime(),
   });
+  // Races also compare the submission with the keystrokes streamed live.
+  if (attempt.context === "COMPETITION") {
+    flags.push(
+      ...checkCompetitionSubmission({ attemptId, userId: auth.userId, events: input.events }),
+    );
+  }
   const verified = flags.length === 0;
 
   const configKey = attempt.test.configKey;

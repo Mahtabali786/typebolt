@@ -38,4 +38,5 @@ export * from "./contracts/exams.js";
 export * from "./contracts/content.js";
 export * from "./race/state.js";
 export * from "./race/ranking.js";
+export * from "./race/live.js";
 export * from "./contracts/race.js";

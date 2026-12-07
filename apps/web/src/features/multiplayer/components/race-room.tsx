@@ -1,22 +1,29 @@
 "use client";
 
-import type { EngineSnapshot } from "@typinglab/shared";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useState } from "react";
+import { useState } from "react";
 
 import { Alert } from "@/components/ui/alert";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useAuth } from "@/features/auth/api";
 import { IssuedTestRunner } from "@/features/typing/components/issued-test-runner";
+import type { TypingSession } from "@/features/typing/lib/typing-session";
 
-import { useProgressReporter } from "../hooks/use-progress-reporter";
+import { useLiveProgress } from "../hooks/use-live-progress";
 import { useRaceConnection } from "../hooks/use-race-connection";
 import { useRaceRoom } from "../hooks/use-race-room";
 import { useServerClock } from "../hooks/use-server-clock";
 import { useServerNow } from "../hooks/use-server-now";
-import { countdownSeconds, formatRaceClock, invitePath, racePhase, typedChars } from "../lib/race";
+import {
+  countdownSeconds,
+  formatElapsed,
+  formatRaceClock,
+  invitePath,
+  racePhase,
+  type RacePhase,
+} from "../lib/race";
 import { PlayerList } from "./player-list";
 import { RaceResults } from "./race-results";
 import { RoomSettings } from "./room-settings";
@@ -45,6 +52,48 @@ function InviteLink({ code }: { code: string }) {
   );
 }
 
+const VISIBILITY_LABELS = {
+  PUBLIC: "Public room",
+  PRIVATE: "Private room",
+  MATCH: "Matched race",
+} as const;
+
+/** The countdown, then the elapsed race time and the time left, on the server's clock. */
+function RaceClock({
+  phase,
+  startsAt,
+  now,
+}: {
+  phase: RacePhase;
+  startsAt: number | null;
+  now: number;
+}) {
+  if (phase.kind === "countdown") {
+    return (
+      <p role="timer" aria-live="assertive" className="text-center text-3xl font-bold tabular-nums">
+        {countdownSeconds(phase.remainingMs)}
+      </p>
+    );
+  }
+  if (phase.kind !== "racing") return null;
+  return (
+    <p
+      role="timer"
+      className="flex justify-center gap-6 text-sm text-fg-muted tabular-nums"
+      aria-label="Race timer"
+    >
+      <span>
+        Race time{" "}
+        <span className="font-semibold text-fg">{formatElapsed(now - (startsAt ?? now))}</span>
+      </span>
+      <span>
+        Closes in{" "}
+        <span className="font-semibold text-fg">{formatRaceClock(phase.remainingMs)}</span>
+      </span>
+    </p>
+  );
+}
+
 /**
  * One race room. Everything shown comes from the server: the room state, the start and end
  * times (drawn on the server's clock via the ping offset), the text and the ranking.
@@ -64,13 +113,8 @@ export function RaceRoomView({ code }: { code: string }) {
   const now = useServerNow(clock?.offsetMs, live);
 
   const phase = room ? racePhase(room, now) : null;
-  const report = useProgressReporter(socket, phase?.kind === "racing");
-  const onSnapshot = useCallback(
-    (snapshot: EngineSnapshot) => {
-      report(typedChars(snapshot));
-    },
-    [report],
-  );
+  const [session, setSession] = useState<TypingSession | null>(null);
+  const rejected = useLiveProgress(socket, session, phase?.kind === "racing");
 
   if (status === "signed-out") {
     return (
@@ -105,10 +149,14 @@ export function RaceRoomView({ code }: { code: string }) {
   const isHost = meInRoom?.isHost === true;
   const header = (
     <div className="flex flex-wrap items-center justify-between gap-4">
-      <InviteLink code={room.code} />
+      {room.visibility === "MATCH" ? (
+        <span className="font-mono text-2xl font-semibold tracking-[0.3em]">{room.code}</span>
+      ) : (
+        <InviteLink code={room.code} />
+      )}
       <div className="flex items-center gap-3 text-sm text-fg-muted">
         {status === "offline" && <span className="text-warning">Reconnecting…</span>}
-        <span>{room.visibility === "PUBLIC" ? "Public room" : "Private room"}</span>
+        <span>{VISIBILITY_LABELS[room.visibility]}</span>
         <Button
           variant="ghost"
           pending={pending === "leave"}
@@ -193,6 +241,9 @@ export function RaceRoomView({ code }: { code: string }) {
         <RaceResults players={room.players} me={me} />
         <div className="flex gap-3">
           <ButtonLink href="/race">New race</ButtonLink>
+          <ButtonLink href={`/race/results/${room.competitionId}`} variant="secondary">
+            Saved results
+          </ButtonLink>
         </div>
       </div>
     );
@@ -223,19 +274,16 @@ export function RaceRoomView({ code }: { code: string }) {
         banner={
           <div className="flex flex-col gap-4">
             {players}
-            <p
-              role="timer"
-              aria-live="polite"
-              className="text-center text-lg font-semibold tabular-nums"
-            >
-              {phase.kind === "countdown"
-                ? `Starting in ${String(countdownSeconds(phase.remainingMs))}…`
-                : `Go! Race closes in ${formatRaceClock(phase.remainingMs)}`}
-            </p>
+            <RaceClock phase={phase} startsAt={room.startsAt} now={now} />
+            {rejected && (
+              <Alert tone="error">
+                The server rejected your progress ({rejected}). This run won&apos;t be ranked.
+              </Alert>
+            )}
           </div>
         }
         blocked={phase.kind === "countdown"}
-        onSnapshot={onSnapshot}
+        onSession={setSession}
         label="Race"
         onNext={() => undefined}
         nextLabel="Waiting for results"
