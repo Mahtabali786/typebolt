@@ -2,5 +2,10 @@ import { Router } from "express";
 
 import { analyticsController } from "./analytics.controller.js";
 
-// Time series, key heatmap and bigram endpoints arrive with the analytics phase.
-export const analyticsRoutes = Router().get("/summary", analyticsController.summary);
+export const analyticsRoutes = Router()
+  .get("/summary", analyticsController.summary)
+  .get("/overview", analyticsController.overview)
+  .get("/keys", analyticsController.keys)
+  .get("/errors", analyticsController.errors)
+  .get("/personal-bests", analyticsController.personalBests)
+  .get("/dna", analyticsController.dna);

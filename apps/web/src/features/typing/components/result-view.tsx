@@ -5,8 +5,10 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 
+import type { SavingState } from "../hooks/use-result-saving";
 import { weakestKeys } from "../lib/insights";
 import { GridBoard } from "./grid-board";
+import { ResultStatus } from "./result-status";
 import { SpeedChart } from "./speed-chart";
 
 function Stat({ label, value, tone }: { label: string; value: string; tone?: "error" }) {
@@ -26,10 +28,11 @@ export interface ResultViewProps {
   layout: KeyboardLayout;
   onNext: () => void;
   onRetry: () => void;
+  saving: SavingState;
 }
 
 /** The result of one test: headline numbers, speed over time and where the errors were. */
-export function ResultView({ result, label, layout, onNext, onRetry }: ResultViewProps) {
+export function ResultView({ result, label, layout, onNext, onRetry, saving }: ResultViewProps) {
   const [copied, setCopied] = useState(false);
   const weak = weakestKeys(result.keyStats);
   const anyErrors = weak.some((key) => key.errorRate > 0);
@@ -79,12 +82,20 @@ export function ResultView({ result, label, layout, onNext, onRetry }: ResultVie
             {copied ? "Copied" : "Copy result"}
           </Button>
         </div>
+        <ResultStatus saving={saving} />
         <dl className="grid max-w-2xl grid-cols-2 gap-x-8 gap-y-1 text-sm sm:grid-cols-4">
           {[
-            ["Errors made", result.errors],
+            ["Correct characters", result.correctChars],
+            [
+              "Incorrect characters",
+              result.incorrectChars + result.extraChars + result.missedChars,
+            ],
+            ["Total errors", result.errors],
             ["Corrections", result.backspaces],
-            ["Words done", result.wordsCompleted],
+            ["Words completed", result.wordsCompleted],
+            ["Duration", `${(result.durationMs / 1000).toFixed(1)}s`],
             ["CPM", Math.round(result.cpm)],
+            ["Raw CPM", Math.round(result.rawCpm)],
           ].map(([name, value]) => (
             <div key={name} className="flex justify-between border-b border-border py-1">
               <dt className="text-fg-muted">{name}</dt>

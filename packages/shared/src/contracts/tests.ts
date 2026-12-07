@@ -1,0 +1,105 @@
+import { z } from "zod";
+
+import { MAX_SEED } from "../constants/typing.js";
+import { testSetupSchema } from "../text/setup.js";
+import { isoDateTime } from "./api.js";
+
+/** Test issuing, submission and sharing (docs/API.md). */
+
+// --- Issue -------------------------------------------------------------------------------
+
+export const issueTestRequestSchema = z.strictObject({
+  setup: testSetupSchema,
+  /** Optional, to retry the same text; otherwise the server chooses. */
+  seed: z.number().int().min(0).max(MAX_SEED).optional(),
+});
+export type IssueTestRequest = z.infer<typeof issueTestRequestSchema>;
+
+export const issuedTestSchema = z.object({
+  attemptId: z.uuid(),
+  seed: z.number().int(),
+  /** The setup as the server normalised it; the client builds the text from it and the seed. */
+  setup: testSetupSchema,
+  expiresAt: isoDateTime,
+});
+export type IssuedTest = z.infer<typeof issuedTestSchema>;
+
+// --- Submit ------------------------------------------------------------------------------
+
+const timestamp = z.number().min(0).max(1e12);
+
+/** The engine's event log, validated before replay (bounded to keep re-scoring cheap). */
+export const engineEventSchema = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("insert"), text: z.string().min(1).max(200), at: timestamp }),
+  z.strictObject({ type: z.literal("deleteBackward"), at: timestamp }),
+  z.strictObject({ type: z.literal("deleteWordBackward"), at: timestamp }),
+  z.strictObject({ type: z.literal("pause"), at: timestamp }),
+  z.strictObject({ type: z.literal("resume"), at: timestamp }),
+  z.strictObject({ type: z.literal("append"), text: z.string().min(1).max(10_000) }),
+]);
+
+export const INPUT_FLAGS = ["paste", "autocorrect", "untrusted"] as const;
+export const MAX_SUBMITTED_EVENTS = 40_000;
+
+export const submitTestRequestSchema = z.strictObject({
+  events: z.array(engineEventSchema).min(1).max(MAX_SUBMITTED_EVENTS),
+  flags: z.array(z.enum(INPUT_FLAGS)).max(INPUT_FLAGS.length).default([]),
+});
+export type SubmitTestRequest = z.infer<typeof submitTestRequestSchema>;
+
+export const attemptParamsSchema = z.object({ attemptId: z.uuid() });
+
+export const resultSummarySchema = z.object({
+  wpm: z.number(),
+  rawWpm: z.number(),
+  accuracy: z.number(),
+  consistency: z.number(),
+  correctChars: z.number().int(),
+  incorrectChars: z.number().int(),
+  extraChars: z.number().int(),
+  missedChars: z.number().int(),
+  errors: z.number().int(),
+  wordsCompleted: z.number().int(),
+  durationMs: z.number().int(),
+});
+export type ResultSummary = z.infer<typeof resultSummarySchema>;
+
+export const INTEGRITY_STATUSES = ["PENDING", "VERIFIED", "FLAGGED"] as const;
+
+export const submittedTestSchema = z.object({
+  attemptId: z.uuid(),
+  /** The official, server-computed result. */
+  result: resultSummarySchema,
+  personalBest: z.object({
+    /** False for custom text and for flagged results. */
+    comparable: z.boolean(),
+    isNew: z.boolean(),
+    previous: z
+      .object({ wpm: z.number(), accuracy: z.number(), achievedAt: isoDateTime })
+      .nullable(),
+  }),
+  integrity: z.object({ status: z.enum(INTEGRITY_STATUSES), flags: z.array(z.string()) }),
+});
+export type SubmittedTest = z.infer<typeof submittedTestSchema>;
+
+// --- Share -------------------------------------------------------------------------------
+
+export const sharedResultSchema = z.object({ attemptId: z.uuid(), sharedAt: isoDateTime });
+
+/** A public result card: only what the owner chose to share; nothing private. */
+export const publicResultCardSchema = z.object({
+  attemptId: z.uuid(),
+  label: z.string(),
+  wpm: z.number(),
+  rawWpm: z.number(),
+  accuracy: z.number(),
+  consistency: z.number(),
+  durationMs: z.number().int(),
+  completedAt: isoDateTime,
+  typist: z.object({
+    username: z.string(),
+    displayName: z.string(),
+    avatarUrl: z.string().nullable(),
+  }),
+});
+export type PublicResultCard = z.infer<typeof publicResultCardSchema>;

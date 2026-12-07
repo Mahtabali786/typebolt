@@ -25,3 +25,6 @@ export * from "./text/build.js";
 export * from "./text/hands.js";
 export * from "./text/modifiers.js";
 export * from "./text/setup.js";
+export * from "./text/analysis.js";
+export * from "./text/describe.js";
+export * from "./contracts/tests.js";

@@ -4,6 +4,14 @@
 \set ON_ERROR_STOP 1
 \pset pager off
 BEGIN;
+-- Counts only this script's fixture rows (ids 00000000-0000-7000-8000-…), so the checks
+-- give the same answer on a database that already holds development data.
+CREATE FUNCTION pg_temp.fixtures(tbl text, col text) RETURNS bigint LANGUAGE plpgsql AS $$
+DECLARE n bigint;
+BEGIN
+  EXECUTE format('SELECT count(*) FROM %I WHERE %I::text LIKE %L', tbl, col, '00000000-0000-7000-8000-%') INTO n;
+  RETURN n;
+END $$;
 CREATE FUNCTION pg_temp.expect_fail(label text, stmt text) RETURNS text LANGUAGE plpgsql AS $$
 BEGIN
   BEGIN EXECUTE stmt; EXCEPTION WHEN others THEN RETURN 'PASS  ' || label || '  (' || SQLSTATE || ')'; END;
@@ -38,7 +46,8 @@ SELECT pg_temp.expect_fail('TIME test requires duration', $s$INSERT INTO typing_
 SELECT pg_temp.expect_fail('WORDS test requires word_count', $s$INSERT INTO typing_tests (mode,language_code,content,config_key,id) VALUES ('WORDS','en','x','k','00000000-0000-7000-8000-0000000000b3')$s$);
 SELECT pg_temp.expect_fail('accuracy > 100', $s$UPDATE typing_results SET accuracy = 101$s$);
 SELECT pg_temp.expect_fail('completed before started', $s$UPDATE typing_attempts SET completed_at = started_at - interval '1s'$s$);
-SELECT pg_temp.expect_fail('key errors > presses', $s$INSERT INTO key_performance (user_id,day,language_code,kind,sequence,presses,errors,total_latency_ms) VALUES ('00000000-0000-7000-8000-000000000001','2026-12-06','en','KEY','b',1,2,10)$s$);
+SELECT pg_temp.expect_ok  ('key stats row with mode', $s$INSERT INTO key_performance (user_id,day,language_code,mode,kind,sequence,presses,errors,total_latency_ms) VALUES ('00000000-0000-7000-8000-000000000001','2026-12-06','en','TIME','KEY','a',2,1,10)$s$);
+SELECT pg_temp.expect_fail('key errors > presses', $s$INSERT INTO key_performance (user_id,day,language_code,mode,kind,sequence,presses,errors,total_latency_ms) VALUES ('00000000-0000-7000-8000-000000000001','2026-12-06','en','TIME','KEY','b',1,2,10)$s$);
 SELECT pg_temp.expect_fail('one PR per user per config', $s$INSERT INTO personal_records (id,user_id,config_key,result_id,updated_at) VALUES ('00000000-0000-7000-8000-0000000000d2','00000000-0000-7000-8000-000000000001','time:30:en:standard:p0:n0','00000000-0000-7000-8000-0000000000c1',now())$s$);
 SELECT pg_temp.expect_fail('ranked competition needs a season', $s$INSERT INTO competitions (id,type,language_code,settings) VALUES ('00000000-0000-7000-8000-000000000101','RANKED','en','{}')$s$);
 SELECT pg_temp.expect_ok  ('ranked competition with season', $s$INSERT INTO competitions (id,type,language_code,settings,season_id,room_code) VALUES ('00000000-0000-7000-8000-000000000102','RANKED','en','{}','00000000-0000-7000-8000-0000000000f1','K7QX')$s$);
@@ -66,16 +75,23 @@ SELECT pg_temp.expect_fail('Restrict: delete language in use', $s$DELETE FROM la
 -- Hard-delete cascade: removing alice removes all her personal data
 INSERT INTO admin_audit_logs (id,actor_id,action,target_type,target_id) VALUES ('00000000-0000-7000-8000-000000000301','00000000-0000-7000-8000-000000000001','user.suspend','user','x');
 UPDATE competitions SET host_id = '00000000-0000-7000-8000-000000000001' WHERE id = '00000000-0000-7000-8000-000000000102';
+-- Bob raced on the same text, so the shared test must outlive Alice's account.
+INSERT INTO typing_attempts (id,user_id,test_id,context,status,expires_at)
+ VALUES ('00000000-0000-7000-8000-0000000000c2','00000000-0000-7000-8000-000000000002','00000000-0000-7000-8000-0000000000b1','COMPETITION','IN_PROGRESS',now()+interval '1h');
 DELETE FROM users WHERE id = '00000000-0000-7000-8000-000000000001';
 SELECT CASE WHEN
-  (SELECT count(*) FROM typing_attempts)=0 AND (SELECT count(*) FROM typing_results)=0 AND
-  (SELECT count(*) FROM attempt_replays)=0 AND (SELECT count(*) FROM personal_records)=0 AND
-  (SELECT count(*) FROM challenge_attempts)=0 AND (SELECT count(*) FROM user_profiles)=0 AND
-  (SELECT count(*) FROM user_settings)=0 AND (SELECT count(*) FROM competition_participants)=0 AND
-  (SELECT count(*) FROM friendships)=0
+  pg_temp.fixtures('typing_attempts','id')=1 AND pg_temp.fixtures('typing_results','attempt_id')=0 AND
+  pg_temp.fixtures('attempt_replays','attempt_id')=0 AND pg_temp.fixtures('personal_records','user_id')=0 AND
+  pg_temp.fixtures('challenge_attempts','user_id')=0 AND pg_temp.fixtures('user_profiles','user_id')=0 AND
+  pg_temp.fixtures('user_settings','user_id')=0 AND pg_temp.fixtures('competition_participants','user_id')=0 AND
+  pg_temp.fixtures('friendships','user_low_id')=0
   THEN 'PASS  user delete cascades personal data' ELSE 'FAIL  cascade incomplete' END;
-SELECT CASE WHEN (SELECT actor_id FROM admin_audit_logs) IS NULL AND (SELECT count(*) FROM admin_audit_logs)=1
+SELECT CASE WHEN (SELECT actor_id FROM admin_audit_logs WHERE id='00000000-0000-7000-8000-000000000301') IS NULL
+  AND pg_temp.fixtures('admin_audit_logs','id')=1
   AND (SELECT host_id FROM competitions WHERE id='00000000-0000-7000-8000-000000000102') IS NULL
-  AND (SELECT count(*) FROM typing_tests)=1
+  AND pg_temp.fixtures('typing_tests','id')=1
   THEN 'PASS  audit log / hosted competition / shared test survive (SetNull, no cascade)' ELSE 'FAIL  SetNull behaviour' END;
+DELETE FROM typing_attempts WHERE id = '00000000-0000-7000-8000-0000000000c2';
+SELECT CASE WHEN pg_temp.fixtures('typing_tests','id')=0
+  THEN 'PASS  a test (and any custom text) is deleted with its last attempt' ELSE 'FAIL  orphaned typing test kept' END;
 ROLLBACK;

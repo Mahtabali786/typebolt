@@ -119,6 +119,13 @@ export interface SpeedSample {
   errors: number;
 }
 
+/** A word that was finished with mistakes (characters in typing order). */
+export interface WordMistake {
+  wordIndex: number;
+  expected: string;
+  typed: string;
+}
+
 export interface KeyStat {
   presses: number;
   errors: number;
@@ -138,4 +145,8 @@ export interface TypingResult extends CharacterCounts, KeystrokeCounts {
   history: SpeedSample[];
   /** Keyed by the expected character. */
   keyStats: Record<string, KeyStat>;
+  /** Keyed by two expected characters typed in a row within a word (e.g. "th"). */
+  bigramStats: Record<string, KeyStat>;
+  /** Words left wrong at the end. */
+  mistakes: WordMistake[];
 }

@@ -116,6 +116,16 @@ Under `NODE_ENV=test` the per-IP limits are multiplied by 100, because all test 
 | `GET /typing/words` | — | Seeded word list (`language`, `count`, `seed`) |
 | `GET /typing/attempts` | required | My attempts. Sort: `startedAt`, `wpm`, `accuracy`. Filters: `mode`, `context`, `status`, `from`, `to` |
 | `GET /analytics/summary` | required | Tests, average/best wpm, accuracy and typing time over `range=7d\|30d\|90d\|all` |
+| `GET /analytics/overview` | required | `range`, optional `mode`: period totals, the previous period for comparison, wpm/week trend (least squares), a day or week timeline (in the user's time zone), character totals and consistency bands |
+| `GET /analytics/keys` | required | `range`, `mode`: per-key presses, errors, accuracy and latency from the daily aggregate, plus the weakest and slowest letter pairs |
+| `GET /analytics/errors` | required | `range`, `mode`: recent word mistakes classified (substitution, transposition, omission, insertion, capitalisation, mixed), most-swapped letters and weak words |
+| `GET /analytics/personal-bests` | required | The best verified result per comparable test setup |
+| `GET /analytics/dna` | required | Typing DNA over 90 days: averages, best, strongest/weakest keys, common errors, improvement trend |
+| `POST /tests` | required | `{ setup, seed? }` → 201 `{ attemptId, seed, setup, expiresAt }`. Issued on the first keystroke so the server knows the exact text |
+| `POST /tests/:attemptId/submit` | required | `{ events, flags }` (≤ 40,000 events, 2 MB body). The server rebuilds the text from setup + seed, checks appended text against the generator, replays the log and scores it. Integrity heuristics may flag it (flagged results are saved but excluded from records). → `{ result, personalBest, integrity }`. 409 if already submitted; 422 if the log doesn't match or complete the test, or took no time |
+| `POST /tests/:attemptId/share` | required | Makes a verified result public (409 for flagged results) |
+| `DELETE /tests/:attemptId/share` | required | Makes it private again |
+| `GET /share/results/:attemptId` | — | The public result card: scores, test label, date and public identity only (no email, keystrokes or text). 404 unless shared, verified and the account active |
 | `GET /practice/exercises` | — | Stand-alone exercises. Filters: `type`, `difficulty`, `language`. Sort: `title`, `createdAt` |
 | `GET /courses` | — | Published courses with lesson counts (`language`, `category`) |
 | `GET /courses/:slug` | — | A course with its published lesson outline |

@@ -1,0 +1,151 @@
+"use client";
+
+import type { SubmittedTest } from "@typinglab/shared";
+import Link from "next/link";
+import { useState } from "react";
+
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
+import { errorMessage } from "@/lib/api-client";
+
+import { useShareResult, useUnshareResult } from "../api/results";
+import type { SavingState } from "../hooks/use-result-saving";
+
+const formatDate = (iso: string) =>
+  new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+
+function PersonalBest({ submission }: { submission: SubmittedTest }) {
+  const { personalBest, result, integrity } = submission;
+  if (integrity.status === "FLAGGED") {
+    return (
+      <p className="text-sm text-warning">
+        Saved, but not counted for records: the result was flagged for review (
+        {integrity.flags.join(", ").toLowerCase().replaceAll("_", " ")}).
+      </p>
+    );
+  }
+  if (!personalBest.comparable) {
+    return (
+      <p className="text-sm text-fg-muted">
+        Saved. Custom texts are not compared for personal bests.
+      </p>
+    );
+  }
+  if (personalBest.isNew) {
+    const gain = personalBest.previous ? result.wpm - personalBest.previous.wpm : null;
+    return (
+      <p className="inline-flex flex-wrap items-center gap-2 text-sm">
+        <span className="rounded-full bg-accent-soft px-2.5 py-0.5 font-medium text-accent">
+          New personal best
+        </span>
+        <span className="text-fg-muted">
+          {gain === null
+            ? "Your first result for this test setup."
+            : `${gain.toFixed(1)} wpm above your previous record (${String(Math.round(personalBest.previous?.wpm ?? 0))}).`}
+        </span>
+      </p>
+    );
+  }
+  const previous = personalBest.previous;
+  if (!previous) return null;
+  const gap = previous.wpm - result.wpm;
+  return (
+    <p className="text-sm text-fg-muted">
+      Personal best for this setup:{" "}
+      <span className="font-semibold text-fg">{Math.round(previous.wpm)} wpm</span> at{" "}
+      {previous.accuracy.toFixed(1)}% ({formatDate(previous.achievedAt)}) —{" "}
+      {gap < 0.5 ? "you matched it" : `${gap.toFixed(1)} wpm to go`}.
+    </p>
+  );
+}
+
+function ShareButton({ attemptId }: { attemptId: string }) {
+  const share = useShareResult();
+  const unshare = useUnshareResult();
+  const [copied, setCopied] = useState(false);
+  const shared = share.isSuccess && !unshare.isSuccess;
+  const url = typeof window === "undefined" ? "" : `${window.location.origin}/r/${attemptId}`;
+
+  if (!shared) {
+    return (
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <Button
+          variant="secondary"
+          pending={share.isPending}
+          onClick={() => {
+            unshare.reset();
+            share.mutate(attemptId, {
+              onSuccess: () => {
+                void navigator.clipboard.writeText(url).then(() => {
+                  setCopied(true);
+                });
+              },
+            });
+          }}
+        >
+          Share result card
+        </Button>
+        {share.isError && <span className="text-error">{errorMessage(share.error)}</span>}
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      <span className="text-success">{copied ? "Public link copied:" : "Public link:"}</span>
+      <Link
+        href={`/r/${attemptId}`}
+        className="font-mono text-xs text-accent underline underline-offset-4"
+      >
+        /r/{attemptId.slice(0, 8)}…
+      </Link>
+      <Button
+        variant="ghost"
+        className="h-8 text-xs"
+        pending={unshare.isPending}
+        onClick={() => {
+          unshare.mutate(attemptId);
+        }}
+      >
+        Make private
+      </Button>
+      {unshare.isError && <span className="text-error">{errorMessage(unshare.error)}</span>}
+    </div>
+  );
+}
+
+/** Whether and how the result was saved, the personal-best comparison, and sharing. */
+export function ResultStatus({ saving }: { saving: SavingState }) {
+  switch (saving.status) {
+    case "guest":
+      return (
+        <p className="text-sm text-fg-muted">
+          <Link href="/signup?next=/test" className="font-medium text-accent hover:underline">
+            Create an account
+          </Link>{" "}
+          to save results, track personal bests and see your progress.
+        </p>
+      );
+    case "pending":
+    case "saving":
+      return (
+        <p className="inline-flex items-center gap-2 text-sm text-fg-muted" aria-live="polite">
+          <Spinner className="size-3" /> Saving and verifying your result…
+        </p>
+      );
+    case "error":
+      return (
+        <p className="text-sm text-error" role="alert">
+          Not saved: {saving.message}
+        </p>
+      );
+    case "saved":
+      return (
+        <div className="flex flex-col gap-3" aria-live="polite">
+          <PersonalBest submission={saving.submission} />
+          {saving.submission.integrity.status === "VERIFIED" && (
+            <ShareButton attemptId={saving.submission.attemptId} />
+          )}
+        </div>
+      );
+  }
+}

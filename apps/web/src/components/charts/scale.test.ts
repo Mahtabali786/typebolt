@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { niceScale, separateLabels } from "./speed-chart";
+import { niceScale, separateLabels } from "./scale";
 
 describe("niceScale", () => {
   it("rounds the top up to a whole step so every value sits under the top gridline", () => {

@@ -1,0 +1,20 @@
+import type { Metadata } from "next";
+
+import { SiteHeader } from "@/components/site-header";
+import { AnalyticsDashboard } from "@/features/analytics/components/analytics-dashboard";
+import { RequireAuth } from "@/features/auth/components/require-auth";
+
+export const metadata: Metadata = { title: "Analytics" };
+
+export default function AnalyticsPage() {
+  return (
+    <>
+      <SiteHeader />
+      <main className="mx-auto w-full max-w-6xl px-6 pt-8 pb-24">
+        <RequireAuth>
+          <AnalyticsDashboard />
+        </RequireAuth>
+      </main>
+    </>
+  );
+}

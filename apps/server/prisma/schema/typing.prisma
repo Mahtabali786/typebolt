@@ -88,6 +88,8 @@ model TypingTest {
   content         String
   /// Canonical comparable configuration, e.g. "time:30:en:standard:p0:n0". See docs/DATABASE.md §9.
   configKey       String      @map("config_key")
+  /// The full shared TestSetup the text was generated from (with `seed`, it reproduces the text).
+  setup           Json?
   createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
 
   language Language        @relation(fields: [languageCode], references: [code], onDelete: Restrict)
@@ -143,23 +145,25 @@ model TypingAttempt {
 
 /// Server-recomputed score of a completed attempt (1:1).
 model TypingResult {
-  attemptId      String   @id @map("attempt_id") @db.Uuid
+  attemptId      String    @id @map("attempt_id") @db.Uuid
   wpm            Float
-  rawWpm         Float    @map("raw_wpm")
+  rawWpm         Float     @map("raw_wpm")
   /// Percentage 0–100.
   accuracy       Float
   /// Percentage 0–100 (inverse coefficient of variation of per-second speed).
   consistency    Float
-  correctChars   Int      @map("correct_chars")
-  incorrectChars Int      @map("incorrect_chars")
-  extraChars     Int      @map("extra_chars")
-  missedChars    Int      @map("missed_chars")
-  durationMs     Int      @map("duration_ms")
+  correctChars   Int       @map("correct_chars")
+  incorrectChars Int       @map("incorrect_chars")
+  extraChars     Int       @map("extra_chars")
+  missedChars    Int       @map("missed_chars")
+  durationMs     Int       @map("duration_ms")
   /// Per-second { wpm, raw, errors } samples for the speed chart. Display-only.
-  speedSamples   Json     @map("speed_samples")
+  speedSamples   Json      @map("speed_samples")
   /// Per-key { presses, errors, latencyMs } for this run. Display-only.
-  keyStats       Json     @map("key_stats")
-  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  keyStats       Json      @map("key_stats")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Set when the owner publishes a result card; null = private.
+  sharedAt       DateTime? @map("shared_at") @db.Timestamptz(3)
 
   attempt         TypingAttempt    @relation(fields: [attemptId], references: [id], onDelete: Cascade)
   personalRecords PersonalRecord[]
@@ -204,6 +208,8 @@ model KeyPerformance {
   userId         String      @map("user_id") @db.Uuid
   day            DateTime    @db.Date
   languageCode   String      @map("language_code")
+  /// Lets the heatmap be filtered by test mode.
+  mode           TestMode
   kind           KeyStatKind
   /// A single character for KEY, two characters for BIGRAM.
   sequence       String
@@ -215,7 +221,7 @@ model KeyPerformance {
   language Language @relation(fields: [languageCode], references: [code], onDelete: Restrict)
 
   // Upsert target; its (user_id, day) prefix serves 30/90-day window queries.
-  @@id([userId, day, languageCode, kind, sequence])
+  @@id([userId, day, languageCode, mode, kind, sequence])
   @@map("key_performance")
 }
 

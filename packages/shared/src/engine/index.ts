@@ -1,4 +1,4 @@
-export { scoreEvents, TypingEngine } from "./engine.js";
+export { replayEvents, scoreEvents, TypingEngine } from "./engine.js";
 export * from "./formulas.js";
 export {
   deleteLastUnit,

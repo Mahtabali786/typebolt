@@ -13,6 +13,7 @@ import { leaderboardRoutes } from "./modules/leaderboard/leaderboard.routes.js";
 import { lessonsRoutes } from "./modules/lessons/lessons.routes.js";
 import { matchmakingRoutes } from "./modules/matchmaking/matchmaking.routes.js";
 import { practiceRoutes } from "./modules/practice/practice.routes.js";
+import { shareRoutes, testsRoutes } from "./modules/tests/tests.routes.js";
 import { typingRoutes } from "./modules/typing/typing.routes.js";
 import { avatarsRoutes } from "./modules/users/avatars.routes.js";
 import { usersRoutes } from "./modules/users/users.routes.js";
@@ -24,12 +25,14 @@ export function createApiRouter(): Router {
   api.use("/health", healthRoutes);
   // Public, immutable images: served before rate limiting, auth and CSRF.
   api.use("/avatars", avatarsRoutes);
+  api.use("/share", shareRoutes);
   api.use(apiRateLimiter);
   api.use(csrfProtection);
   api.use(authenticate);
   api.use("/auth", authRoutes);
   api.use("/users", usersRoutes);
   api.use("/typing", typingRoutes);
+  api.use("/tests", testsRoutes);
   api.use("/analytics", analyticsRoutes);
   api.use("/practice", practiceRoutes);
   api.use("/courses", lessonsRoutes);

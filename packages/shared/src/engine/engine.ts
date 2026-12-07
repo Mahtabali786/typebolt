@@ -20,6 +20,7 @@ import type {
   RejectReason,
   SpeedSample,
   TypingResult,
+  WordMistake,
   WordView,
 } from "./types.js";
 
@@ -91,6 +92,22 @@ function hasPendingLast(word: WordState): boolean {
   );
 }
 
+function addStat(
+  stats: Map<string, KeyStat>,
+  key: string,
+  correct: boolean,
+  latencyMs: number,
+): void {
+  const stat = stats.get(key) ?? { presses: 0, errors: 0, totalLatencyMs: 0 };
+  stat.presses++;
+  if (!correct) stat.errors++;
+  stat.totalLatencyMs += latencyMs;
+  stats.set(key, stat);
+}
+
+const copyStats = (stats: Map<string, KeyStat>): Record<string, KeyStat> =>
+  Object.fromEntries([...stats].map(([key, stat]) => [key, { ...stat }]));
+
 const reject = (reason: RejectReason, finished = false): ApplyResult => ({
   accepted: false,
   reason,
@@ -118,6 +135,9 @@ export class TypingEngine {
   private readonly keystrokes: Keystroke[] = [];
   private readonly progress: ProgressPoint[] = [];
   private readonly keyStats = new Map<string, KeyStat>();
+  private readonly bigramStats = new Map<string, KeyStat>();
+  /** Expected character of the previous keystroke within the current word (for bigrams). */
+  private previousExpected: string | null = null;
   private readonly log: EngineEvent[] = [];
 
   constructor(config: EngineConfig) {
@@ -292,7 +312,7 @@ export class TypingEngine {
 
   /** Per-key statistics so far (for live heatmaps); a copy, safe to keep. */
   keyStatistics(): Record<string, KeyStat> {
-    return Object.fromEntries([...this.keyStats].map(([key, stat]) => [key, { ...stat }]));
+    return copyStats(this.keyStats);
   }
 
   /** Final metrics. Only available once the test has finished. */
@@ -326,8 +346,26 @@ export class TypingEngine {
           isWordCorrect(word),
       ).length,
       history,
-      keyStats: Object.fromEntries([...this.keyStats].map(([key, stat]) => [key, { ...stat }])),
+      keyStats: copyStats(this.keyStats),
+      bigramStats: copyStats(this.bigramStats),
+      mistakes: this.wordMistakes(),
     };
+  }
+
+  /** Words left wrong: committed (or finished) and not entirely correct. In typing order. */
+  wordMistakes(): WordMistake[] {
+    const mistakes: WordMistake[] = [];
+    this.words.forEach((word, index) => {
+      const done = word.committed || (index === this.current && this.state === "finished");
+      if (done && !isWordCorrect(word)) {
+        mistakes.push({
+          wordIndex: index,
+          expected: word.target.join(""),
+          typed: word.typedChars.join(""),
+        });
+      }
+    });
+    return mistakes;
   }
 
   // --- Internals ----------------------------------------------------------------------------
@@ -481,6 +519,7 @@ export class TypingEngine {
     }
 
     this.backspaces++;
+    this.previousExpected = null; // a correction breaks the letter-pair sequence
     this.log.push({ type: wholeWord ? "deleteWordBackward" : "deleteBackward", at });
     this.recordProgress(at);
     return { accepted: true, finished: false };
@@ -490,12 +529,19 @@ export class TypingEngine {
     const t = this.activeElapsed(at);
     const previous = this.keystrokes.at(-1);
     this.keystrokes.push({ t, correct });
-    if (expected === undefined) return; // extra characters have no expected key
-    const stat = this.keyStats.get(expected) ?? { presses: 0, errors: 0, totalLatencyMs: 0 };
-    stat.presses++;
-    if (!correct) stat.errors++;
-    if (previous) stat.totalLatencyMs += t - previous.t;
-    this.keyStats.set(expected, stat);
+    const latency = previous ? t - previous.t : 0;
+    if (expected === undefined) {
+      this.previousExpected = null; // extra characters have no expected key
+      return;
+    }
+    addStat(this.keyStats, expected, correct, previous ? latency : 0);
+
+    // Letter pairs within a word: the previous expected character followed by this one.
+    const isSeparator = SEPARATORS.has(expected);
+    if (!isSeparator && this.previousExpected !== null && previous) {
+      addStat(this.bigramStats, this.previousExpected + expected, correct, latency);
+    }
+    this.previousExpected = isSeparator ? null : expected;
   }
 
   private recordProgress(at: number): void {
@@ -577,8 +623,14 @@ export function scoreEvents(
   config: EngineConfig,
   events: readonly EngineEvent[],
 ): TypingResult | null {
+  const engine = replayEvents(config, events);
+  return engine.status === "finished" ? engine.result() : null;
+}
+
+/** Replays a log into a fresh engine, closing time-mode tests at their duration. */
+export function replayEvents(config: EngineConfig, events: readonly EngineEvent[]): TypingEngine {
   const engine = new TypingEngine(config);
   for (const event of events) engine.apply(event);
   if (engine.status !== "finished" && config.mode === "time") engine.tick(Number.MAX_SAFE_INTEGER);
-  return engine.status === "finished" ? engine.result() : null;
+  return engine;
 }

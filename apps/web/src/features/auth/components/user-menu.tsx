@@ -75,6 +75,7 @@ export function UserMenu() {
             Signed in as <span className="font-medium text-fg">@{user.username}</span>
           </div>
           {[
+            { href: "/analytics", label: "Analytics" },
             { href: "/settings/profile", label: "Profile" },
             { href: "/settings/account", label: "Account & security" },
             { href: "/settings/typing", label: "Settings" },

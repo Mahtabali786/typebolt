@@ -20,6 +20,12 @@ export function SiteHeader() {
             >
               Typing test
             </Link>
+            <Link
+              href="/analytics"
+              className="rounded-md px-2 py-1 text-sm whitespace-nowrap text-fg-muted hover:bg-surface-muted hover:text-fg"
+            >
+              Analytics
+            </Link>
           </nav>
         </div>
         <div className="flex items-center gap-3">

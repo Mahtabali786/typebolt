@@ -1,6 +1,6 @@
 "use client";
 
-import { buildTest, LANGUAGES, type TestSetup } from "@typinglab/shared";
+import { buildTest, describeSetup } from "@typinglab/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -8,6 +8,7 @@ import { useAuth } from "@/features/auth/api";
 import { cx } from "@/lib/cx";
 import { useTestPreferencesStore } from "@/stores/test-preferences-store";
 
+import { useResultSaving } from "../hooks/use-result-saving";
 import { useTypingPreferences } from "../hooks/use-typing-preferences";
 import { useTypingSession } from "../hooks/use-typing-session";
 import { bindTypingInput } from "../lib/input-controller";
@@ -21,55 +22,6 @@ import { TestToolbar } from "./test-toolbar";
 import { TypingSurface } from "./typing-surface";
 
 const newSeed = () => Math.floor(Math.random() * 0x7fffffff);
-
-const WORD_SET_NAME = {
-  common: "Random words",
-  long: "Long words",
-  alternating: "Alternating hands",
-  numpad: "Numeric keypad",
-} as const;
-const CHALLENGE_NAME = {
-  standard: "",
-  "no-backspace": "No backspace",
-  blind: "Blind",
-  memory: "Memory",
-  reverse: "Reverse",
-} as const;
-
-/** "English · Time 30 · Random words · Punctuation · Blind". */
-export function describeSetup(setup: TestSetup): string {
-  const parts: string[] = [];
-  if (setup.mode !== "code" && setup.mode !== "custom" && setup.wordSet !== "numpad")
-    parts.push(LANGUAGES[setup.language].name);
-  switch (setup.mode) {
-    case "time":
-      parts.push(`Time ${String(setup.seconds)}`);
-      break;
-    case "words":
-      parts.push(`${String(setup.wordCount)} words`);
-      break;
-    case "paragraph":
-      parts.push(`Paragraph · ${setup.paragraphLength}`);
-      break;
-    case "code":
-      parts.push(`Code · ${setup.codeLanguage}`);
-      break;
-    case "custom":
-      parts.push("Custom text");
-      break;
-  }
-  if (setup.mode === "time" || setup.mode === "words") {
-    parts.push(WORD_SET_NAME[setup.wordSet]);
-    if (setup.wordSet === "common" && setup.language === "en" && setup.difficulty !== "easy")
-      parts.push(setup.difficulty);
-    if (setup.punctuation) parts.push("punctuation");
-    if (setup.numbers) parts.push("numbers");
-    if (setup.capitalization) parts.push("capitals");
-  }
-  if (setup.challenge !== "standard") parts.push(CHALLENGE_NAME[setup.challenge]);
-  if (setup.stopOnError) parts.push("stop on error");
-  return parts.join(" · ");
-}
 
 /**
  * The typing test screen. Orchestration only: text comes from the shared generators,
@@ -102,6 +54,12 @@ export function TypingTest() {
     key,
   );
   const label = describeSetup(built.setup);
+  const { state: savingState, onFirstInput } = useResultSaving(
+    session,
+    built.setup,
+    seed,
+    isAuthenticated,
+  );
   const { display } = built;
 
   // --- Memory challenge: preview, then recall ------------------------------------------
@@ -155,6 +113,7 @@ export function TypingTest() {
     return bindTypingInput(element, {
       onAction: (action) => {
         if (blockInput) return;
+        if (action.type === "insert" && session.engine.status === "idle") onFirstInput();
         const outcome = session.handle(action);
         if (action.type === "insert" && preferences.soundOnKeypress) {
           playKeySound(outcome.mistake, {
@@ -185,6 +144,7 @@ export function TypingTest() {
     preferences.soundStyle,
     preferences.soundVolume,
     preferences.errorSound,
+    onFirstInput,
   ]);
 
   // --- Keyboard shortcuts --------------------------------------------------------------
@@ -244,6 +204,7 @@ export function TypingTest() {
         layout={preferences.keyboardLayout}
         onNext={next}
         onRetry={retry}
+        saving={savingState}
       />
     );
   }

@@ -1,5 +1,7 @@
 import {
   API_PREFIX,
+  pageEnvelope,
+  type PaginationMeta,
   apiErrorSchema,
   CSRF_HEADER,
   dataEnvelope,
@@ -160,6 +162,18 @@ export async function apiRequest<TSchema extends z.ZodType>(
   if (!response.ok) throw await toApiError(response);
   const envelope = dataEnvelope(schema).parse(await response.json()) as { data: z.infer<TSchema> };
   return envelope.data;
+}
+
+/** For paginated collections: `{ data, meta.pagination }`. */
+export async function apiPage<TItem extends z.ZodType>(
+  path: string,
+  itemSchema: TItem,
+  options: RequestOptions = {},
+): Promise<{ items: z.infer<TItem>[]; pagination: PaginationMeta }> {
+  const response = await sendWithRefresh(path, options);
+  if (!response.ok) throw await toApiError(response);
+  const page = pageEnvelope(itemSchema).parse(await response.json());
+  return { items: page.data, pagination: page.meta.pagination };
 }
 
 /** For endpoints that answer 204 No Content. */

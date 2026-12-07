@@ -1,0 +1,212 @@
+import type { KeyStat } from "@typinglab/shared";
+
+import type { Prisma, TestMode, TestVariant } from "../../generated/prisma/client.js";
+import { prisma } from "../../services/database.js";
+
+type Db = Prisma.TransactionClient;
+
+export interface NewTest {
+  userId: string;
+  mode: TestMode;
+  variant: TestVariant;
+  languageCode: string;
+  durationSeconds: number | null;
+  wordCount: number | null;
+  punctuation: boolean;
+  numbers: boolean;
+  seed: number;
+  content: string;
+  configKey: string;
+  setup: Prisma.InputJsonValue;
+  expiresAt: Date;
+}
+
+export interface CompletedAttempt {
+  attemptId: string;
+  userId: string;
+  completedAt: Date;
+  integrityStatus: "VERIFIED" | "FLAGGED";
+  integrityFlags: string[];
+  result: Omit<Prisma.TypingResultUncheckedCreateInput, "attemptId">;
+  replay: { keystrokes: Uint8Array<ArrayBuffer>; retainUntil: Date | null };
+  mistakes: { wordIndex: number; expectedWord: string; typedWord: string }[];
+  stats: {
+    day: Date;
+    languageCode: string;
+    mode: TestMode;
+    keys: Record<string, KeyStat>;
+    bigrams: Record<string, KeyStat>;
+  };
+  personalRecord: { configKey: string } | null;
+}
+
+/** Bulk-merges per-key/bigram statistics into the daily aggregate with a single statement. */
+async function upsertKeyPerformance(
+  db: Db,
+  userId: string,
+  stats: CompletedAttempt["stats"],
+): Promise<void> {
+  const rows = [
+    ...Object.entries(stats.keys).map(([sequence, stat]) => ({ kind: "KEY", sequence, stat })),
+    ...Object.entries(stats.bigrams).map(([sequence, stat]) => ({
+      kind: "BIGRAM",
+      sequence,
+      stat,
+    })),
+  ];
+  if (rows.length === 0) return;
+  await db.$executeRaw`
+    INSERT INTO key_performance (user_id, day, language_code, mode, kind, sequence, presses, errors, total_latency_ms)
+    SELECT ${userId}::uuid, ${stats.day}::date, ${stats.languageCode}, ${stats.mode}::"TestMode",
+           kind::"KeyStatKind", sequence, presses, errors, latency
+    FROM unnest(
+      ${rows.map((row) => row.kind)}::text[],
+      ${rows.map((row) => row.sequence)}::text[],
+      ${rows.map((row) => row.stat.presses)}::int[],
+      ${rows.map((row) => row.stat.errors)}::int[],
+      ${rows.map((row) => Math.round(row.stat.totalLatencyMs))}::bigint[]
+    ) AS incoming(kind, sequence, presses, errors, latency)
+    ON CONFLICT (user_id, day, language_code, mode, kind, sequence) DO UPDATE SET
+      presses = key_performance.presses + EXCLUDED.presses,
+      errors = key_performance.errors + EXCLUDED.errors,
+      total_latency_ms = key_performance.total_latency_ms + EXCLUDED.total_latency_ms`;
+}
+
+export const testsRepository = {
+  /** Creates the issued test and the user's in-progress attempt together. */
+  async createIssuedTest(data: NewTest) {
+    const { userId, expiresAt, ...test } = data;
+    return prisma.typingAttempt.create({
+      data: {
+        user: { connect: { id: userId } },
+        context: "TEST",
+        expiresAt,
+        test: { create: test },
+      },
+      select: { id: true, expiresAt: true },
+    });
+  },
+
+  findAttemptForSubmission(attemptId: string) {
+    return prisma.typingAttempt.findUnique({
+      where: { id: attemptId },
+      select: {
+        id: true,
+        userId: true,
+        status: true,
+        startedAt: true,
+        expiresAt: true,
+        test: {
+          select: { seed: true, setup: true, configKey: true, languageCode: true, mode: true },
+        },
+      },
+    });
+  },
+
+  markAbandoned(attemptId: string) {
+    return prisma.typingAttempt.updateMany({
+      where: { id: attemptId, status: "IN_PROGRESS" },
+      data: { status: "ABANDONED" },
+    });
+  },
+
+  findPersonalRecord(userId: string, configKey: string) {
+    return prisma.personalRecord.findUnique({
+      where: { userId_configKey: { userId, configKey } },
+      select: { result: { select: { wpm: true, accuracy: true, createdAt: true } } },
+    });
+  },
+
+  /** Everything a submission writes, atomically. Returns false if the attempt was already completed. */
+  async saveCompletedAttempt(data: CompletedAttempt): Promise<boolean> {
+    return prisma.$transaction(async (tx) => {
+      const { count } = await tx.typingAttempt.updateMany({
+        where: { id: data.attemptId, status: "IN_PROGRESS" },
+        data: {
+          status: "COMPLETED",
+          completedAt: data.completedAt,
+          integrityStatus: data.integrityStatus,
+          integrityFlags: data.integrityFlags,
+        },
+      });
+      if (count === 0) return false; // concurrent or repeated submission
+
+      await tx.typingResult.create({ data: { attemptId: data.attemptId, ...data.result } });
+      await tx.attemptReplay.create({
+        data: {
+          attemptId: data.attemptId,
+          keystrokes: data.replay.keystrokes,
+          retainUntil: data.replay.retainUntil,
+        },
+      });
+      if (data.mistakes.length > 0) {
+        await tx.typingError.createMany({
+          data: data.mistakes.map((mistake) => ({ attemptId: data.attemptId, ...mistake })),
+        });
+      }
+      await upsertKeyPerformance(tx, data.userId, data.stats);
+      if (data.personalRecord) {
+        await tx.personalRecord.upsert({
+          where: {
+            userId_configKey: { userId: data.userId, configKey: data.personalRecord.configKey },
+          },
+          create: {
+            userId: data.userId,
+            configKey: data.personalRecord.configKey,
+            resultId: data.attemptId,
+          },
+          update: { resultId: data.attemptId },
+        });
+      }
+      return true;
+    });
+  },
+
+  // --- Sharing -----------------------------------------------------------------------
+
+  findOwnedResult(attemptId: string, userId: string) {
+    return prisma.typingResult.findFirst({
+      where: { attemptId, attempt: { userId, status: "COMPLETED" } },
+      select: { attemptId: true, sharedAt: true, attempt: { select: { integrityStatus: true } } },
+    });
+  },
+
+  setShared(attemptId: string, sharedAt: Date | null) {
+    return prisma.typingResult.update({
+      where: { attemptId },
+      data: { sharedAt },
+      select: { sharedAt: true },
+    });
+  },
+
+  findSharedCard(attemptId: string) {
+    return prisma.typingResult.findFirst({
+      where: {
+        attemptId,
+        sharedAt: { not: null },
+        // A result flagged later (e.g. on review) stops being public at once.
+        attempt: { integrityStatus: "VERIFIED", user: { status: "ACTIVE" } },
+      },
+      select: {
+        attemptId: true,
+        wpm: true,
+        rawWpm: true,
+        accuracy: true,
+        consistency: true,
+        durationMs: true,
+        attempt: {
+          select: {
+            completedAt: true,
+            test: { select: { setup: true } },
+            user: {
+              select: {
+                username: true,
+                profile: { select: { displayName: true, avatarUrl: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+  },
+};
