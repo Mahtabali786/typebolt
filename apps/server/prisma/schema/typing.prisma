@@ -138,6 +138,8 @@ model TypingAttempt {
   @@index([userId, status, completedAt])
   // Moderation queue: flagged attempts, newest first.
   @@index([integrityStatus, completedAt])
+  // Speed leaderboards: verified, completed tests of one context in a period.
+  @@index([context, integrityStatus, status, completedAt])
   // Job that marks stale IN_PROGRESS attempts as ABANDONED.
   @@index([status, expiresAt])
   // FK index; "everyone who typed this text".

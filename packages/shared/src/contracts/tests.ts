@@ -87,6 +87,8 @@ export const submittedTestSchema = z.object({
   lesson: lessonOutcomeSchema.nullable(),
   /** The pass/fail verdict, for examinations. */
   exam: examOutcomeSchema.nullable(),
+  /** Achievements this result unlocked. */
+  achievements: z.array(z.object({ code: z.string(), name: z.string() })).default([]),
 });
 export type SubmittedTest = z.infer<typeof submittedTestSchema>;
 

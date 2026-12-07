@@ -26,6 +26,10 @@ export async function raceHistory(
         wpm: result?.wpm ?? null,
         accuracy: result?.accuracy ?? null,
         winner: winner ? (winner.profile?.displayName ?? winner.username) : null,
+        ratingDelta:
+          row.ratingBefore !== null && row.ratingAfter !== null
+            ? Math.round((row.ratingAfter - row.ratingBefore) * 10) / 10
+            : null,
       };
     }),
     total,

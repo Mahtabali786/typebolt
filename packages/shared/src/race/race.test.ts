@@ -96,3 +96,15 @@ describe("live race helpers", () => {
     ).toBe(3 + 1 + 4 + 1 + 1);
   });
 });
+
+describe("ties", () => {
+  it("gives identical results the same place", () => {
+    const result = { wpm: 80, accuracy: 98, correctChars: 100, completed: true, verified: true };
+    const standings = rankRace([
+      { key: "a", result, left: false },
+      { key: "b", result: { ...result }, left: false },
+      { key: "c", result: { ...result, wpm: 70 }, left: false },
+    ]);
+    expect(standings.map((standing) => standing.place)).toEqual([1, 1, 3]);
+  });
+});

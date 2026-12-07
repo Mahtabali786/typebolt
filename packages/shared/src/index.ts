@@ -39,4 +39,8 @@ export * from "./contracts/content.js";
 export * from "./race/state.js";
 export * from "./race/ranking.js";
 export * from "./race/live.js";
+export * from "./rating/elo.js";
+export * from "./achievements/catalogue.js";
 export * from "./contracts/race.js";
+export * from "./contracts/leaderboards.js";
+export * from "./contracts/social.js";

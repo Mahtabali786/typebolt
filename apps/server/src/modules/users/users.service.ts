@@ -101,21 +101,29 @@ export async function updatePreferences(
  * Public profile, honouring the owner's visibility setting. Hidden profiles return 404
  * rather than 403 so their existence is not disclosed. Never includes the email address.
  */
+/**
+ * A user whose profile the viewer may see: active, and visible to them (public, friends-only
+ * and they are friends, or their own). Hidden profiles and users who blocked the viewer, or
+ * whom the viewer blocked, are reported as not found, so nothing reveals that they exist.
+ */
+export async function findVisibleUser(username: string, viewer: AuthContext | undefined) {
+  const user = await usersRepository.findByUsernameWithProfile(username);
+  if (user?.status !== "ACTIVE" || !user.profile) throw HttpError.notFound("User");
+  const profile = user.profile;
+  if (viewer?.userId === user.id) return { ...user, profile };
+  const pair = viewer ? await usersRepository.pairStatus(viewer.userId, user.id) : null;
+  if (pair === "BLOCKED") throw HttpError.notFound("User");
+  const visible =
+    profile.visibility === "PUBLIC" || (profile.visibility === "FRIENDS" && pair === "ACCEPTED");
+  if (!visible) throw HttpError.notFound("User");
+  return { ...user, profile };
+}
+
 export async function getPublicProfile(
   username: string,
   viewer: AuthContext | undefined,
 ): Promise<PublicProfile> {
-  const user = await usersRepository.findByUsernameWithProfile(username);
-  if (user?.status !== "ACTIVE" || !user.profile) throw HttpError.notFound("User");
-
-  const isSelf = viewer?.userId === user.id;
-  const visible =
-    isSelf ||
-    user.profile.visibility === "PUBLIC" ||
-    (user.profile.visibility === "FRIENDS" &&
-      viewer !== undefined &&
-      (await usersRepository.areFriends(viewer.userId, user.id)));
-  if (!visible) throw HttpError.notFound("User");
+  const user = await findVisibleUser(username, viewer);
 
   return {
     username: user.username,

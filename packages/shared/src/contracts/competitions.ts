@@ -66,20 +66,3 @@ export const matchmakingRecordSchema = z.object({
   competitionId: z.uuid().nullable(),
 });
 export type MatchmakingRecordDto = z.infer<typeof matchmakingRecordSchema>;
-
-// --- Leaderboards --------------------------------------------------------------------
-
-export const ratingLeaderboardQuerySchema = z.object({
-  ...paginationQueryShape,
-  /** Season number; defaults to the season active now. */
-  season: z.coerce.number().int().positive().optional(),
-});
-export type RatingLeaderboardQuery = z.infer<typeof ratingLeaderboardQuerySchema>;
-
-export const ratingLeaderboardEntrySchema = userRefSchema.extend({
-  rank: z.number().int().positive(),
-  countryCode: z.string().nullable(),
-  rating: z.number(),
-  gamesPlayed: z.number().int().nonnegative(),
-});
-export type RatingLeaderboardEntry = z.infer<typeof ratingLeaderboardEntrySchema>;

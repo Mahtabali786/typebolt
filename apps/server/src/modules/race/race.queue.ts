@@ -41,19 +41,24 @@ export function compatible(a: QueueEntry, b: QueueEntry, now: number): boolean {
  * Groups of players to start races with, taken longest-waiting first. A group is the
  * waiting player plus the closest compatible others, up to `matchSize`. Each player is
  * in at most one group, so one pass can never create two matches for the same person.
+ * Players who have blocked each other are never grouped.
  */
 export function formGroups(
   entries: readonly QueueEntry[],
   now: number,
   matchSize: number = RACE_LIMITS.matchSize,
+  /** Pairs that must never share a race (one has blocked the other). */
+  apart: (a: string, b: string) => boolean = () => false,
 ): QueueEntry[][] {
+  const fits = (a: QueueEntry, b: QueueEntry) =>
+    compatible(a, b, now) && !apart(a.userId, b.userId);
   const waiting = [...entries].sort((a, b) => a.queuedAt - b.queuedAt);
   const taken = new Set<string>();
   const groups: QueueEntry[][] = [];
   for (const entry of waiting) {
     if (taken.has(entry.userId)) continue;
     const closest = waiting
-      .filter((other) => !taken.has(other.userId) && compatible(entry, other, now))
+      .filter((other) => !taken.has(other.userId) && fits(entry, other))
       .sort(
         (a, b) =>
           Math.abs((a.skill ?? entry.skill ?? 0) - (entry.skill ?? 0)) -
@@ -63,7 +68,7 @@ export function formGroups(
     // Everyone in the group must accept everyone else, not just the first player.
     const group = [entry];
     for (const candidate of closest) {
-      if (group.every((member) => compatible(member, candidate, now))) group.push(candidate);
+      if (group.every((member) => fits(member, candidate))) group.push(candidate);
     }
     if (group.length < RACE_LIMITS.minPlayers) continue;
     for (const member of group) taken.add(member.userId);

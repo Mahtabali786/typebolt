@@ -26,6 +26,9 @@ import type { z } from "zod";
 
 import { SocketError } from "../../sockets/events.js";
 import { logger } from "../../utils/logger.js";
+import { awardForRace } from "../achievements/achievements.engine.js";
+import { findActiveSeason, rateCompetition } from "../rating/rating.service.js";
+import { blockedPairKeys } from "../social/social.service.js";
 import { issueAttempt } from "../tests/tests.service.js";
 import { RoomRegistry } from "./race.registry.js";
 import { raceRepository } from "./race.repository.js";
@@ -141,6 +144,12 @@ export class RaceService {
     return this.publish(room);
   }
 
+  /** Whether the user and anyone in the room have blocked one another. */
+  private async blockedIn(room: RaceRoom, userId: string): Promise<boolean> {
+    const pairs = await blockedPairKeys([userId, ...room.players.keys()]);
+    return [...pairs].some((pair) => pair.includes(userId));
+  }
+
   async join(userId: string, code: string): Promise<RoomState> {
     const room = this.registry.get(code);
     if (!room || isFinalState(room.state))
@@ -150,6 +159,9 @@ export class RaceService {
       this.seat(room, userId);
       this.resend(room, userId);
       return room.snapshot(this.now());
+    }
+    if (await this.blockedIn(room, userId)) {
+      throw new SocketError("FORBIDDEN", "You can't join this room");
     }
     await this.leaveCurrent(userId, code);
     room.addPlayer(await this.profile(userId), this.now());
@@ -164,7 +176,8 @@ export class RaceService {
       return current.snapshot(this.now());
     }
     const open = this.registry.findOpenPublic(language);
-    if (open) return this.join(userId, open.code);
+    // Never put someone in a public room with a person either of them has blocked.
+    if (open && !(await this.blockedIn(open, userId))) return this.join(userId, open.code);
     return this.create(userId, {
       visibility: "PUBLIC",
       maxPlayers: 5,
@@ -192,11 +205,14 @@ export class RaceService {
     if (!host || others.length === 0) throw new SocketError("INVALID_STATE", "Too few players");
     const code = this.registry.newCode();
     const settings = { ...DEFAULT_SETTINGS, language };
+    // Matched races are ranked: they count towards the current season's ratings.
+    const season = await findActiveSeason(new Date(this.now()));
     const competitionId = await raceRepository.createCompetition({
       code,
       hostId: host.userId,
       visibility: "MATCH",
       settings: { ...settings, maxPlayers: profiles.length },
+      seasonId: season?.id ?? null,
     });
     const now = this.now();
     const room = new RaceRoom(code, competitionId, "MATCH", profiles.length, settings, host, now);
@@ -520,8 +536,32 @@ export class RaceService {
         attemptId: room.players.get(standing.key)?.attemptId ?? null,
       })),
     );
-    if (!stored) logger.warn("Race already closed; results not stored again", { code: room.code });
+    if (!stored) {
+      logger.warn("Race already closed; results not stored again", { code: room.code });
+      this.publish(room);
+      return;
+    }
     this.publish(room);
+    await this.afterRace(room, now);
+  }
+
+  /**
+   * Once per stored race: ratings (ranked races only) and achievements. Failures are logged,
+   * never surfaced: the race result itself is already safe.
+   */
+  private async afterRace(room: RaceRoom, now: number): Promise<void> {
+    try {
+      const changes = await rateCompetition(room.competitionId, new Date(now));
+      if (changes && changes.length > 0) {
+        for (const change of changes) {
+          room.ratings.set(change.key, { after: change.after, delta: change.delta });
+        }
+        this.publish(room);
+      }
+    } catch (error) {
+      logger.error("Could not rate a race", { code: room.code, error: String(error) });
+    }
+    await awardForRace(room.competitionId, new Date(now));
   }
 
   private async cancel(room: RaceRoom, reason: string): Promise<void> {

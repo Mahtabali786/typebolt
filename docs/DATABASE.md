@@ -176,6 +176,7 @@ Indexes and constraints:
 - `typing_attempts (user_id, status, completed_at)`: analytics time series, streaks and daily-goal minutes (completed attempts in a time range).
 - `typing_attempts (integrity_status, completed_at)`: the moderation queue (FLAGGED, newest first).
 - `typing_attempts (status, expires_at)`: the job that marks stale IN_PROGRESS attempts ABANDONED.
+- `typing_attempts (context, integrity_status, status, completed_at)`: the speed leaderboards (verified, completed tests in a period). See [RANKINGS.md](RANKINGS.md).
 - `typing_attempts (test_id)`: FK index. "Everyone who typed this race text."
 - `typing_attempts (id, user_id)` UNIQUE: lets child tables use a **composite foreign key** `(attempt_id, user_id)`, so a denormalised `user_id` (on ChallengeAttempt) can never disagree with the attempt's owner.
 - `typing_errors (attempt_id)`: FK index and the per-attempt lookup.
@@ -240,6 +241,7 @@ A `Competition` row is written when a room is created or a match is made (status
 Indexes and constraints:
 - `competitions.room_code` UNIQUE: join-by-code lookup.
 - `competitions (status, visibility, created_at)`: the public lobby list (open public rooms, newest first).
+- `competitions (status, ended_at)`: the multiplayer leaderboards (completed races in a period).
 - `competitions (season_id, ended_at)`: season statistics. `(tournament_id, tournament_round)`: the bracket view.
 - `competition_participants (competition_id, user_id)` UNIQUE: no double-joining, and the standings query. `(user_id, joined_at DESC)`: competition history on the profile and rivals.
 - `competition_results (participant_id, round)` UNIQUE: one outcome per round. `attempt_id` UNIQUE: one attempt can't count twice.
@@ -276,6 +278,7 @@ Indexes and constraints:
 | `PersonalRecord` | max over results per config | Shown on every profile and checked on every submit. Invalidating a result triggers a recompute (cascade delete + recompute in the service). |
 | `UserProfile.xp` | sum of rewards across achievements, challenges, … | Rewards come from several sources and some (race wins) have no single source row. A counter updated in the same transaction as the reward is simplest. |
 | `CompetitionRating.gamesPlayed` / `peakRating` | participant rows | Read by the rating algorithm (provisional period) on every ranked match. |
+| `Competition.ratedAt` | — (a fact, not derivable) | Set once, in the transaction that applies a ranked race's rating changes. The claim `UPDATE … WHERE rated_at IS NULL` makes rating updates exactly-once ([RANKINGS.md](RANKINGS.md) §1). |
 | `LessonProgress` | exercise attempts | Unlock checks on every Academy view. |
 | `ChallengeAttempt.passed`, `ExerciseAttempt.passed` | result + criteria | They freeze the verdict under the criteria as they were at submission. |
 | `ChallengeAttempt.userId` | `TypingAttempt.userId` | Hot dashboard lookup. Consistency is **enforced by a composite FK**. |

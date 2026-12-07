@@ -1,4 +1,5 @@
 import {
+  paginationQuerySchema,
   updateProfileRequestSchema,
   updateUserPreferencesRequestSchema,
   updateUserSettingsRequestSchema,
@@ -6,6 +7,7 @@ import {
 } from "@typinglab/shared";
 
 import { handle } from "../../utils/http/handler.js";
+import { profileOverview, profileRaces } from "./users.overview.js";
 import {
   getCurrentUser,
   getPreferences,
@@ -39,5 +41,12 @@ export const usersController = {
   ),
   profile: handle({ params: usernameParamsSchema, auth: "optional" }, ({ params, auth }) =>
     getPublicProfile(params.username, auth),
+  ),
+  overview: handle({ params: usernameParamsSchema, auth: "optional" }, ({ params, auth }) =>
+    profileOverview(params.username, auth),
+  ),
+  races: handle(
+    { params: usernameParamsSchema, query: paginationQuerySchema, auth: "optional" },
+    ({ params, query, auth }) => profileRaces(params.username, auth, query),
   ),
 };

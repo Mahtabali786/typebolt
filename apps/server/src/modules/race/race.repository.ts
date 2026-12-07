@@ -34,10 +34,14 @@ export const raceRepository = {
     hostId: string;
     visibility: "PUBLIC" | "PRIVATE" | "MATCH";
     settings: RaceSettings & { maxPlayers: number };
+    /** Matched races are RANKED and need the season they count towards. */
+    seasonId?: string | null;
   }): Promise<string> {
+    const ranked = input.visibility === "MATCH" && Boolean(input.seasonId);
     const competition = await prisma.competition.create({
       data: {
-        type: input.visibility === "PRIVATE" ? "PRIVATE" : "QUICK",
+        type: ranked ? "RANKED" : input.visibility === "PRIVATE" ? "PRIVATE" : "QUICK",
+        seasonId: ranked ? (input.seasonId ?? null) : null,
         visibility: input.visibility === "PUBLIC" ? "PUBLIC" : "LINK",
         roomCode: input.code,
         hostId: input.hostId,
@@ -151,7 +155,7 @@ export const raceRepository = {
       UPDATE competitions
       SET status = 'CANCELLED', room_code = NULL,
           ended_at = GREATEST(${now}::timestamptz, COALESCE(started_at, ${now}::timestamptz))
-      WHERE status IN ('LOBBY', 'IN_PROGRESS') AND type IN ('QUICK', 'PRIVATE')`;
+      WHERE status IN ('LOBBY', 'IN_PROGRESS') AND type IN ('QUICK', 'PRIVATE', 'RANKED')`;
   },
 
   /** Recent average net wpm over the user's last verified tests; null with too little history. */
@@ -206,6 +210,8 @@ export const raceRepository = {
         select: {
           status: true,
           finalPlace: true,
+          ratingBefore: true,
+          ratingAfter: true,
           results: {
             select: { attempt: { select: { result: { select: { wpm: true, accuracy: true } } } } },
           },

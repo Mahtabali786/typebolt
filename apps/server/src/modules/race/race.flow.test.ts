@@ -135,9 +135,12 @@ async function stream(socket: ClientSocket, events: EngineEvent[], batch = 40) {
   let from = 0;
   while (from < events.length) {
     await new Promise((resolve) => setTimeout(resolve, 150));
-    from = ok(
+    const received = ok(
       await socket.emitWithAck("race:progress", { from, events: events.slice(from, from + batch) }),
     ).received;
+    // A race that has ended acknowledges without accepting: fail instead of spinning.
+    if (received <= from) throw new Error(`Progress not accepted after ${String(from)} events`);
+    from = received;
   }
 }
 
@@ -150,8 +153,12 @@ async function submit(client: TestClient, assignment: RaceAssignment, events: En
   return client.post(`/tests/${assignment.attemptId}/submit`, { events, flags: [] });
 }
 
-/** Everyone ready in a fresh private room; resolves with each player's assignment. */
-async function startPrivateRace(names: Name[]) {
+/**
+ * Everyone ready in a fresh private room; resolves with each player's assignment. Then a
+ * minute of racing passes on the server's (shared) clock, unless `elapse` is false: races
+ * started together must advance the clock once, after all have started.
+ */
+async function startPrivateRace(names: Name[], elapse = true) {
   const [host, ...guests] = names.map(user);
   if (!host) throw new Error("no host");
   const room = ok(
@@ -173,7 +180,7 @@ async function startPrivateRace(names: Name[]) {
     assignments: await Promise.all(assignments),
   };
   await racing;
-  advance(60_000); // a minute of racing passes on the server's clock
+  if (elapse) advance(60_000); // a minute of racing passes on the server's clock
   return result;
 }
 
@@ -446,9 +453,10 @@ describe("anti-cheat", () => {
 describe("reliability", () => {
   it("runs simultaneous races independently", async () => {
     const [left, right] = await Promise.all([
-      startPrivateRace(["host", "bob"]),
-      startPrivateRace(["eve", "ann"]),
+      startPrivateRace(["host", "bob"], false),
+      startPrivateRace(["eve", "ann"], false),
     ]);
+    advance(60_000);
     expect(left.code).not.toBe(right.code);
     const pairs = [
       [left, ["host", "bob"]],

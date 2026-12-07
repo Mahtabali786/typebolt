@@ -29,6 +29,7 @@ import type { TestMode, TestVariant } from "../../generated/prisma/client.js";
 import type { AuthContext } from "../../types/auth.js";
 import { HttpError } from "../../utils/http-error.js";
 import { recordLessonAttempt } from "../academy/academy.progress.js";
+import { awardForTest } from "../achievements/achievements.engine.js";
 import { checkCompetitionSubmission, reportCompetitionResult } from "../race/race.results.js";
 import { assessIntegrity } from "./tests.integrity.js";
 import { testsRepository, type IssueOptions } from "./tests.repository.js";
@@ -311,8 +312,25 @@ export async function submitTest(
         }
       : null;
 
+  // Achievements count verified runs only.
+  const achievements = verified
+    ? await awardForTest(
+        auth.userId,
+        {
+          wpm: result.wpm,
+          accuracy: result.accuracy,
+          consistency: result.consistency,
+          durationMs: result.durationMs,
+          correctChars: result.correctChars,
+          isPersonalBest: isNew,
+        },
+        now,
+      )
+    : [];
+
   return {
     attemptId,
+    achievements,
     result: {
       wpm: result.wpm,
       rawWpm: result.rawWpm,

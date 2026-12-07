@@ -59,6 +59,25 @@ function PersonalBest({ submission }: { submission: SubmittedTest }) {
   );
 }
 
+/** Achievements this result unlocked. */
+function Unlocked({ achievements }: { achievements: SubmittedTest["achievements"] }) {
+  if (achievements.length === 0) return null;
+  return (
+    <p className="inline-flex flex-wrap items-center gap-2 text-sm">
+      <span className="text-fg-muted">Achievement unlocked:</span>
+      {achievements.map((achievement) => (
+        <Link
+          key={achievement.code}
+          href="/achievements"
+          className="rounded-full bg-warning/15 px-2.5 py-0.5 font-medium text-warning hover:underline"
+        >
+          {achievement.name}
+        </Link>
+      ))}
+    </p>
+  );
+}
+
 /** The verdict on a practice drill against the targets it was generated with. */
 function PracticeVerdict({ outcome }: { outcome: PracticeOutcome }) {
   const { targets } = outcome;
@@ -206,6 +225,7 @@ export function ResultStatus({ saving }: { saving: SavingState }) {
           ) : (
             <PersonalBest submission={saving.submission} />
           )}
+          <Unlocked achievements={saving.submission.achievements} />
           {/* Drills and lessons are exercises, not results to show off. */}
           {saving.submission.integrity.status === "VERIFIED" &&
             !saving.submission.practice &&

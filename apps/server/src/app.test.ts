@@ -7,7 +7,8 @@ import {
   dataEnvelope,
   healthResponseSchema,
   pageEnvelope,
-  ratingLeaderboardEntrySchema,
+  ratingBoardSchema,
+  speedBoardSchema,
   SOCKET_PATH,
   wordsResponseSchema,
   type ClientToServerEvents,
@@ -173,11 +174,20 @@ describe("module routes", () => {
     expect((await fetch(api("/competitions/not-a-uuid"))).status).toBe(422);
   });
 
-  it("GET /leaderboards/rating returns the current season's page", async () => {
+  it("GET /leaderboards/rating returns the current season's board", async () => {
     const response = await fetch(api("/leaderboards/rating"));
     expect(response.status).toBe(200);
-    pageEnvelope(ratingLeaderboardEntrySchema).parse(await response.json());
+    expect(dataEnvelope(ratingBoardSchema).parse(await response.json()).data.me).toBeNull();
     expect((await fetch(api("/leaderboards/rating?season=9999"))).status).toBe(404);
+  });
+
+  it("GET /leaderboards/speed filters by period, mode and length; friends need sign-in", async () => {
+    const response = await fetch(api("/leaderboards/speed?period=week&mode=words&length=25"));
+    expect(response.status).toBe(200);
+    const { data } = dataEnvelope(speedBoardSchema).parse(await response.json());
+    expect(data.from).not.toBeNull();
+    expect((await fetch(api("/leaderboards/speed?mode=time&length=25"))).status).toBe(422);
+    expect((await fetch(api("/leaderboards/speed?scope=friends"))).status).toBe(401);
   });
 });
 

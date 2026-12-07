@@ -71,6 +71,8 @@ export class RaceRoom {
   endsAt: number | null = null;
   text: RaceText | null = null;
   standings: RaceStanding[] | null = null;
+  /** Ranked races, once rated: each player's rating after the race and the change. */
+  ratings = new Map<string, { after: number; delta: number }>();
   reason: string | null = null;
   /** Last activity, for the idle-room sweep. */
   touchedAt: number;
@@ -284,6 +286,7 @@ export class RaceRoom {
           },
           place: standing?.place ?? null,
           outcome: standing?.outcome ?? (player.left ? "LEFT" : null),
+          rating: this.ratings.get(player.userId) ?? null,
         };
       });
     return {

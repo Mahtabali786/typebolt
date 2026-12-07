@@ -122,7 +122,7 @@ Under `NODE_ENV=test` the per-IP limits are multiplied by 100, because all test 
 | `GET /analytics/personal-bests` | required | The best verified result per comparable test setup |
 | `GET /analytics/dna` | required | Typing DNA over 90 days: averages, best, strongest/weakest keys, common errors, improvement trend |
 | `POST /tests` | required | `{ setup, seed? }` → 201 `{ attemptId, seed, setup, expiresAt }`. Issued on the first keystroke so the server knows the exact text |
-| `POST /tests/:attemptId/submit` | required | `{ events, flags }` (≤ 40,000 events, 2 MB body). The server rebuilds the text from setup + seed, checks appended text against the generator, replays the log and scores it. Integrity heuristics may flag it (flagged results are saved but excluded from records, analytics and key statistics). → `{ result, personalBest, integrity, practice, lesson, exam }` (the drill, lesson-exercise and exam verdicts; each null when it doesn't apply). 409 if already submitted; 422 if the log doesn't match or complete the test, or took no time |
+| `POST /tests/:attemptId/submit` | required | `{ events, flags }` (≤ 40,000 events, 2 MB body). The server rebuilds the text from setup + seed, checks appended text against the generator, replays the log and scores it. Integrity heuristics may flag it (flagged results are saved but excluded from records, analytics and key statistics). → `{ result, personalBest, integrity, practice, lesson, exam, achievements }` (the drill, lesson-exercise and exam verdicts; each null when it doesn't apply). 409 if already submitted; 422 if the log doesn't match or complete the test, or took no time |
 | `POST /tests/:attemptId/share` | required | Makes a verified result public (409 for flagged results) |
 | `DELETE /tests/:attemptId/share` | required | Makes it private again |
 | `GET /share/results/:attemptId` | — | The public result card: scores, test label, date and public identity only (no email, keystrokes or text). 404 unless shared, verified and the account active |
@@ -142,15 +142,28 @@ Under `NODE_ENV=test` the per-IP limits are multiplied by 100, because all test 
 | `GET /exams/attempts` | required | My recent sittings |
 | `GET /exams/attempts/:attemptId` | required | The result report: verdict, per-criterion checks and performance (owner only) |
 | `GET /races/public` | — | Open public race rooms (live, from the race server): code, host, players, limit, settings |
-| `GET /races/history` | required | My finished races, newest first (paginated): place, status, wpm, accuracy, players, winner |
+| `GET /races/history` | required | My finished races, newest first (paginated): place, status, wpm, accuracy, players, winner, rating change |
 | `GET /races/results/:id` | required | One race's stored standings. Participants only (404 otherwise) |
 | `GET /races/:code` | — | One live race room's state (404 when no room has that code). Races themselves run over Socket.IO: see [MULTIPLAYER.md](MULTIPLAYER.md) |
 | `GET /competitions` | — | Public open lobbies (`type`), newest first |
 | `GET /competitions/:id` | — | A competition with its participants and placements |
 | `GET /matchmaking/history` | required | My matchmaking queue history with wait times |
-| `GET /leaderboards/rating` | — | Season rating ladder (`season` number, default current). Excludes opted-out and inactive users |
+| `GET /leaderboards/speed` | optional | Best verified net wpm per player. `period` (all, month, week, day), `mode` (time, words), `length` (15/30/60/120 s or 10/25/50/100 words), `language`, `scope` (global, friends: sign-in required), `page`, `pageSize`. → `{ entries, me, total, page, pageSize, from, computedAt }`; `me` is the viewer's own row. See [RANKINGS.md](RANKINGS.md) |
+| `GET /leaderboards/races` | optional | Multiplayer board: wins, races, win rate, podiums, average wpm. `period` (default month), `type` (all, RANKED, QUICK, PRIVATE), `language`, `scope` |
+| `GET /leaderboards/rating` | optional | Season rating board with tiers (`season` number, default current; 404 for an unknown season), `scope`. Adds `season { number, name, endsAt }` |
+| `GET /leaderboards/me` | required | The viewer's rank on the main boards (`[{ board, label, rank, total, value, unit }]`) |
 | `GET /achievements` | — | Catalogue (secret achievements hidden) |
 | `GET /achievements/me` | required | My progress, plus secret achievements once unlocked |
+| `GET /users/:username/overview` | optional | Profile extras: relationship to the viewer, stats (verified results only), season rating and tier, personal bests, unlocked achievements, shared results. Same visibility rules as the profile; 404 when hidden or either user blocked the other |
+| `GET /users/:username/races` | optional | That user's competition history (paginated), with rating changes |
+| `GET /friends` | required | My friends |
+| `GET /friends/requests` | required | Pending requests, `direction` incoming or outgoing |
+| `POST /friends/requests` | required | `{ username }` → `{ relationship }`. Accepts their request if they already sent one. 403 when they don't accept requests; 404 for unknown or blocked users; 60/hour per client |
+| `POST /friends/requests/:username/accept` | required | Accept an incoming request (204) |
+| `DELETE /friends/requests/:username` | required | Decline an incoming request or cancel an outgoing one |
+| `DELETE /friends/:username` | required | Remove a friend |
+| `GET /blocks`, `POST /blocks` `{ username }`, `DELETE /blocks/:username` | required | Users I blocked; block (replaces any friendship or request); unblock (only the blocker) |
+| `POST /reports` | required | `{ username, reason, attemptId?, competitionId?, details? }` → 201. One open report per reporter and target; 10/hour per client |
 | `GET /admin/audit-logs` | ADMIN | Audit trail. Filters: `action`, `actorId`, `targetType`, `from`, `to` |
 | `GET, POST /admin/content/{word-sets,passages,courses,lessons,exams}` | ADMIN | Paginated list (`q`, `language`, `courseId`, `kind`) and create. Every write is validated, audited (`content.<resource>.<verb>`) and clears the content cache |
 | `GET, PATCH, DELETE /admin/content/{resource}/:id` | ADMIN | Read, partial update (merged then validated in full), delete (409 while in use) |

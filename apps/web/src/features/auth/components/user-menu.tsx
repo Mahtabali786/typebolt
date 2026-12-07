@@ -77,7 +77,10 @@ export function UserMenu() {
           {[
             { href: "/practice", label: "Practice" },
             { href: "/analytics", label: "Analytics" },
-            { href: "/settings/profile", label: "Profile" },
+            { href: `/u/${user.username}`, label: "Public profile" },
+            { href: "/friends", label: "Friends" },
+            { href: "/achievements", label: "Achievements" },
+            { href: "/settings/profile", label: "Edit profile" },
             { href: "/settings/account", label: "Account & security" },
             { href: "/settings/typing", label: "Settings" },
             ...(user.role === "ADMIN" ? [{ href: "/admin/content", label: "Manage content" }] : []),

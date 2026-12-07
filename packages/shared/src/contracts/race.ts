@@ -122,6 +122,8 @@ export interface RacePlayer {
   result: { wpm: number; accuracy: number; completed: boolean; verified: boolean } | null;
   place: number | null;
   outcome: "FINISHED" | "DNF" | "LEFT" | null;
+  /** Ranked races, once rated: the rating after the race and the change. */
+  rating: { after: number; delta: number } | null;
 }
 
 export interface RoomState {
@@ -196,6 +198,7 @@ export interface QueueEnded {
 // --- History ----------------------------------------------------------------------------------
 
 export const raceHistoryItemSchema = z.object({
+  ratingDelta: z.number().nullable(),
   competitionId: z.uuid(),
   type: z.enum(["QUICK", "PRIVATE", "RANKED", "TOURNAMENT"]),
   endedAt: z.string(),

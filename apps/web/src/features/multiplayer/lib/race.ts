@@ -90,3 +90,8 @@ export const OUTCOME_LABELS = {
   DNF: "Did not finish",
   LEFT: "Left",
 } as const;
+
+/** A rating change with its sign: "+12.4", "-3.0". */
+export function formatDelta(delta: number): string {
+  return `${delta > 0 ? "+" : ""}${delta.toFixed(1)}`;
+}

@@ -2,6 +2,7 @@ import { RACE_LIMITS, type LanguageCode, type QueueStatus } from "@typinglab/sha
 
 import { SocketError } from "../../sockets/events.js";
 import { logger } from "../../utils/logger.js";
+import { blockedPairKeys } from "../social/social.service.js";
 import { raceRepository } from "./race.repository.js";
 import { formGroups, rangeFor, type QueueEntry } from "./race.queue.js";
 import type { RaceService } from "./race.service.js";
@@ -78,8 +79,8 @@ export class MatchmakingService {
     const entry = this.entries.get(userId);
     if (!entry) return;
     this.entries.delete(userId);
-    if (notify) this.broadcast.ended(userId, "cancelled");
     await this.record(entry, "CANCELLED");
+    if (notify) this.broadcast.ended(userId, "cancelled");
   }
 
   /** One matching pass: time out stale searches, then form and start matches. */
@@ -91,8 +92,9 @@ export class MatchmakingService {
       for (const entry of [...this.entries.values()]) {
         if (now - entry.queuedAt >= this.timeoutMs) {
           this.entries.delete(entry.userId);
-          this.broadcast.ended(entry.userId, "timeout");
+          // Stored before the player is told, so what they see is already on record.
           await this.record(entry, "TIMED_OUT");
+          this.broadcast.ended(entry.userId, "timeout");
         }
       }
       // Someone who joined a room meanwhile is no longer searching.
@@ -102,7 +104,10 @@ export class MatchmakingService {
           await this.record(entry, "CANCELLED");
         }
       }
-      const groups = formGroups([...this.entries.values()], now);
+      const waiting = [...this.entries.values()];
+      const blocked = await blockedPairKeys(waiting.map((entry) => entry.userId));
+      const apart = (a: string, b: string) => blocked.has(a < b ? `${a}:${b}` : `${b}:${a}`);
+      const groups = formGroups(waiting, now, RACE_LIMITS.matchSize, apart);
       for (const group of groups) {
         // Out of the queue before the race exists: no second match can pick them.
         for (const member of group) {

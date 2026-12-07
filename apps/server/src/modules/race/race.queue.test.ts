@@ -25,6 +25,14 @@ describe("matchmaking rules", () => {
     expect(ids(formGroups([slow, fast], 30_000))).toEqual([["fast", "slow"]]);
   });
 
+  it("never groups players who have blocked each other", () => {
+    const apart = (a: string, b: string) => [a, b].sort().join() === "a,b";
+    const players = [entry("a", null), entry("b", null), entry("c", null)];
+    const groups = formGroups(players, 0, 3, apart);
+    expect(ids(groups)).toEqual([["a", "c"]]);
+    expect(formGroups(players.slice(0, 2), 0, 3, apart)).toEqual([]);
+  });
+
   it("matches players without history with anyone, but never across languages", () => {
     expect(ids(formGroups([entry("new", null), entry("pro", 120)], 0))).toEqual([["new", "pro"]]);
     expect(formGroups([entry("en", null), entry("ur", null, 0, "ur")], 0)).toEqual([]);

@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import { createApp } from "./app.js";
 import { env } from "./config/env.js";
 import { prisma } from "./services/database.js";
+import { syncAchievementCatalogue } from "./modules/achievements/achievements.engine.js";
 import { raceRepository } from "./modules/race/race.repository.js";
 import { createSocketServer } from "./sockets/index.js";
 import { logger } from "./utils/logger.js";
@@ -19,6 +20,11 @@ void raceRepository
   .catch((error: unknown) => {
     logger.error("Could not close orphaned race rooms", { error: String(error) });
   });
+
+// The achievement catalogue is code (packages/shared); keep its table in step with it.
+void syncAchievementCatalogue().catch((error: unknown) => {
+  logger.error("Could not sync the achievement catalogue", { error: String(error) });
+});
 
 // Bound slow or stalled clients (slowloris) and outlive typical load-balancer idle timeouts.
 httpServer.requestTimeout = 30_000;

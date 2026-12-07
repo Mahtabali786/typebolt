@@ -47,13 +47,72 @@ export const usersRepository = {
     return prisma.user.findUnique({ where: { username }, include: { profile: true } });
   },
 
-  async areFriends(userA: string, userB: string): Promise<boolean> {
+  /** Verified, completed tests: count, best and averages (profile stats). */
+  testStats(userId: string) {
+    return prisma.$queryRaw<
+      {
+        tests: number;
+        best: number | null;
+        average_wpm: number | null;
+        average_accuracy: number | null;
+      }[]
+    >`
+      SELECT COUNT(*)::int AS tests, MAX(r.wpm) AS best,
+             AVG(r.wpm) AS average_wpm, AVG(r.accuracy) AS average_accuracy
+      FROM typing_attempts a
+      JOIN typing_results r ON r.attempt_id = a.id
+      WHERE a.user_id = ${userId}::uuid AND a.context = 'TEST'
+        AND a.status = 'COMPLETED' AND a.integrity_status = 'VERIFIED'`;
+  },
+
+  /** Completed races and wins, counted as on the race leaderboard. */
+  raceStats(userId: string) {
+    return prisma.$queryRaw<{ races: number; wins: number }[]>`
+      SELECT COUNT(*)::int AS races,
+             COUNT(*) FILTER (WHERE cp.final_place = 1 AND (
+               SELECT COUNT(*) FROM competition_participants o
+               WHERE o.competition_id = c.id AND o.final_place IS NOT NULL) >= 2)::int AS wins
+      FROM competition_participants cp
+      JOIN competitions c ON c.id = cp.competition_id
+      WHERE cp.user_id = ${userId}::uuid AND c.status = 'COMPLETED'`;
+  },
+
+  seasonRating(userId: string, seasonId: string) {
+    return prisma.competitionRating.findUnique({
+      where: { userId_seasonId: { userId, seasonId } },
+      select: { rating: true, gamesPlayed: true },
+    });
+  },
+
+  unlockedAchievements(userId: string) {
+    return prisma.userAchievement.findMany({
+      where: { userId, unlockedAt: { not: null } },
+      orderBy: { unlockedAt: "desc" },
+      select: {
+        unlockedAt: true,
+        achievement: { select: { code: true, name: true, description: true } },
+      },
+    });
+  },
+
+  /** Results the user published as cards, newest first. */
+  sharedResults(userId: string, take: number) {
+    return prisma.typingResult.findMany({
+      where: { attempt: { userId }, sharedAt: { not: null } },
+      orderBy: { sharedAt: "desc" },
+      take,
+      select: { attemptId: true, sharedAt: true, wpm: true, accuracy: true },
+    });
+  },
+
+  /** The status of the pair's friendship row (one row per pair), or null if none. */
+  async pairStatus(userA: string, userB: string) {
     const [low, high] = userA < userB ? [userA, userB] : [userB, userA];
     const friendship = await prisma.friendship.findUnique({
       where: { userLowId_userHighId: { userLowId: low, userHighId: high } },
       select: { status: true },
     });
-    return friendship?.status === "ACCEPTED";
+    return friendship?.status ?? null;
   },
 
   updateProfile(userId: string, data: Prisma.UserProfileUpdateInput) {

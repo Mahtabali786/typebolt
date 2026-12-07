@@ -1,10 +1,21 @@
-import { ratingLeaderboardQuerySchema } from "@typinglab/shared";
+import {
+  raceBoardQuerySchema,
+  ratingBoardQuerySchema,
+  speedBoardQuerySchema,
+} from "@typinglab/shared";
 
 import { handle } from "../../utils/http/handler.js";
-import { getRatingLeaderboard } from "./leaderboard.service.js";
+import { personalRankings, raceBoard, ratingBoard, speedBoard } from "./leaderboard.service.js";
 
 export const leaderboardController = {
-  rating: handle({ query: ratingLeaderboardQuerySchema }, ({ query }) =>
-    getRatingLeaderboard(query),
+  speed: handle({ query: speedBoardQuerySchema, auth: "optional" }, ({ query, auth }) =>
+    speedBoard(query, auth),
   ),
+  races: handle({ query: raceBoardQuerySchema, auth: "optional" }, ({ query, auth }) =>
+    raceBoard(query, auth),
+  ),
+  rating: handle({ query: ratingBoardQuerySchema, auth: "optional" }, ({ query, auth }) =>
+    ratingBoard(query, auth),
+  ),
+  me: handle({ auth: "required" }, ({ auth }) => personalRankings(auth)),
 };

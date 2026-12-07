@@ -16,4 +16,6 @@ export const usersRoutes = Router()
   .patch("/me/settings", usersController.updateSettings)
   .get("/me/preferences", usersController.preferences)
   .patch("/me/preferences", usersController.updatePreferences)
-  .get("/:username", usersController.profile);
+  .get("/:username", usersController.profile)
+  .get("/:username/overview", usersController.overview)
+  .get("/:username/races", usersController.races);

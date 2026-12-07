@@ -1,7 +1,15 @@
 import type { RoomState } from "@typinglab/shared";
 import { describe, expect, it } from "vitest";
 
-import { countdownSeconds, formatElapsed, ordinal, racePhase, serverNow, unwrapAck } from "./race";
+import {
+  countdownSeconds,
+  formatDelta,
+  formatElapsed,
+  ordinal,
+  racePhase,
+  serverNow,
+  unwrapAck,
+} from "./race";
 
 const room = (patch: Partial<RoomState>): RoomState => ({
   code: "ABCDEF",
@@ -59,5 +67,9 @@ describe("race helpers", () => {
     expect(() =>
       unwrapAck({ ok: false, error: { code: "ROOM_FULL", message: "This room is full" } }),
     ).toThrow("This room is full");
+  });
+
+  it("signs rating changes", () => {
+    expect([12.44, -3, 0].map(formatDelta)).toEqual(["+12.4", "-3.0", "0.0"]);
   });
 });

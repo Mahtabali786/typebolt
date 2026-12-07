@@ -128,6 +128,8 @@ model Competition {
   createdAt       DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
   startedAt       DateTime?             @map("started_at") @db.Timestamptz(3)
   endedAt         DateTime?             @map("ended_at") @db.Timestamptz(3)
+  /// Set once, in the transaction that applies this race's rating changes (never twice).
+  ratedAt         DateTime?             @map("rated_at") @db.Timestamptz(3)
 
   host         User?                    @relation("CompetitionHost", fields: [hostId], references: [id], onDelete: SetNull)
   language     Language                 @relation(fields: [languageCode], references: [code], onDelete: Restrict)
@@ -141,6 +143,8 @@ model Competition {
   @@index([status, visibility, createdAt])
   // Season statistics.
   @@index([seasonId, endedAt])
+  // Race leaderboards and history: completed races in a period.
+  @@index([status, endedAt])
   // Tournament bracket view.
   @@index([tournamentId, tournamentRound])
   @@index([hostId])
