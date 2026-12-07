@@ -158,7 +158,10 @@ docker compose -f docker-compose.prod.yml --env-file .env.production up -d --bui
 
 - **API: one instance.** Race rooms, the matchmaking queue and socket presence live in
   memory, and on start-up the API cancels any race left open in the database. Two API
-  processes on one database would cancel each other's live races. To scale out, move the
+  processes on one database would cancel each other's live races, and so would a rolling
+  or blue-green deploy in which old and new processes overlap. This was seen during load
+  testing ([LOAD_TESTING.md](LOAD_TESTING.md) §3), so keep one replica and stop-then-start
+  updates. To scale out, move the
   race registry and queue into Redis, add the Socket.IO Redis adapter and sticky sessions,
   and make the start-up clean-up per instance. The code has a seam for this
   (`modules/race/race.registry.ts`).

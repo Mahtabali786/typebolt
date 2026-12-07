@@ -20,10 +20,15 @@ import { AttemptTable } from "./exam-catalog";
 /** After the sitting: wait for the server's verdict, then open the full report. */
 function Submitting({ saving }: { saving: SavingState }) {
   const router = useRouter();
-  const saved = saving.status === "saved" ? saving.submission : null;
+  const savedId =
+    saving.status === "saved"
+      ? saving.submission.attemptId
+      : saving.status === "saved-unconfirmed"
+        ? saving.attemptId
+        : null;
   useEffect(() => {
-    if (saved) router.push(`/exams/results/${saved.attemptId}`);
-  }, [saved, router]);
+    if (savedId) router.push(`/exams/results/${savedId}`);
+  }, [savedId, router]);
 
   if (saving.status === "error") {
     return <Alert tone="error">Your sitting could not be submitted: {saving.message}</Alert>;

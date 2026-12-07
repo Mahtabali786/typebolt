@@ -294,6 +294,10 @@ export function RaceRoomView({ code }: { code: string }) {
               <Alert tone="error">
                 Your run couldn&apos;t be scored: {saving.message} It won&apos;t be ranked.
               </Alert>
+            ) : saving.status === "saved-unconfirmed" ? (
+              <p className="text-sm text-fg-muted">
+                Scored. The ranking appears when everyone has finished.
+              </p>
             ) : saving.status === "saved" ? (
               <p className="text-sm text-fg-muted">
                 Scored: {Math.round(saving.submission.result.wpm)} wpm. The ranking appears when

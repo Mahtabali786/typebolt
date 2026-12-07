@@ -3,7 +3,8 @@
 import type { IssuedTest, SubmittedTest, TestSetup } from "@typinglab/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { errorMessage } from "@/lib/api-client";
+import { ApiError, errorMessage } from "@/lib/api-client";
+import { withRetry } from "@/lib/retry";
 
 import { issueTest, submitTest, useInvalidateAnalytics } from "../api/results";
 import type { TypingSession } from "../lib/typing-session";
@@ -13,6 +14,8 @@ export type SavingState =
   | { status: "pending" }
   | { status: "saving" }
   | { status: "saved"; submission: SubmittedTest }
+  /** A retry found it already saved: the first try's response was lost on the way back. */
+  | { status: "saved-unconfirmed"; attemptId: string }
   | { status: "error"; message: string };
 
 /**
@@ -70,10 +73,20 @@ export function useResultSaving(
       setState({ status: "saving" });
       const test = await pending;
       if (!test) throw new Error("This test could not be registered, so it was not saved.");
-      const submission = await submitTest(test.attemptId, session.engine.events, [
-        ...session.flags,
-      ]);
-      if (isCurrent()) setState({ status: "saved", submission });
+      // Submissions are idempotent on the server, so transient failures (a dropped
+      // connection, a restarting server) are retried for about half a minute.
+      const tries = { count: 0 };
+      try {
+        const submission = await withRetry(() => {
+          tries.count += 1;
+          return submitTest(test.attemptId, session.engine.events, [...session.flags]);
+        });
+        if (isCurrent()) setState({ status: "saved", submission });
+      } catch (error) {
+        const retried = tries.count > 1;
+        if (!(retried && error instanceof ApiError && error.status === 409)) throw error;
+        if (isCurrent()) setState({ status: "saved-unconfirmed", attemptId: test.attemptId });
+      }
       await invalidate();
     };
     save().catch((error: unknown) => {

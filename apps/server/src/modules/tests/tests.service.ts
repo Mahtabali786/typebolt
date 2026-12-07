@@ -31,6 +31,7 @@ import {
 import type { TestMode, TestVariant } from "../../generated/prisma/client.js";
 import type { AuthContext } from "../../types/auth.js";
 import { HttpError } from "../../utils/http-error.js";
+import { logger } from "../../utils/logger.js";
 import { recordLessonAttempt } from "../academy/academy.progress.js";
 import { awardForTest } from "../achievements/achievements.engine.js";
 import { checkCompetitionSubmission, reportCompetitionResult } from "../race/race.results.js";
@@ -301,6 +302,7 @@ export async function submitTest(
 
   // Races rank the server-scored result; the race service ignores late or unknown attempts.
   if (attempt.context === "COMPETITION") {
+    // The result is saved: race bookkeeping (ranking, ratings) must never fail its submission.
     await reportCompetitionResult({
       attemptId,
       userId: auth.userId,
@@ -309,6 +311,11 @@ export async function submitTest(
       correctChars: result.correctChars,
       completed: setup.timeLimitSeconds === 0 || result.durationMs < setup.timeLimitSeconds * 1000,
       verified,
+    }).catch((error: unknown) => {
+      logger.error("Race bookkeeping failed after a saved result", {
+        attemptId,
+        error: error instanceof Error ? (error.stack ?? error.message) : String(error),
+      });
     });
   }
 

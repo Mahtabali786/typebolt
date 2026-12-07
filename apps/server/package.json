@@ -16,6 +16,7 @@
     "db:deploy": "prisma migrate deploy",
     "db:studio": "prisma studio",
     "db:verify": "node --import tsx scripts/verify-db.ts",
+    "load:race": "node --import tsx scripts/load/race-load.ts",
     "db:reset": "prisma migrate reset",
     "db:validate": "prisma validate && prisma format --check",
     "db:seed": "prisma db seed"

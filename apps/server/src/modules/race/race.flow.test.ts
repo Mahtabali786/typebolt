@@ -540,6 +540,104 @@ describe("reliability", () => {
     ok(await again.emitWithAck("room:leave", {}));
   });
 
+  /**
+   * Holds the countdown inside its text selection (a passage race awaits the database)
+   * until `release` is called, so a departure can land in the middle of it.
+   */
+  function holdTextSelection() {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const original = raceRepository.randomPassage.bind(raceRepository);
+    const spy = vi
+      .spyOn(raceRepository, "randomPassage")
+      .mockImplementationOnce(async (...args) => {
+        await gate;
+        return original(...args);
+      });
+    return {
+      release: () => {
+        release();
+      },
+      restore: () => {
+        spy.mockRestore();
+      },
+    };
+  }
+
+  async function passageRoom(names: Name[]) {
+    const [host, ...guests] = names.map(user);
+    if (!host) throw new Error("no host");
+    const room = ok(
+      await host.socket.emitWithAck("room:create", {
+        maxPlayers: names.length,
+        settings: { text: "passage", timeLimitSeconds: 60 },
+      }),
+    );
+    for (const guest of guests)
+      ok(await guest.socket.emitWithAck("room:join", { code: room.code }));
+    for (const player of [host, ...guests]) {
+      ok(await player.socket.emitWithAck("room:ready", { ready: true }));
+    }
+    return room;
+  }
+
+  it("doesn't race a player who leaves while the countdown is issuing tests", async () => {
+    const room = await passageRoom(["eve", "ann", "joe"]);
+    const hold = holdTextSelection();
+    const joeAssigned = next(user("joe").socket, "race:assignment", () => true, 1500);
+    const assignments = ["eve", "ann"].map((name) =>
+      next(user(name as Name).socket, "race:assignment"),
+    );
+    const racing = next(user("eve").socket, "room:state", stateIs("IN_PROGRESS"));
+    const started = user("eve").socket.emitWithAck("room:start", {});
+    ok(await user("joe").socket.emitWithAck("room:leave", {}));
+    hold.release();
+    ok(await started);
+    hold.restore();
+
+    const [eveTest, annTest] = await Promise.all(assignments);
+    await expect(joeAssigned).rejects.toThrow("Timed out");
+    const participants = await prisma.competitionParticipant.findMany({
+      where: { competitionId: room.competitionId },
+      select: { user: { select: { username: true } } },
+    });
+    expect(participants.map((row) => row.user.username).sort()).toEqual(
+      [user("eve").username, user("ann").username].sort(),
+    );
+
+    // The race finishes and stores both results (no standing for the player who left).
+    await racing;
+    advance(60_000);
+    const finished = next(user("eve").socket, "room:state", stateIs("FINISHED"));
+    if (!eveTest || !annTest) throw new Error("missing assignments");
+    expect((await submit(user("eve").http, eveTest, play(eveTest))).status).toBe(200);
+    expect((await submit(user("ann").http, annTest, play(annTest))).status).toBe(200);
+    await finished;
+    expect(await resultsOf(room.competitionId)).toHaveLength(2);
+    for (const name of ["eve", "ann"] as const) {
+      ok(await user(name).socket.emitWithAck("room:leave", {}));
+    }
+  });
+
+  it("abandons a countdown that fell back to the lobby while issuing tests", async () => {
+    const room = await passageRoom(["eve", "ann"]);
+    const hold = holdTextSelection();
+    const eveAssigned = next(user("eve").socket, "race:assignment", () => true, 1500);
+    const started = user("eve").socket.emitWithAck("room:start", {});
+    ok(await user("ann").socket.emitWithAck("room:leave", {}));
+    hold.release();
+    await started;
+    hold.restore();
+
+    await expect(eveAssigned).rejects.toThrow("Timed out");
+    expect(
+      await prisma.competitionParticipant.count({ where: { competitionId: room.competitionId } }),
+    ).toBe(0);
+    expect(ok(await user("eve").socket.emitWithAck("room:leave", {}))).toBeNull();
+  });
+
   it("cancels a race everyone abandons and records it", async () => {
     const race = await startPrivateRace(["eve", "ann"]);
     ok(await user("eve").socket.emitWithAck("room:leave", {}));

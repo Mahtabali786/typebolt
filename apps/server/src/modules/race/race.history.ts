@@ -62,7 +62,12 @@ export async function raceResult(competitionId: string, userId: string): Promise
     status: competition.status,
     startedAt: competition.startedAt?.toISOString() ?? null,
     endedAt: competition.endedAt?.toISOString() ?? null,
-    settings: competition.settings as Record<string, unknown>,
+    // A JSON column: pass it on only if it is an object (anything else is a corrupt row).
+    settings: isRecord(competition.settings) ? competition.settings : {},
     participants,
   };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

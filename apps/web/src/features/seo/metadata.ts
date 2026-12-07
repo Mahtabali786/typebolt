@@ -46,3 +46,25 @@ export function breadcrumbs(trail: readonly { name: string; path: string }[]) {
     })),
   };
 }
+
+/** Metadata for a catalogue page (a course, an exam) from its API description. */
+export function catalogueMetadata(
+  item: { title: string; description: string } | null,
+  path: string,
+  fallbackTitle: string,
+): Metadata {
+  if (!item) return { title: fallbackTitle };
+  return {
+    title: item.title,
+    description: item.description,
+    alternates: { canonical: path },
+    openGraph: {
+      type: "website",
+      siteName: SITE_NAME,
+      url: absoluteUrl(path),
+      title: item.title,
+      description: item.description,
+      images: [SHARE_IMAGE],
+    },
+  };
+}

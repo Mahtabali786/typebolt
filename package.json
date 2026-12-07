@@ -30,6 +30,7 @@
     "db:seed": "npm run db:seed -w @typinglab/server"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@eslint/js": "^9.39.5",
     "@playwright/test": "^1.65.2",
     "@types/pg": "^8.23.1",

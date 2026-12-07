@@ -94,6 +94,7 @@ export class MatchmakingService {
     try {
       const now = this.now();
       for (const entry of [...this.entries.values()]) {
+        if (!this.searching(entry)) continue; // cancelled during an earlier await
         if (now - entry.queuedAt >= this.timeoutMs) {
           this.entries.delete(entry.userId);
           // Stored before the player is told, so what they see is already on record.
@@ -103,16 +104,19 @@ export class MatchmakingService {
       }
       // Someone who joined a room meanwhile is no longer searching.
       for (const entry of [...this.entries.values()]) {
-        if (this.race.isBusy(entry.userId)) {
+        if (this.searching(entry) && this.race.isBusy(entry.userId)) {
           this.entries.delete(entry.userId);
           await this.record(entry, "CANCELLED");
         }
       }
-      const waiting = [...this.entries.values()];
-      const blocked = await blockedPairKeys(waiting.map((entry) => entry.userId));
+      const blocked = await blockedPairKeys([...this.entries.keys()]);
       const apart = (a: string, b: string) => blocked.has(a < b ? `${a}:${b}` : `${b}:${a}`);
-      const groups = formGroups(waiting, now, RACE_LIMITS.matchSize, apart);
+      // Read the queue after the await: a search cancelled meanwhile is gone from it.
+      const groups = formGroups([...this.entries.values()], now, RACE_LIMITS.matchSize, apart);
       for (const group of groups) {
+        // Creating an earlier group's race awaits too; anyone who cancelled meanwhile drops
+        // the group, and its other players stay queued for the next pass.
+        if (!group.every((member) => this.searching(member))) continue;
         // Out of the queue before the race exists: no second match can pick them.
         for (const member of group) {
           this.entries.delete(member.userId);
@@ -155,6 +159,11 @@ export class MatchmakingService {
         if (!this.race.isBusy(member.userId)) this.entries.set(member.userId, member);
       }
     }
+  }
+
+  /** Whether this search is still queued (not cancelled, timed out or matched since). */
+  private searching(entry: QueueEntry): boolean {
+    return this.entries.get(entry.userId) === entry;
   }
 
   private statusOf(entry: QueueEntry): QueueStatus {

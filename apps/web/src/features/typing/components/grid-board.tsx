@@ -161,7 +161,7 @@ export function GridBoard({
               "flex h-(--key) w-[calc(6*var(--key))] items-center justify-center rounded-md font-mono text-[10px]",
               showTarget && target.row === 4
                 ? "bg-accent text-accent-fg"
-                : "bg-surface-muted text-fg-subtle",
+                : "bg-surface-muted text-fg-muted",
             )}
           >
             space
@@ -180,7 +180,7 @@ export function GridBoard({
                   index === 4 && "ms-2",
                   target?.finger === finger
                     ? "bg-accent-soft font-medium text-accent"
-                    : "bg-surface-muted text-fg-subtle",
+                    : "bg-surface-muted text-fg-muted",
                 )}
               >
                 {FINGER_LABEL[index]}
@@ -211,7 +211,7 @@ function ShiftKey({ active }: { active: boolean }) {
     <span
       className={cx(
         "flex h-(--key) w-[calc(1.6*var(--key))] items-center justify-center rounded-md font-mono text-[10px]",
-        active ? "bg-accent text-accent-fg" : "bg-surface-muted text-fg-subtle",
+        active ? "bg-accent text-accent-fg" : "bg-surface-muted text-fg-muted",
       )}
     >
       shift

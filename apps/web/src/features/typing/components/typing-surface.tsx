@@ -103,6 +103,8 @@ export function TypingSurface({
       data-status={status}
       dir={display.direction}
       lang={display.direction === "rtl" ? "ur" : undefined}
+      // Code scrolls: keyboard users must be able to reach it to scroll it (WCAG 2.1.1).
+      {...(isCode && { tabIndex: 0, role: "region", "aria-label": "Code to type" })}
       className={cx(
         "relative font-mono leading-[1.75] select-none",
         SIZE_CLASS[textSize],

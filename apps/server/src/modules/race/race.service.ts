@@ -432,23 +432,37 @@ export class RaceService {
         ),
       ),
     );
-    if (room.state !== "COUNTDOWN") return; // everyone left while the tests were issued
+    // The awaits above let other events run. If this countdown fell through (back to the
+    // lobby, perhaps already counting down again) it is no longer this call's to finish; and
+    // anyone who left meanwhile doesn't race. Their issued tests simply expire unused.
+    if (!this.isCountdown(room, now)) return;
+    const racing = players
+      .map((player, index) => ({ player, attempt: issued[index] }))
+      .filter(({ player }) => !player.left && room.players.get(player.userId) === player);
     room.text = { ...text, expiresAt: issued[0]?.expiresAt ?? new Date(now).toISOString() };
-    players.forEach((player, index) => {
-      const attempt = issued[index];
-      if (!attempt) return;
+    for (const { player, attempt } of racing) {
+      if (!attempt) continue;
       player.attemptId = attempt.attemptId;
-      player.live = new LiveTracker(text.engine, text.length, room.startsAt ?? now);
+      player.live = new LiveTracker(text.engine, text.length, room.startsAt);
       this.registry.trackAttempt(attempt.attemptId, room.code);
       this.sendAssignment(room, player);
-    });
+    }
     await raceRepository.addParticipants(
       room.competitionId,
-      players.map((player) => player.userId),
+      racing.map(({ player }) => player.userId),
       room.hostId,
     );
+    if (!this.isCountdown(room, now)) return;
 
     this.schedule(room, "start", room.startsAt - this.now(), () => this.beginRace(room));
+  }
+
+  /**
+   * Whether the room is still in the countdown that started at `startedAt`. Checked after
+   * every await in `startCountdown`: other events (departures, a new countdown) may have run.
+   */
+  private isCountdown(room: RaceRoom, startedAt: number): boolean {
+    return room.state === "COUNTDOWN" && room.countdownStartedAt === startedAt;
   }
 
   private sendAssignment(room: RaceRoom, player: Player): void {
@@ -550,22 +564,37 @@ export class RaceService {
     const now = this.now();
     room.clearTimers();
     room.moveTo("FINISHED", now);
+    // Everyone who was given the race's test (left or not); not those who left before it.
+    const raced = [...room.players.values()].filter((player) => player.attemptId !== null);
     room.standings = rankRace(
-      [...room.players.values()].map((player) => ({
+      raced.map((player) => ({
         key: player.userId,
         result: player.result,
         left: player.left,
       })),
     );
-    const stored = await raceRepository.finish(
-      room.competitionId,
-      new Date(now),
-      room.standings.map((standing) => ({
-        ...standing,
-        userId: standing.key,
-        attemptId: room.players.get(standing.key)?.attemptId ?? null,
-      })),
-    );
+    let stored: boolean;
+    try {
+      stored = await raceRepository.finish(
+        room.competitionId,
+        new Date(now),
+        room.standings.map((standing) => ({
+          ...standing,
+          userId: standing.key,
+          attemptId: room.players.get(standing.key)?.attemptId ?? null,
+        })),
+      );
+    } catch (error) {
+      // Players have seen the ranking, but it couldn't be stored: close the record (as
+      // cancelled) rather than leave it open, and keep the failure visible in the log.
+      logger.error("Could not store race results", {
+        code: room.code,
+        error: error instanceof Error ? (error.stack ?? error.message) : String(error),
+      });
+      await raceRepository.cancel(room.competitionId, new Date(now)).catch(() => undefined);
+      this.publish(room);
+      return;
+    }
     if (!stored) {
       logger.warn("Race already closed; results not stored again", { code: room.code });
       this.publish(room);
