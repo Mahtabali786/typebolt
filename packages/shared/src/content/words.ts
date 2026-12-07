@@ -1,7 +1,8 @@
 import type { LanguageCode } from "../constants/typing.js";
+import { URDU_COMMON } from "./urdu.js";
 
 /** The 200 most common English words, used for the default "English 200" list. */
-const ENGLISH_200 = [
+export const ENGLISH_200 = [
   "the",
   "be",
   "of",
@@ -204,6 +205,8 @@ const ENGLISH_200 = [
   "type",
 ] as const;
 
+/** The default (common-words) list for each language. */
 export const WORD_LISTS: Record<LanguageCode, readonly string[]> = {
   en: ENGLISH_200,
+  ur: URDU_COMMON,
 };

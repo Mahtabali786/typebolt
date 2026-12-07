@@ -89,11 +89,10 @@ async function main(): Promise<void> {
     create: { code: "en", name: "English", nativeName: "English", direction: "LTR" },
     update: {},
   });
-  // Urdu is registered now (RTL) but stays inactive until its content ships.
   await prisma.language.upsert({
     where: { code: "ur" },
-    create: { code: "ur", name: "Urdu", nativeName: "اردو", direction: "RTL", isActive: false },
-    update: {},
+    create: { code: "ur", name: "Urdu", nativeName: "اردو", direction: "RTL" },
+    update: { isActive: true },
   });
 
   await prisma.wordSet.upsert({
@@ -106,6 +105,18 @@ async function main(): Promise<void> {
       words: [...WORD_LISTS.en],
     },
     update: { words: [...WORD_LISTS.en] },
+  });
+
+  await prisma.wordSet.upsert({
+    where: { slug: "urdu-common" },
+    create: {
+      slug: "urdu-common",
+      name: "Urdu common",
+      languageCode: "ur",
+      difficulty: "BEGINNER",
+      words: [...WORD_LISTS.ur],
+    },
+    update: { words: [...WORD_LISTS.ur] },
   });
 
   const now = new Date();

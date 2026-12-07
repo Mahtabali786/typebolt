@@ -4,7 +4,8 @@ import {
   graphemes,
   isPartialGrapheme,
   normalize,
-  splitWords,
+  tokenizeText,
+  type WordToken,
 } from "./graphemes.js";
 import type {
   ApplyResult,
@@ -24,6 +25,10 @@ import type {
 
 interface WordState {
   target: string[];
+  separator: " " | "\n";
+  /** The separator actually typed to commit this word. */
+  typedSeparator: string | null;
+  indent: string;
   /** Raw typed text (NFC); re-segmented after every edit so combining marks join correctly. */
   typed: string;
   typedChars: string[];
@@ -48,12 +53,22 @@ interface ResolvedConfig {
   allowBackspace: boolean;
   allowReturnToPreviousWord: boolean;
   allowPause: boolean;
+  reverseWords: boolean;
 }
 
-const SPACE = " ";
+const SEPARATORS = new Set([" ", "\n"]);
 
-function toWordState(word: string): WordState {
-  return { target: graphemes(word), typed: "", typedChars: [], committed: false };
+function toWordState(token: WordToken, reverse: boolean): WordState {
+  const target = graphemes(token.word);
+  return {
+    target: reverse ? target.reverse() : target,
+    separator: token.separator,
+    typedSeparator: null,
+    indent: token.indent,
+    typed: "",
+    typedChars: [],
+    committed: false,
+  };
 }
 
 function isWordCorrect(word: WordState): boolean {
@@ -109,9 +124,11 @@ export class TypingEngine {
     if (config.mode === "time" && !(config.durationMs !== undefined && config.durationMs > 0)) {
       throw new RangeError("Time mode requires a positive durationMs");
     }
-    this.words = splitWords(config.text).map(toWordState);
+    const reverseWords = config.reverseWords ?? false;
+    this.words = tokenizeText(config.text).map((token) => toWordState(token, reverseWords));
     if (this.words.length === 0) throw new RangeError("Text must contain at least one word");
     this.config = {
+      reverseWords,
       mode: config.mode,
       durationMs: config.durationMs ?? 0,
       stopOnError: config.stopOnError ?? false,
@@ -167,8 +184,13 @@ export class TypingEngine {
   apply(event: EngineEvent): ApplyResult {
     if (event.type === "append") {
       if (this.state === "finished") return reject("finished", true);
-      const added = splitWords(event.text).map(toWordState);
+      const added = tokenizeText(event.text).map((token) =>
+        toWordState(token, this.config.reverseWords),
+      );
       if (added.length === 0) return reject("empty");
+      // Appended words continue the line, unless the new text starts with a line break.
+      const last = this.words.at(-1);
+      if (last) last.separator = /^[ \t]*\r?\n/.test(event.text) ? "\n" : " ";
       this.words.push(...added);
       this.log.push(event);
       return { accepted: true, finished: false };
@@ -231,7 +253,11 @@ export class TypingEngine {
       });
       if (word.committed) {
         missedChars += Math.max(0, word.target.length - word.typedChars.length);
-        if (index < lastIndex) correctChars++; // the separator space
+        // The separator after the word: correct if it was the expected one (space or Enter).
+        if (index < lastIndex) {
+          if (word.typedSeparator === word.separator) correctChars++;
+          else incorrectChars++;
+        }
       }
     }
     return { correctChars, incorrectChars, extraChars, missedChars };
@@ -262,6 +288,11 @@ export class TypingEngine {
         errors: this.keystrokes.length - correctKeystrokes,
       },
     };
+  }
+
+  /** Per-key statistics so far (for live heatmaps); a copy, safe to keep. */
+  keyStatistics(): Record<string, KeyStat> {
+    return Object.fromEntries([...this.keyStats].map(([key, stat]) => [key, { ...stat }]));
   }
 
   /** Final metrics. Only available once the test has finished. */
@@ -372,13 +403,22 @@ export class TypingEngine {
     if (!word) return;
     const isLastWord = this.current === this.words.length - 1;
 
-    if (unit === SPACE) {
+    if (SEPARATORS.has(unit)) {
       if (word.typedChars.length === 0) return; // never skip a word by accident
       this.ensureStarted(at);
       const complete = word.typedChars.length >= word.target.length && !hasPendingLast(word);
-      this.recordKeystroke(at, complete, complete ? SPACE : word.target[word.typedChars.length]);
-      if (!complete && this.config.stopOnError) return;
+      // Space and Enter both end a word, but only the expected one is a correct keystroke
+      // (Enter at a line end in code, space elsewhere). Any separator ends the last word.
+      const rightSeparator = isLastWord || unit === word.separator;
+      const correct = complete && rightSeparator;
+      this.recordKeystroke(
+        at,
+        correct,
+        complete ? word.separator : word.target[word.typedChars.length],
+      );
+      if (!correct && this.config.stopOnError) return;
       word.committed = true;
+      word.typedSeparator = unit;
       if (isLastWord) this.finish(at);
       else this.current++;
       return;
@@ -430,6 +470,7 @@ export class TypingEngine {
       const previous = this.words[this.current];
       if (previous) {
         previous.committed = false;
+        previous.typedSeparator = null;
         if (wholeWord) {
           previous.typed = "";
           previous.typedChars = [];
@@ -518,6 +559,8 @@ export class TypingEngine {
     }
     return {
       chars,
+      separator: word.separator,
+      indent: word.indent,
       committed: word.committed,
       correct:
         (word.committed || (index === this.current && this.state === "finished")) &&

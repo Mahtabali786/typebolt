@@ -6,6 +6,7 @@ import {
   isPartialGrapheme,
   normalize,
   splitWords,
+  tokenizeText,
 } from "./graphemes.js";
 
 describe("graphemes", () => {
@@ -60,9 +61,32 @@ describe("deleteLastUnit", () => {
 });
 
 describe("splitWords", () => {
-  it("splits on ASCII spaces only and drops empty words", () => {
+  it("splits on spaces, tabs and line breaks and drops empty words", () => {
     expect(splitWords("  the  quick brown ")).toEqual(["the", "quick", "brown"]);
-    expect(splitWords("a\tb\nc d")).toEqual(["a\tb\nc", "d"]);
+    expect(splitWords("a\tb\nc d")).toEqual(["a", "b", "c", "d"]);
+  });
+
+  it("keeps other spaces (e.g. non-breaking) inside words", () => {
     expect(splitWords("non breaking")).toEqual(["non breaking"]);
+  });
+});
+
+describe("tokenizeText", () => {
+  it("expects Enter after the last word of a line and records indentation", () => {
+    const code = "if (x) {\n    run(x);\n}\n";
+    expect(tokenizeText(code)).toEqual([
+      { word: "if", separator: " ", indent: "" },
+      { word: "(x)", separator: " ", indent: "" },
+      { word: "{", separator: "\n", indent: "" },
+      { word: "run(x);", separator: "\n", indent: "    " },
+      { word: "}", separator: "\n", indent: "" },
+    ]);
+  });
+
+  it("treats Windows line endings like Unix ones and drops leading whitespace", () => {
+    expect(tokenizeText("\n  a\r\n  b")).toEqual([
+      { word: "a", separator: "\n", indent: "" },
+      { word: "b", separator: " ", indent: "  " },
+    ]);
   });
 });

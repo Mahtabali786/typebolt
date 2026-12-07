@@ -43,9 +43,47 @@ export function deleteLastUnit(text: string): string {
   return clusters.join("");
 }
 
-/** Splits target text into words on ASCII spaces (other whitespace stays inside words). */
+const NEWLINE = "\n";
+
+/** A word of target text and what surrounds it. */
+export interface WordToken {
+  word: string;
+  /** What must be typed after this word: Enter when the gap contains a line break, else space. */
+  separator: " " | "\n";
+  /** Whitespace at the start of this word's line (code indentation); shown, never typed. */
+  indent: string;
+}
+
+/** Word gaps: ASCII space, tab and line breaks. Other spaces (e.g. NBSP) belong to words. */
+const TOKEN = /[^ \t\r\n]+|[ \t\r\n]+/g;
+const GAP = /^[ \t\r\n]/;
+
+/**
+ * Splits target text into words. A whitespace run containing a line break becomes an Enter
+ * separator and everything after its last line break becomes the next word's indent, so
+ * code is typed with Enter and indentation is automatic.
+ */
+export function tokenizeText(text: string): WordToken[] {
+  const tokens: WordToken[] = [];
+  let indent = "";
+  const source = normalize(text).replaceAll("\r\n", NEWLINE).replaceAll("\r", NEWLINE);
+  for (const match of source.matchAll(TOKEN)) {
+    const part = match[0];
+    if (GAP.test(part)) {
+      const previous = tokens.at(-1);
+      if (!previous) continue; // leading whitespace of the whole text is dropped
+      const lineBreak = part.lastIndexOf(NEWLINE);
+      if (lineBreak !== -1) previous.separator = NEWLINE;
+      indent = lineBreak === -1 ? "" : part.slice(lineBreak + 1);
+    } else {
+      tokens.push({ word: part, separator: " ", indent });
+      indent = "";
+    }
+  }
+  return tokens;
+}
+
+/** The words of a text (see `tokenizeText`). */
 export function splitWords(text: string): string[] {
-  return normalize(text)
-    .split(" ")
-    .filter((word) => word.length > 0);
+  return tokenizeText(text).map((token) => token.word);
 }

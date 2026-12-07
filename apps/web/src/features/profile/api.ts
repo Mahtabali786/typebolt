@@ -87,10 +87,12 @@ function useAutoSave<TData extends object, TInput extends object>(
   });
 }
 
-export function useSettings() {
+/** `enabled: false` skips the request (e.g. for signed-out visitors on the test page). */
+export function useSettings({ enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: accountKeys.settings,
     queryFn: ({ signal }) => apiRequest("/users/me/settings", userSettingsSchema, { signal }),
+    enabled,
   });
 }
 

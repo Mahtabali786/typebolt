@@ -9,8 +9,9 @@ The engine lives in [`packages/shared/src/engine/`](../packages/shared/src/engin
 | **Character** | One **extended grapheme cluster** (`Intl.Segmenter`, granularity `grapheme`): what a reader sees as one character. `"بِ"` (beh + kasra), `"é"`, `"👩‍💻"` and `"क्षि"` are each **one** character, however many UTF-16 code units or code points they use. JavaScript string indices are never used to count or compare characters. |
 | **Normalisation** | Target text and input are normalised to **NFC** before comparison, so `"e" + U+0301` equals `"é"`. Whether a partly typed character is on track is compared in **NFD**. |
 | **Equality** | Exact match after NFC. **Capitalisation, punctuation, digits and symbols all count.** `"A" ≠ "a"`, `"," ≠ "،"`. |
-| **Word** | Target text is split into words on the ASCII space. Runs of spaces collapse and leading/trailing spaces are dropped. Any other character, including `\n`, `\t` and non-ASCII spaces, is an ordinary character inside a word. Text without spaces (e.g. Chinese) is therefore one long word, which still scores correctly. |
-| **Separator** | The space typed between words. It is a real character: it counts toward `correctChars` and toward keystrokes. |
+| **Word** | Target text is split into words on ASCII spaces, tabs and line breaks (`tokenizeText`). Runs of whitespace collapse and leading/trailing whitespace is dropped. Other spaces, such as NBSP, are ordinary characters inside a word. Text without spaces (e.g. Chinese) is therefore one long word, which still scores correctly. |
+| **Separator** | What is typed between two words: **Enter** (`\n`) when the gap in the target contains a line break, otherwise **space**. Either one ends a word, but only the expected one is a correct keystroke. The separator is a real character: it counts toward `correctChars` when it is right, toward `incorrectChars` when the other one was typed, and toward keystrokes. |
+| **Indentation** | Whitespace after a line break becomes the next word's `indent`. It is shown but never typed (auto-indent), so code is typed line by line with Enter. |
 | **Standard word** | **5 characters**, including separators (the industry convention; `WORD_LENGTH`). It applies to every script, so speeds are comparable across languages. |
 
 ## 2. Input model
@@ -26,11 +27,14 @@ The engine consumes **edit actions**, not raw key codes. The browser adapter tra
 
 **Combining input.** A diacritic typed as a separate keystroke joins the previous character, because the word's typed string is re-segmented after every insert. While a typed character is a strict code-point **prefix** of the target character (for example `"ب"` typed where `"بِ"` is expected), it is **pending**: neither correct nor incorrect yet. Starting the next character while one is still pending abandons it: that keystroke is incorrect, the abandoned character is scored as incorrect, and stop-on-error refuses the keystroke.
 
-**Space rules**
+**Separator rules** (space and Enter)
 
-- A space at the start of a word, with nothing typed yet, is **ignored** and is not a keystroke. This prevents accidental double spaces from skipping words.
-- Otherwise a space commits the word and moves to the next one. Characters of the target word that were never typed become **missed**.
-- A space on the last word finishes the test.
+- A separator at the start of a word, with nothing typed yet, is **ignored** and is not a keystroke. This prevents accidental double spaces from skipping words.
+- Otherwise a separator commits the word and moves to the next one. Characters of the target word that were never typed become **missed**.
+- A separator on the last word finishes the test.
+- Text appended in time mode continues the current line, unless it starts with a line break (numeric-keypad tests).
+
+**Reverse typing** (`reverseWords`): each word's target is its characters in reverse order. The snapshot reports characters in typing order, and the interface mirrors them so the word reads normally.
 
 **Backspace rules**
 

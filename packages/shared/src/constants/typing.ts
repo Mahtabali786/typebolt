@@ -9,7 +9,8 @@ export const CUSTOM_DURATION_LIMITS_SECONDS = { min: 5, max: 3600 } as const;
 export const WORD_COUNT_PRESETS = [10, 25, 50, 100] as const;
 
 export const LANGUAGES = {
-  en: { code: "en", name: "English", direction: "ltr" },
+  en: { code: "en", name: "English", nativeName: "English", direction: "ltr" },
+  ur: { code: "ur", name: "Urdu", nativeName: "اردو", direction: "rtl" },
 } as const;
 export type LanguageCode = keyof typeof LANGUAGES;
 export const LANGUAGE_CODES = Object.keys(LANGUAGES) as [LanguageCode, ...LanguageCode[]];

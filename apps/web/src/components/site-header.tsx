@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import { UserMenu } from "@/features/auth/components/user-menu";
 import { VerifyEmailBanner } from "@/features/auth/components/verify-email-banner";
 
@@ -6,9 +8,20 @@ import { ThemeToggle } from "./theme-toggle";
 
 export function SiteHeader() {
   return (
-    <>
-      <header className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between px-6">
-        <Logo />
+    // Fades out during a test when "hide interface while typing" is on.
+    <div className="transition-opacity duration-300 typing:pointer-events-none typing:opacity-0">
+      <header className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-4 px-6">
+        <div className="flex items-center gap-6">
+          <Logo />
+          <nav aria-label="Main" className="hidden sm:block">
+            <Link
+              href="/test"
+              className="rounded-md px-2 py-1 text-sm whitespace-nowrap text-fg-muted hover:bg-surface-muted hover:text-fg"
+            >
+              Typing test
+            </Link>
+          </nav>
+        </div>
         <div className="flex items-center gap-3">
           <div className="hidden sm:block">
             <ThemeToggle />
@@ -17,6 +30,6 @@ export function SiteHeader() {
         </div>
       </header>
       <VerifyEmailBanner />
-    </>
+    </div>
   );
 }

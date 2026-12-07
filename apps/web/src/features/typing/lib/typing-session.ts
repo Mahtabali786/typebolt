@@ -57,10 +57,18 @@ export class TypingSession {
     return this.resultCache;
   }
 
-  handle(action: TypingAction): void {
-    this.engine.apply(action);
+  /** Applies an input action. `mistake` is true when it added a keystroke error. */
+  handle(action: TypingAction): { accepted: boolean; mistake: boolean } {
+    const errorsBefore = this.snapshotCache.live.errors;
+    const { accepted } = this.engine.apply(action);
     this.topUp();
     this.refresh();
+    return { accepted, mistake: this.snapshotCache.live.errors > errorsBefore };
+  }
+
+  /** Per-key statistics so far (live heat board). */
+  liveKeyStats() {
+    return this.engine.keyStatistics();
   }
 
   flag(flag: InputFlag): void {

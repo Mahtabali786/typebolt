@@ -4,7 +4,7 @@ Typing tests, adaptive practice, a typing academy and real-time multiplayer race
 
 Architecture and roadmap: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Database design (ERD, every model, index and constraint): [docs/DATABASE.md](docs/DATABASE.md). REST API conventions and endpoints: [docs/API.md](docs/API.md).
 
-**Current state:** Phases 1–4 are done: the foundation, the database schema, the backend API foundation, and authentication and accounts. That covers sign-up and sign-in with HTTP-only cookie sessions, refresh-token rotation, email verification, password reset, CSRF protection, profiles, avatars, and typing, keyboard and appearance settings. Phase 5 adds the core typing engine ([docs/TYPING_ENGINE.md](docs/TYPING_ENGINE.md)) and a functional test page at `/test`. Its full designed experience comes next.
+**Current state:** Phases 1–4 are done: the foundation, the database schema, the backend API foundation, and authentication and accounts. That covers sign-up and sign-in with HTTP-only cookie sessions, refresh-token rotation, email verification, password reset, CSRF protection, profiles, avatars, and typing, keyboard and appearance settings. Phase 5 added the core typing engine ([docs/TYPING_ENGINE.md](docs/TYPING_ENGINE.md)). Phase 6 adds the full typing test at `/test`, with every mode, word set and challenge ([docs/TEST_MODES.md](docs/TEST_MODES.md)).
 
 ## Stack
 

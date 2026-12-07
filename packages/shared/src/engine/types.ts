@@ -17,6 +17,8 @@ export interface EngineConfig {
   allowReturnToPreviousWord?: boolean;
   /** Pause/resume support (practice, lessons). Never for timed tests or races. Default false. */
   allowPause?: boolean;
+  /** Reverse typing: each word is typed last character first. Default false. */
+  reverseWords?: boolean;
 }
 
 /** Recorded actions; replaying them reproduces a session exactly. `at` is monotonic ms. */
@@ -55,7 +57,12 @@ export interface CharView {
 }
 
 export interface WordView {
+  /** In typing order (for reversed words: last character first). */
   chars: CharView[];
+  /** What follows the word: space, or Enter at a line end. */
+  separator: " " | "\n";
+  /** Display-only indentation before the word (code). */
+  indent: string;
   /** A space was typed after this word. */
   committed: boolean;
   /** Committed (or finished) and entirely correct. */

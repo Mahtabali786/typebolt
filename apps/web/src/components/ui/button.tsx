@@ -16,7 +16,7 @@ const VARIANTS: Record<Variant, string> = {
 
 export function buttonClasses(variant: Variant = "primary", className?: string): string {
   return cx(
-    "inline-flex h-10 items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium",
+    "inline-flex h-10 items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium whitespace-nowrap",
     "transition-colors disabled:pointer-events-none disabled:opacity-50",
     VARIANTS[variant],
     className,

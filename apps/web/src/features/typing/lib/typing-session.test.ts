@@ -49,6 +49,18 @@ describe("TypingSession", () => {
     expect(moreText).toHaveBeenCalled();
   });
 
+  it("reports whether an action was a mistake (for the error sound)", () => {
+    const session = new TypingSession({ text: "ab", mode: "words" }, { now });
+    expect(session.handle({ type: "insert", text: "a", at: 0 })).toEqual({
+      accepted: true,
+      mistake: false,
+    });
+    expect(session.handle({ type: "insert", text: "x", at: 10 })).toEqual({
+      accepted: true,
+      mistake: true,
+    });
+  });
+
   it("records anti-cheat flags without applying anything", () => {
     const session = new TypingSession({ text: "ab", mode: "words" }, { now });
     session.flag("paste");

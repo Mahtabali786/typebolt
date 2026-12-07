@@ -1,0 +1,161 @@
+"use client";
+
+import type { KeyboardLayout, TypingResult } from "@typinglab/shared";
+import { useState } from "react";
+
+import { Button } from "@/components/ui/button";
+
+import { weakestKeys } from "../lib/insights";
+import { GridBoard } from "./grid-board";
+import { SpeedChart } from "./speed-chart";
+
+function Stat({ label, value, tone }: { label: string; value: string; tone?: "error" }) {
+  return (
+    <div className="border-s border-border ps-4">
+      <p className="text-xs text-fg-muted">{label}</p>
+      <p className="mt-0.5 text-2xl font-semibold tabular-nums">
+        {tone === "error" ? <span className="text-error">{value}</span> : value}
+      </p>
+    </div>
+  );
+}
+
+export interface ResultViewProps {
+  result: TypingResult;
+  label: string;
+  layout: KeyboardLayout;
+  onNext: () => void;
+  onRetry: () => void;
+}
+
+/** The result of one test: headline numbers, speed over time and where the errors were. */
+export function ResultView({ result, label, layout, onNext, onRetry }: ResultViewProps) {
+  const [copied, setCopied] = useState(false);
+  const weak = weakestKeys(result.keyStats);
+  const anyErrors = weak.some((key) => key.errorRate > 0);
+  const slowest = Math.max(1, ...weak.map((key) => key.averageLatencyMs));
+  const wrong = result.incorrectChars + result.extraChars + result.missedChars;
+
+  const share = async () => {
+    const summary = `TypingLab · ${String(Math.round(result.wpm))} wpm · ${result.accuracy.toFixed(1)}% accuracy · ${label}`;
+    await navigator.clipboard.writeText(summary).catch(() => undefined);
+    setCopied(true);
+    setTimeout(() => {
+      setCopied(false);
+    }, 2000);
+  };
+
+  return (
+    <section aria-labelledby="result-heading" className="flex flex-col gap-10">
+      <div className="flex flex-col gap-6">
+        <p className="text-sm text-fg-muted">{label}</p>
+        <div className="flex flex-wrap items-end gap-x-8 gap-y-5">
+          <div>
+            <h2 id="result-heading" className="text-sm text-fg-muted">
+              Words per minute
+            </h2>
+            <p className="text-7xl leading-none font-bold tracking-tight text-accent tabular-nums sm:text-8xl">
+              {Math.round(result.wpm)}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-x-6 gap-y-4">
+            <Stat label="Accuracy" value={`${result.accuracy.toFixed(1)}%`} />
+            <Stat label="Raw" value={String(Math.round(result.rawWpm))} />
+            <Stat label="Consistency" value={`${String(Math.round(result.consistency))}%`} />
+            <Stat label="Characters" value={`${String(result.correctChars)} / ${String(wrong)}`} />
+            <Stat label="Time" value={`${(result.durationMs / 1000).toFixed(1)}s`} />
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={onNext}>
+            Next test{" "}
+            <kbd className="rounded border border-accent-fg/30 px-1 font-mono text-[11px]">tab</kbd>
+          </Button>
+          <Button variant="secondary" onClick={onRetry}>
+            Retry same text{" "}
+            <kbd className="rounded border border-border px-1 font-mono text-[11px]">shift tab</kbd>
+          </Button>
+          <Button variant="ghost" onClick={() => void share()}>
+            {copied ? "Copied" : "Copy result"}
+          </Button>
+        </div>
+        <dl className="grid max-w-2xl grid-cols-2 gap-x-8 gap-y-1 text-sm sm:grid-cols-4">
+          {[
+            ["Errors made", result.errors],
+            ["Corrections", result.backspaces],
+            ["Words done", result.wordsCompleted],
+            ["CPM", Math.round(result.cpm)],
+          ].map(([name, value]) => (
+            <div key={name} className="flex justify-between border-b border-border py-1">
+              <dt className="text-fg-muted">{name}</dt>
+              <dd className="tabular-nums">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+
+      <div className="flex flex-col gap-4">
+        <h3 className="text-lg font-semibold">Speed through the test</h3>
+        <SpeedChart history={result.history} />
+      </div>
+
+      <div className="grid items-start gap-8 border-t border-border pt-8 lg:grid-cols-[auto_1fr]">
+        <div className="flex flex-col gap-2">
+          <GridBoard mode="HEAT" layout={layout} keyStats={result.keyStats} />
+          <p className="text-xs text-fg-muted">Dot size shows error rate</p>
+        </div>
+        <div className="max-w-sm">
+          <h3 className="text-lg font-semibold">
+            {anyErrors ? "Keys costing you most" : "Your slowest keys"}
+          </h3>
+          {weak.length === 0 ? (
+            <p className="mt-2 text-sm text-fg-muted">
+              Type a little longer to see which keys slow you down.
+            </p>
+          ) : (
+            <ul className="mt-4 flex flex-col gap-3">
+              {weak.map((key) => {
+                const share = anyErrors
+                  ? Math.min(1, key.errorRate * 4)
+                  : key.averageLatencyMs / slowest;
+                return (
+                  <li
+                    key={key.key}
+                    className="grid grid-cols-[1.5rem_1fr_4rem] items-center gap-3 text-sm"
+                  >
+                    <span className="font-mono font-semibold">{key.key}</span>
+                    <span
+                      className="h-1.5 overflow-hidden rounded-full bg-surface-muted"
+                      aria-hidden="true"
+                    >
+                      <span
+                        className={
+                          anyErrors
+                            ? "block h-full rounded-full bg-error"
+                            : "block h-full rounded-full bg-accent"
+                        }
+                        style={{ width: `${String(Math.round(share * 100))}%` }}
+                      />
+                    </span>
+                    <span className="text-end text-fg-muted tabular-nums">
+                      {anyErrors
+                        ? `${(key.errorRate * 100).toFixed(1)}%`
+                        : `${String(Math.round(key.averageLatencyMs))} ms`}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {weak.length > 0 && (
+            <p className="mt-4 text-xs text-fg-muted">
+              {anyErrors
+                ? "Error rate per key in this test."
+                : "No mistakes. Average time before each key, slowest first."}
+            </p>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}

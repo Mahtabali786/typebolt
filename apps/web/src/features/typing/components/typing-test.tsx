@@ -1,221 +1,427 @@
 "use client";
 
-import type { EngineConfig } from "@typinglab/shared";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { buildTest, LANGUAGES, type TestSetup } from "@typinglab/shared";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { TextAreaField } from "@/components/ui/field";
-import { SegmentedControl } from "@/components/ui/segmented-control";
+import { useAuth } from "@/features/auth/api";
 import { cx } from "@/lib/cx";
+import { useTestPreferencesStore } from "@/stores/test-preferences-store";
 
+import { useTypingPreferences } from "../hooks/use-typing-preferences";
 import { useTypingSession } from "../hooks/use-typing-session";
 import { bindTypingInput } from "../lib/input-controller";
+import { isMainRowNumberCode } from "../lib/keyboard-layouts";
+import { playKeySound } from "../lib/sound";
 import { TypingSession } from "../lib/typing-session";
-import { createWordSource } from "../lib/word-source";
-import { TestResult } from "./test-result";
-import { TypingText } from "./typing-text";
-
-type Mode = "time" | "words" | "custom";
-
-const MODES: readonly { value: Mode; label: string }[] = [
-  { value: "time", label: "Time" },
-  { value: "words", label: "Words" },
-  { value: "custom", label: "Custom" },
-];
-const DURATIONS = ["15", "30", "60", "120"].map((value) => ({ value, label: value }));
-const WORD_COUNTS = ["10", "25", "50"].map((value) => ({ value, label: value }));
-const SAMPLE_CUSTOM = "پاکستان زندہ باد";
+import { GridBoard } from "./grid-board";
+import { QuickSettings } from "./quick-settings";
+import { ResultView } from "./result-view";
+import { TestToolbar } from "./test-toolbar";
+import { TypingSurface } from "./typing-surface";
 
 const newSeed = () => Math.floor(Math.random() * 0x7fffffff);
 
-function buildSession(mode: Mode, amount: number, customText: string, seed: number): TypingSession {
-  const source = createWordSource("en", seed);
-  if (mode === "time") {
-    const config: EngineConfig = { text: source.take(60), mode: "time", durationMs: amount * 1000 };
-    return new TypingSession(config, { moreText: source.more });
+const WORD_SET_NAME = {
+  common: "Random words",
+  long: "Long words",
+  alternating: "Alternating hands",
+  numpad: "Numeric keypad",
+} as const;
+const CHALLENGE_NAME = {
+  standard: "",
+  "no-backspace": "No backspace",
+  blind: "Blind",
+  memory: "Memory",
+  reverse: "Reverse",
+} as const;
+
+/** "English · Time 30 · Random words · Punctuation · Blind". */
+export function describeSetup(setup: TestSetup): string {
+  const parts: string[] = [];
+  if (setup.mode !== "code" && setup.mode !== "custom" && setup.wordSet !== "numpad")
+    parts.push(LANGUAGES[setup.language].name);
+  switch (setup.mode) {
+    case "time":
+      parts.push(`Time ${String(setup.seconds)}`);
+      break;
+    case "words":
+      parts.push(`${String(setup.wordCount)} words`);
+      break;
+    case "paragraph":
+      parts.push(`Paragraph · ${setup.paragraphLength}`);
+      break;
+    case "code":
+      parts.push(`Code · ${setup.codeLanguage}`);
+      break;
+    case "custom":
+      parts.push("Custom text");
+      break;
   }
-  const text = mode === "words" ? source.take(amount) : customText.trim() || SAMPLE_CUSTOM;
-  return new TypingSession({ text, mode: "words" });
+  if (setup.mode === "time" || setup.mode === "words") {
+    parts.push(WORD_SET_NAME[setup.wordSet]);
+    if (setup.wordSet === "common" && setup.language === "en" && setup.difficulty !== "easy")
+      parts.push(setup.difficulty);
+    if (setup.punctuation) parts.push("punctuation");
+    if (setup.numbers) parts.push("numbers");
+    if (setup.capitalization) parts.push("capitals");
+  }
+  if (setup.challenge !== "standard") parts.push(CHALLENGE_NAME[setup.challenge]);
+  if (setup.stopOnError) parts.push("stop on error");
+  return parts.join(" · ");
 }
 
 /**
- * The typing test: settings, the text, live stats and the result. All typing logic lives in
- * the engine (via TypingSession); this component only wires input and renders snapshots.
+ * The typing test screen. Orchestration only: text comes from the shared generators,
+ * all scoring from the engine (via TypingSession), presentation from child components.
  */
 export function TypingTest() {
-  const [mode, setMode] = useState<Mode>("time");
-  const [duration, setDuration] = useState("30");
-  const [wordCount, setWordCount] = useState("25");
-  const [customText, setCustomText] = useState(SAMPLE_CUSTOM);
+  const setup = useTestPreferencesStore((state) => state.setup);
+  const setSetup = useTestPreferencesStore((state) => state.setSetup);
+  const { preferences, update } = useTypingPreferences();
+  const { isAuthenticated } = useAuth();
+
   const [seed, setSeed] = useState(newSeed);
-  const [focused, setFocused] = useState(false);
+  const [runId, setRunId] = useState(0);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [composition, setComposition] = useState<string | null>(null);
+  const [focused, setFocused] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [recallKey, setRecallKey] = useState<string | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
 
-  const amount = Number(mode === "time" ? duration : wordCount);
-  const { session, snapshot } = useTypingSession(
-    () => buildSession(mode, amount, customText, seed),
-    `${mode}:${String(amount)}:${String(seed)}:${mode === "custom" ? customText : ""}`,
+  const effectiveSetup = useMemo(
+    () => ({ ...setup, stopOnError: preferences.stopOnError }),
+    [setup, preferences.stopOnError],
   );
+  // runId rebuilds the same seeded text for "retry same text" (fresh generator state).
+  const built = useMemo(() => buildTest(effectiveSetup, seed), [effectiveSetup, seed, runId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const key = `${JSON.stringify(built.setup)}:${String(seed)}:${String(runId)}`;
+  const { session, snapshot } = useTypingSession(
+    () => new TypingSession(built.engine, built.moreText ? { moreText: built.moreText } : {}),
+    key,
+  );
+  const label = describeSetup(built.setup);
+  const { display } = built;
 
-  const restart = useCallback(() => {
+  // --- Memory challenge: preview, then recall ------------------------------------------
+  const previewActive = display.memory && recallKey !== key;
+  const [previewLeft, setPreviewLeft] = useState(0);
+  useEffect(() => {
+    if (!previewActive) return;
+    const endsAt = performance.now() + display.memoryPreviewMs;
+    const tick = () => {
+      const left = endsAt - performance.now();
+      setPreviewLeft(Math.max(0, Math.ceil(left / 1000)));
+      if (left <= 0) setRecallKey(key);
+    };
+    const first = setTimeout(tick, 0);
+    const timer = setInterval(tick, 200);
+    return () => {
+      clearTimeout(first);
+      clearInterval(timer);
+    };
+  }, [previewActive, display.memoryPreviewMs, key]);
+
+  const flash = useCallback((message: string) => {
+    setNotice(message);
+  }, []);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => {
+      setNotice(null);
+    }, 2500);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [notice]);
+
+  const next = useCallback(() => {
     setSeed(newSeed());
     setComposition(null);
     input.current?.focus();
   }, []);
+  const retry = useCallback(() => {
+    setRunId((value) => value + 1);
+    setComposition(null);
+    input.current?.focus();
+  }, []);
 
-  // Connect the hidden field to this session's engine.
+  // --- Input → engine ------------------------------------------------------------------
+  const blockInput = previewActive || settingsOpen;
   useEffect(() => {
     const element = input.current;
     if (!element) return;
     return bindTypingInput(element, {
       onAction: (action) => {
-        session.handle(action);
+        if (blockInput) return;
+        const outcome = session.handle(action);
+        if (action.type === "insert" && preferences.soundOnKeypress) {
+          playKeySound(outcome.mistake, {
+            style: preferences.soundStyle,
+            volume: preferences.soundVolume,
+            errorSound: preferences.errorSound,
+          });
+        }
+        if (
+          action.type !== "insert" &&
+          !outcome.accepted &&
+          !session.engine.config.allowBackspace
+        ) {
+          flash("Backspace is disabled in this challenge");
+        }
       },
       onFlag: (flag) => {
         session.flag(flag);
+        if (flag === "paste") flash("Pasting is not allowed in a test");
       },
       onComposition: setComposition,
     });
-  }, [session]);
+  }, [
+    session,
+    blockInput,
+    flash,
+    preferences.soundOnKeypress,
+    preferences.soundStyle,
+    preferences.soundVolume,
+    preferences.errorSound,
+  ]);
 
-  // Tab restarts; any printable key focuses the test when it lost focus.
+  // --- Keyboard shortcuts --------------------------------------------------------------
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Tab") {
+      if (settingsOpen) return; // the dialog handles its own keys (Esc closes it)
+      if (event.key === "Escape") {
         event.preventDefault();
-        restart();
+        setSettingsOpen(true);
+        return;
+      }
+      if (event.key === "Tab" && (preferences.quickRestart || snapshot.status === "finished")) {
+        event.preventDefault();
+        if (event.shiftKey) retry();
+        else next();
+        return;
+      }
+      if (
+        display.layout === "numpad" &&
+        event.target === input.current &&
+        isMainRowNumberCode(event.code)
+      ) {
+        event.preventDefault();
+        flash("Use the numeric keypad (with Num Lock on) for this test");
         return;
       }
       const target = event.target as HTMLElement | null;
-      const typingElsewhere =
-        target?.closest("input, textarea, select, [contenteditable]") && target !== input.current;
-      if (!typingElsewhere && event.key.length === 1 && !event.ctrlKey && !event.metaKey) {
+      const elsewhere =
+        target?.closest("input, textarea, select, button, [contenteditable]") &&
+        target !== input.current;
+      if (!elsewhere && event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey)
         input.current?.focus();
-      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [restart]);
+  }, [settingsOpen, preferences.quickRestart, snapshot.status, display.layout, next, retry, flash]);
+
+  // --- Hide the interface while typing -------------------------------------------------
+  const running = snapshot.status === "running";
+  useEffect(() => {
+    const root = document.documentElement;
+    if (running && preferences.hideUiWhileTyping) root.dataset.typing = "";
+    else delete root.dataset.typing;
+    return () => {
+      delete root.dataset.typing;
+    };
+  }, [running, preferences.hideUiWhileTyping]);
 
   const result = session.result;
-  const running = snapshot.status === "running";
-  const seconds = Math.ceil(((snapshot.remainingMs ?? snapshot.elapsedMs) || 0) / 1000);
+  if (result) {
+    return (
+      <ResultView
+        result={result}
+        label={label}
+        layout={preferences.keyboardLayout}
+        onNext={next}
+        onRetry={retry}
+      />
+    );
+  }
+
+  // Next expected character, for the Grid Board guide.
+  const word = snapshot.words[snapshot.cursor.word];
+  const nextChar = word
+    ? ((word.chars[snapshot.cursor.char]?.state === "extra"
+        ? undefined
+        : word.chars[snapshot.cursor.char]?.char) ??
+      (snapshot.cursor.word === snapshot.words.length - 1 ? null : word.separator))
+    : null;
+  const committedWords = snapshot.words.filter((item) => item.committed).length;
+  const timer =
+    snapshot.remainingMs === null
+      ? `${String(committedWords)}/${String(snapshot.words.length)}`
+      : String(Math.ceil(snapshot.remainingMs / 1000));
+  // The board models Latin layouts only; it would give no guidance for Urdu text, and in
+  // the memory challenge it would reveal the hidden letters.
+  const boardMode = display.memory || display.direction === "rtl" ? "OFF" : preferences.boardMode;
 
   return (
     <div className="flex flex-col gap-8">
+      <div className="transition-opacity duration-300 typing:pointer-events-none typing:opacity-0">
+        <TestToolbar setup={built.setup} onChange={setSetup} />
+      </div>
+
+      <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+        <div className="flex items-baseline gap-6 tabular-nums">
+          <span
+            className="text-3xl font-semibold text-accent"
+            aria-label={snapshot.remainingMs === null ? "Words completed" : "Seconds left"}
+          >
+            {timer}
+          </span>
+          <span className="text-sm text-fg-muted">
+            wpm{" "}
+            <span className="font-semibold text-fg">
+              {running ? Math.round(snapshot.live.wpm) : "–"}
+            </span>
+          </span>
+          <span className="text-sm text-fg-muted">
+            accuracy{" "}
+            <span className="font-semibold text-fg">
+              {running && !display.blind ? `${snapshot.live.accuracy.toFixed(1)}%` : "–"}
+            </span>
+          </span>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="hidden text-xs text-fg-muted sm:inline">{label}</span>
+          <Button
+            variant="ghost"
+            className="h-8 px-2.5 text-xs"
+            onClick={next}
+            aria-label="Restart with new text"
+          >
+            ↻ Restart
+          </Button>
+          <Button
+            variant="ghost"
+            className="h-8 px-2.5 text-xs"
+            onClick={() => {
+              setSettingsOpen(true);
+            }}
+            aria-label="Test settings"
+          >
+            ⚙ Settings
+          </Button>
+        </div>
+      </div>
+
       <div
-        className={cx(
-          "flex flex-wrap items-center justify-center gap-3 transition-opacity",
-          running && "pointer-events-none opacity-0",
-        )}
+        className="relative cursor-text"
+        onClick={() => {
+          input.current?.focus();
+        }}
       >
-        <SegmentedControl label="Test mode" options={MODES} value={mode} onChange={setMode} />
-        {mode === "time" && (
-          <SegmentedControl
-            label="Duration in seconds"
-            options={DURATIONS}
-            value={duration}
-            onChange={setDuration}
+        <textarea
+          ref={input}
+          aria-label="Type the text shown"
+          aria-describedby="test-rules"
+          autoFocus
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
+          spellCheck={false}
+          inputMode={display.layout === "numpad" ? "decimal" : "text"}
+          enterKeyHint="next"
+          className="absolute inset-0 h-full w-full resize-none opacity-0"
+          onFocus={() => {
+            setFocused(true);
+          }}
+          onBlur={() => {
+            setFocused(false);
+          }}
+        />
+        <div className={cx("transition", !focused && !previewActive && "blur-[3px]")}>
+          <TypingSurface
+            snapshot={snapshot}
+            display={display}
+            hideUntyped={display.memory && !previewActive}
+            caretStyle={preferences.caretStyle}
+            textSize={preferences.textSize}
+            composition={composition}
           />
-        )}
-        {mode === "words" && (
-          <SegmentedControl
-            label="Word count"
-            options={WORD_COUNTS}
-            value={wordCount}
-            onChange={setWordCount}
-          />
+        </div>
+        {previewActive ? (
+          <div className="pointer-events-none absolute inset-x-0 -bottom-12 flex items-center justify-center gap-3 text-sm text-fg-muted">
+            Memorise the text · hidden in{" "}
+            <span className="font-semibold text-fg tabular-nums">{previewLeft}s</span>
+            <Button
+              variant="secondary"
+              className="pointer-events-auto h-8 text-xs"
+              onClick={() => {
+                setRecallKey(key);
+                input.current?.focus();
+              }}
+            >
+              Start now
+            </Button>
+          </div>
+        ) : (
+          !focused && (
+            <p className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm text-fg-muted">
+              Click here or start typing to focus
+            </p>
+          )
         )}
       </div>
 
-      {mode === "custom" && snapshot.status === "idle" && (
-        <TextAreaField
-          label="Custom text"
-          rows={2}
-          dir="auto"
-          value={customText}
-          hint="Any language or script, e.g. Urdu with diacritics. Words are separated by spaces."
-          onChange={(event) => {
-            setCustomText(event.target.value);
-          }}
+      <p id="test-rules" className="sr-only">
+        {label}
+      </p>
+      <p
+        role="status"
+        className={cx(
+          "h-5 text-center text-sm text-warning transition-opacity",
+          notice ? "opacity-100" : "opacity-0",
+        )}
+      >
+        {notice}
+      </p>
+
+      <div className="hidden justify-center md:flex">
+        <GridBoard
+          mode={boardMode}
+          layout={preferences.keyboardLayout}
+          nextChar={snapshot.status === "finished" ? null : (nextChar ?? null)}
+          keyStats={boardMode === "HEAT" ? sessionKeyStats(session) : undefined}
+          showNumberRow={
+            built.setup.numbers || built.setup.mode === "code" || built.setup.mode === "custom"
+          }
+          numpad={display.layout === "numpad"}
         />
-      )}
+      </div>
 
-      {result ? (
-        <>
-          <TestResult result={result} />
-          <div>
-            <Button onClick={restart}>
-              Next test{" "}
-              <kbd className="rounded border border-accent-fg/30 px-1 font-mono text-[11px]">
-                tab
-              </kbd>
-            </Button>
-          </div>
-        </>
-      ) : (
-        <>
-          <div className="flex items-baseline gap-6 tabular-nums" aria-live="off">
-            <span className="text-3xl font-semibold text-accent">
-              {mode === "time"
-                ? seconds
-                : `${String(snapshot.cursor.word)}/${String(snapshot.words.length)}`}
-            </span>
-            {running && (
-              <>
-                <span className="text-sm text-fg-muted">
-                  wpm <span className="font-semibold text-fg">{Math.round(snapshot.live.wpm)}</span>
-                </span>
-                <span className="text-sm text-fg-muted">
-                  accuracy{" "}
-                  <span className="font-semibold text-fg">
-                    {snapshot.live.accuracy.toFixed(1)}%
-                  </span>
-                </span>
-              </>
-            )}
-          </div>
+      <p className="hidden text-center text-xs text-fg-muted transition-opacity md:block typing:opacity-0">
+        <kbd className="rounded border border-border px-1 font-mono">tab</kbd> new test ·{" "}
+        <kbd className="rounded border border-border px-1 font-mono">shift</kbd>+
+        <kbd className="rounded border border-border px-1 font-mono">tab</kbd> retry ·{" "}
+        <kbd className="rounded border border-border px-1 font-mono">esc</kbd> settings
+      </p>
 
-          <div
-            className="relative cursor-text"
-            onClick={() => {
-              input.current?.focus();
-            }}
-          >
-            <textarea
-              ref={input}
-              aria-label="Type the text shown"
-              autoFocus
-              autoComplete="off"
-              autoCorrect="off"
-              autoCapitalize="off"
-              spellCheck={false}
-              className="absolute inset-0 h-full w-full resize-none opacity-0"
-              onFocus={() => {
-                setFocused(true);
-              }}
-              onBlur={() => {
-                setFocused(false);
-              }}
-            />
-            <div className={cx("transition", !focused && "blur-[3px]")}>
-              <TypingText snapshot={snapshot} composition={composition} />
-            </div>
-            {!focused && (
-              <p className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm text-fg-muted">
-                Click here or start typing to focus
-              </p>
-            )}
-          </div>
-
-          <p className="text-center text-xs text-fg-muted">
-            <kbd className="rounded border border-border px-1 font-mono">tab</kbd> restart
-          </p>
-        </>
-      )}
+      <QuickSettings
+        open={settingsOpen}
+        onClose={() => {
+          setSettingsOpen(false);
+          input.current?.focus();
+        }}
+        preferences={preferences}
+        update={update}
+        signedIn={isAuthenticated}
+      />
     </div>
   );
+}
+
+/** Live per-key statistics for the heat board while typing (empty before the first key). */
+function sessionKeyStats(session: TypingSession) {
+  return session.engine.status === "idle" ? {} : session.liveKeyStats();
 }

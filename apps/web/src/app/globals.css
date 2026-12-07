@@ -1,6 +1,8 @@
 @import "tailwindcss";
 
 @custom-variant dark (&:where(.dark, .dark *));
+/* Applied while a test is running with "hide interface while typing" on. */
+@custom-variant typing (&:where([data-typing] *));
 
 /*
  * TypingLab design tokens (sampled from the design system).
@@ -21,6 +23,8 @@
   --tl-success: #2e9e6a;
   --tl-error: #e5484d;
   --tl-warning: #d98a1c;
+  /* Second chart series (raw speed); validated against the accent for CVD and contrast. */
+  --tl-chart-raw: #0e9f8e;
 }
 
 .dark {
@@ -37,6 +41,7 @@
   --tl-success: #3cc58a;
   --tl-error: #f06b70;
   --tl-warning: #f0a940;
+  --tl-chart-raw: #2bb5a0;
 }
 
 @theme inline {
@@ -53,6 +58,7 @@
   --color-success: var(--tl-success);
   --color-error: var(--tl-error);
   --color-warning: var(--tl-warning);
+  --color-chart-raw: var(--tl-chart-raw);
 
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-jetbrains-mono), ui-monospace, monospace;
