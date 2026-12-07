@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import { createApp } from "./app.js";
 import { env } from "./config/env.js";
 import { prisma } from "./services/database.js";
+import { closeRedis } from "./services/redis.js";
 import { syncAchievementCatalogue } from "./modules/achievements/achievements.engine.js";
 import { raceRepository } from "./modules/race/race.repository.js";
 import { createSocketServer } from "./sockets/index.js";
@@ -50,7 +51,8 @@ async function shutdown(signal: string): Promise<void> {
   // Cancels open rooms, then closes Socket.IO and the underlying HTTP server.
   await sockets.close();
   await prisma.$disconnect();
-  process.exit(0);
+  await closeRedis().catch(() => undefined);
+  process.exit(process.exitCode ?? 0);
 }
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
@@ -59,4 +61,13 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 
 process.on("unhandledRejection", (reason) => {
   logger.error("Unhandled promise rejection", { reason: String(reason) });
+});
+
+// A bug that escapes every handler leaves the process in an unknown state: record it, close
+// what can be closed (live rooms are cancelled) and exit non-zero so the supervisor
+// (Docker's restart policy) starts a clean process.
+process.on("uncaughtException", (error) => {
+  logger.error("Uncaught exception, restarting", { error: error.stack ?? error.message });
+  process.exitCode = 1;
+  void shutdown("uncaughtException");
 });

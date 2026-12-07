@@ -1,0 +1,24 @@
+# TLS, compression and routing for docker-compose.prod.yml. Certificates are obtained and
+# renewed automatically for $DOMAIN.
+{
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	# API and realtime traffic (WebSocket upgrades are proxied automatically).
+	@api path /api/* /socket.io/*
+	handle @api {
+		reverse_proxy server:4000
+	}
+
+	handle {
+		reverse_proxy web:3000
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

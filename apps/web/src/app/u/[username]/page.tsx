@@ -5,7 +5,8 @@ import { ProfileView } from "@/features/social/components/profile-view";
 
 export async function generateMetadata({ params }: PageProps<"/u/[username]">): Promise<Metadata> {
   const { username } = await params;
-  return { title: `@${decodeURIComponent(username)}` };
+  // Profiles are user-generated and personal: reachable by link, not listed in search.
+  return { title: `@${decodeURIComponent(username)}`, robots: { index: false, follow: false } };
 }
 
 export default async function ProfilePage({ params }: PageProps<"/u/[username]">) {

@@ -6,6 +6,7 @@ import { CourseCatalog } from "@/features/academy/components/course-catalog";
 export const metadata: Metadata = {
   title: "Typing Academy",
   description: "Structured touch-typing lessons from the home row to speed and specialised skills.",
+  alternates: { canonical: "/academy" },
 };
 
 export default function AcademyPage() {

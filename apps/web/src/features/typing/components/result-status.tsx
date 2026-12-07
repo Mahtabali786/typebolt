@@ -1,11 +1,17 @@
 "use client";
 
-import type { LessonOutcome, PracticeOutcome, SubmittedTest } from "@typinglab/shared";
+import type {
+  ChallengeOutcome,
+  LessonOutcome,
+  PracticeOutcome,
+  SubmittedTest,
+} from "@typinglab/shared";
 import Link from "next/link";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { criteriaText, PERIOD_LABEL } from "@/features/challenges/lib/format";
 import { errorMessage } from "@/lib/api-client";
 
 import { useShareResult, useUnshareResult } from "../api/results";
@@ -136,6 +142,31 @@ function LessonVerdict({ outcome }: { outcome: LessonOutcome }) {
   );
 }
 
+/** The verdict on a daily or weekly challenge and the XP it paid. */
+function ChallengeVerdict({ outcome }: { outcome: ChallengeOutcome }) {
+  return (
+    <p className="inline-flex flex-wrap items-center gap-2 text-sm">
+      <span
+        className={
+          outcome.passed
+            ? "rounded-full bg-success/15 px-2.5 py-0.5 font-medium text-success"
+            : "rounded-full bg-warning/15 px-2.5 py-0.5 font-medium text-warning"
+        }
+      >
+        {outcome.passed ? "Challenge passed" : "Not yet"}
+      </span>
+      <span className="text-fg-muted">
+        {PERIOD_LABEL[outcome.period]} goal: {criteriaText(outcome.criteria)}.{" "}
+        {outcome.xpAwarded > 0
+          ? `+${String(outcome.xpAwarded)} XP.`
+          : outcome.passed
+            ? "You already earned this challenge's XP."
+            : "Try again while the challenge runs."}
+      </span>
+    </p>
+  );
+}
+
 function ShareButton({ attemptId }: { attemptId: string }) {
   const share = useShareResult();
   const unshare = useUnshareResult();
@@ -196,7 +227,7 @@ export function ResultStatus({ saving }: { saving: SavingState }) {
     case "guest":
       return (
         <p className="text-sm text-fg-muted">
-          <Link href="/signup?next=/test" className="font-medium text-accent hover:underline">
+          <Link href="/signup?next=/typing-test" className="font-medium text-accent hover:underline">
             Create an account
           </Link>{" "}
           to save results, track personal bests and see your progress.
@@ -222,6 +253,8 @@ export function ResultStatus({ saving }: { saving: SavingState }) {
             <PracticeVerdict outcome={saving.submission.practice} />
           ) : saving.submission.lesson && saving.submission.integrity.status === "VERIFIED" ? (
             <LessonVerdict outcome={saving.submission.lesson} />
+          ) : saving.submission.challenge && saving.submission.integrity.status === "VERIFIED" ? (
+            <ChallengeVerdict outcome={saving.submission.challenge} />
           ) : (
             <PersonalBest submission={saving.submission} />
           )}

@@ -6,6 +6,7 @@ import { apiRateLimiter } from "./middleware/rate-limit.js";
 import { achievementsRoutes } from "./modules/achievements/achievements.routes.js";
 import { adminRoutes } from "./modules/admin/admin.routes.js";
 import { analyticsRoutes } from "./modules/analytics/analytics.routes.js";
+import { challengesRoutes } from "./modules/challenges/challenges.routes.js";
 import { coachRoutes } from "./modules/coach/coach.routes.js";
 import { authRoutes } from "./modules/auth/auth.routes.js";
 import { competitionsRoutes } from "./modules/competitions/competitions.routes.js";
@@ -44,6 +45,7 @@ export function createApiRouter(): Router {
   api.use("/coach", coachRoutes);
   api.use("/courses", academyRoutes);
   api.use("/exams", examsRoutes);
+  api.use("/challenges", challengesRoutes);
   api.use("/competitions", competitionsRoutes);
   api.use("/races", raceRoutes);
   api.use("/matchmaking", matchmakingRoutes);

@@ -53,6 +53,15 @@ describe("platform", () => {
     expect(response.headers.get("cache-control")).toBe("no-store");
   });
 
+  it("reports readiness for load balancers", async () => {
+    const response = await fetch(api("/health/ready"));
+    expect(response.status).toBe(200);
+    const { data } = dataEnvelope(healthResponseSchema).parse(await response.json());
+    expect(data.services.database).toBe("up");
+    // Tests run without REDIS_URL unless it is set in the environment.
+    expect(["up", "disabled"]).toContain(data.services.redis);
+  });
+
   it("sets security headers and a request id", async () => {
     const response = await fetch(api("/health/live"));
     expect(response.headers.get("x-content-type-options")).toBe("nosniff");
@@ -206,6 +215,28 @@ describe("Socket.IO", () => {
       const pong = await socket.emitWithAck("time:ping", { clientSentAt });
       expect(pong.clientSentAt).toBe(clientSentAt);
       expect(Math.abs(pong.serverTime - Date.now())).toBeLessThan(1000);
+    } finally {
+      socket.disconnect();
+    }
+  });
+
+  it("ignores malformed pings without dropping the connection", async () => {
+    const socket: Socket<ServerToClientEvents, ClientToServerEvents> = connect(server.baseUrl, {
+      path: SOCKET_PATH,
+      transports: ["websocket"],
+    });
+    // Raw emits: these payloads break the typed contract on purpose.
+    const raw = socket as unknown as { emit: (event: string, ...args: unknown[]) => void };
+    try {
+      await new Promise<void>((resolve) => {
+        socket.once("connect", resolve);
+      });
+      raw.emit("time:ping", null, () => undefined);
+      raw.emit("time:ping", { clientSentAt: "soon" }, () => undefined);
+      raw.emit("time:ping", { clientSentAt: 1 });
+      const pong = await socket.emitWithAck("time:ping", { clientSentAt: 7 });
+      expect(pong.clientSentAt).toBe(7);
+      expect(socket.connected).toBe(true);
     } finally {
       socket.disconnect();
     }

@@ -10,6 +10,7 @@ apps/server/src/generated/
 .env
 .env.*
 !.env.example
+!.env.production.example
 
 npm-debug.log*
 .DS_Store
@@ -18,3 +19,8 @@ npm-debug.log*
 
 # Local user uploads (avatars)
 apps/server/uploads/
+
+# Playwright output
+e2e/test-results/
+e2e/playwright-report/
+backups/

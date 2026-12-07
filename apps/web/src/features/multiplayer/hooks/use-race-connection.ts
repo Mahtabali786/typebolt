@@ -75,5 +75,9 @@ export function useRaceConnection(): { socket: AppSocket; status: RaceConnection
     };
   }, [socket, isAuthenticated, isLoading]);
 
-  return { socket, status: !isLoading && !isAuthenticated ? "signed-out" : status };
+  if (!isLoading && !isAuthenticated) return { socket, status: "signed-out" };
+  // `session:ready` may have arrived before this hook subscribed (another hook connected
+  // the shared socket while the session was still loading): trust the socket's record.
+  if (status === "connecting" && isSocketSignedIn()) return { socket, status: "online" };
+  return { socket, status };
 }

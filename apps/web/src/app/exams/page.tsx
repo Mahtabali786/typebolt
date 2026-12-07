@@ -6,6 +6,7 @@ import { ExamCatalog } from "@/features/academy/components/exam-catalog";
 export const metadata: Metadata = {
   title: "Typing exams",
   description: "Realistic timed typing examinations with pass/fail reports.",
+  alternates: { canonical: "/exams" },
 };
 
 export default function ExamsPage() {

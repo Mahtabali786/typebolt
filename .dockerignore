@@ -1,0 +1,17 @@
+# Build context for apps/server/Dockerfile and apps/web/Dockerfile (both use the repo root).
+**/node_modules
+**/dist
+**/.next
+**/coverage
+**/*.tsbuildinfo
+apps/server/src/generated
+apps/server/uploads
+e2e
+.git
+.claude
+.vscode
+**/.env
+**/.env.*
+!**/.env.example
+*.md
+!README.md

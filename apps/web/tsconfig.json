@@ -10,6 +10,10 @@
     "incremental": true,
     "declaration": false,
     "declarationMap": false,
+    // Next 16.5 generates .next/**/validator.ts with unused imports when the app has
+    // metadata routes (robots.ts, sitemap.ts). ESLint's no-unused-vars still checks our code.
+    "noUnusedLocals": false,
+    "noUnusedParameters": false,
     "plugins": [
       {
         "name": "next"

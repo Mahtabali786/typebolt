@@ -36,6 +36,11 @@ const envSchema = z
 
     RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1000).default(60_000),
     RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(300),
+    /**
+     * Optional Redis. When set, rate-limit counters live in Redis, so they are shared by
+     * every API process and survive restarts (docs/DEPLOYMENT.md §4).
+     */
+    REDIS_URL: z.url({ protocol: /^rediss?$/ }).optional(),
     /** Maximum JSON body size, in bytes-format accepted by body-parser ("100kb"). */
     BODY_LIMIT: z
       .string()
@@ -55,6 +60,12 @@ const envSchema = z
       .optional(),
     /** "lax" suits the same-site deployment (web proxies /api); "none" only for cross-site APIs. */
     COOKIE_SAME_SITE: z.enum(["lax", "strict", "none"]).default("lax"),
+    /**
+     * Outgoing mail (verification, password reset), e.g. smtps://user:pass@smtp.example.com.
+     * Without it, development prints emails to the log and production sends none.
+     */
+    SMTP_URL: z.url({ protocol: /^smtps?$/ }).optional(),
+    MAIL_FROM: z.string().min(3).default("TypingLab <no-reply@localhost>"),
     /** Directory for user uploads (avatars) when using local file storage. */
     UPLOAD_DIR: z.string().min(1).default("uploads"),
 
@@ -83,6 +94,23 @@ const envSchema = z
         message: "SameSite=None requires COOKIE_SECURE=true",
       });
     }
+    if (value.NODE_ENV === "production") {
+      if (!value.COOKIE_SECURE) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["COOKIE_SECURE"],
+          message: "production cookies must be Secure (serve the site over HTTPS)",
+        });
+      }
+      for (const [key, urls] of [
+        ["CORS_ORIGINS", value.CORS_ORIGINS],
+        ["APP_URL", [value.APP_URL]],
+      ] as const) {
+        if (urls.some((url) => !url.startsWith("https://"))) {
+          ctx.addIssue({ code: "custom", path: [key], message: "must use https:// in production" });
+        }
+      }
+    }
     if (value.NODE_ENV === "production" && value.JWT_ACCESS_SECRET.startsWith(DEV_SECRET_PREFIX)) {
       ctx.addIssue({
         code: "custom",
@@ -96,7 +124,9 @@ export type Env = z.infer<typeof envSchema>;
 
 /** Exported for tests; the app uses the validated `env` singleton below. */
 export function parseEnv(source: NodeJS.ProcessEnv): Env {
-  const result = envSchema.safeParse(source);
+  // An empty value means "not set" (Docker Compose passes unset optional variables as "").
+  const defined = Object.fromEntries(Object.entries(source).filter(([, value]) => value !== ""));
+  const result = envSchema.safeParse(defined);
   if (!result.success) {
     const issues = result.error.issues
       .map((issue) => `  - ${issue.path.join(".")}: ${issue.message}`)

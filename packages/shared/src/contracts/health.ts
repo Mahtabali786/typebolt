@@ -10,6 +10,8 @@ export const healthResponseSchema = z.object({
   timestamp: z.iso.datetime(),
   services: z.object({
     database: serviceStatusSchema,
+    /** Optional: "disabled" when the deployment runs without Redis. */
+    redis: z.enum(["up", "down", "disabled"]),
   }),
 });
 export type HealthResponse = z.infer<typeof healthResponseSchema>;

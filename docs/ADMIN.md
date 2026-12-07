@@ -130,8 +130,15 @@ Monday): a title, a description, the test (any generated mode, not custom text),
 criteria (minimum wpm and accuracy) and an XP reward. Once anyone has attempted a
 challenge its test can't change and it can't be deleted.
 
-The player-facing side of challenges (taking one and recording its verdict) is not built
-yet; this phase provides the management.
+Players see the running challenges on the home page and take them on `/challenges`
+(`GET /challenges/current`, `POST /challenges/:id/start`, see [API.md](API.md)). A
+challenge runs from `startsOn` (00:00 UTC) for one day, or seven for a weekly one, and can
+only be started while it runs. Each start creates a challenge attempt; "attempts" in the
+list counts these, including tests that were started but never submitted. On submission
+the result is judged against the challenge's criteria as they are at that moment (so
+editing the criteria later never changes a stored verdict); flagged results never pass.
+The XP reward is paid once per player and challenge, on the first pass, in the same
+transaction as the verdict; players may retry as often as they like.
 
 ## 5. Platform settings
 

@@ -97,7 +97,10 @@ export function TypingSurface({
   const caretClass = cx(CARET_CLASS[caretStyle], status === "idle" && "animate-pulse");
 
   return (
+    // data-status and data-current let end-to-end tests type word by word, like a person.
     <div
+      data-testid="typing-surface"
+      data-status={status}
       dir={display.direction}
       lang={display.direction === "rtl" ? "ur" : undefined}
       className={cx(
@@ -139,6 +142,7 @@ export function TypingSurface({
               {isCode && word.indent && <span aria-hidden="true">{word.indent}</span>}
               <span
                 ref={isCurrent ? currentWord : undefined}
+                data-current={isCurrent ? "" : undefined}
                 className={cx(
                   "rounded-[0.2em]",
                   !isCode && "inline-block",

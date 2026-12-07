@@ -1,6 +1,7 @@
 import { cx } from "@/lib/cx";
 
 const SIZES = { sm: "size-8 text-xs", md: "size-10 text-sm", lg: "size-20 text-xl" } as const;
+const PIXELS = { sm: 32, md: 40, lg: 80 } as const;
 
 /** Initials from a display name: "Maya Khan" → "MK". */
 export function initials(name: string): string {
@@ -26,7 +27,15 @@ export function Avatar({
   if (url) {
     return (
       // eslint-disable-next-line @next/next/no-img-element -- avatars are small, already-sized user uploads.
-      <img src={url} alt="" className={cx("shrink-0 rounded-full object-cover", SIZES[size])} />
+      <img
+        src={url}
+        alt=""
+        width={PIXELS[size]}
+        height={PIXELS[size]}
+        loading="lazy"
+        decoding="async"
+        className={cx("shrink-0 rounded-full object-cover", SIZES[size])}
+      />
     );
   }
   return (

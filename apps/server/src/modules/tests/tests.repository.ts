@@ -31,12 +31,14 @@ export interface IssuedExercise {
 }
 
 export interface IssueOptions {
-  context: "TEST" | "PRACTICE" | "LESSON" | "EXAM" | "COMPETITION";
+  context: "TEST" | "PRACTICE" | "LESSON" | "EXAM" | "COMPETITION" | "CHALLENGE";
   exercise?: IssuedExercise;
   /** The passage the text was taken from (lessons and exams). */
   passageId?: string;
   /** An exam sitting, with the template's criteria frozen at issue time. */
   exam?: { templateId: string; criteria: Prisma.InputJsonValue };
+  /** A daily or weekly challenge; the verdict is filled in on submission. */
+  challengeId?: string;
 }
 
 export interface CompletedAttempt {
@@ -60,6 +62,14 @@ export interface CompletedAttempt {
   exercisePassed: boolean | null;
   /** Exam verdict, for exam sittings. */
   exam: { passed: boolean; checks: Prisma.InputJsonValue } | null;
+  /** Challenge verdict; a pass earns the reward unless this player already has it. */
+  challenge: { challengeId: string; passed: boolean; xpReward: number } | null;
+}
+
+/** What a submission saved, or null if the attempt was already completed. */
+export interface SavedAttempt {
+  /** XP paid for the challenge on this submission (0 when not a first pass). */
+  challengeXp: number;
 }
 
 /** Bulk-merges per-key/bigram statistics into the daily aggregate with a single statement. */
@@ -94,11 +104,40 @@ async function upsertKeyPerformance(
       total_latency_ms = key_performance.total_latency_ms + EXCLUDED.total_latency_ms`;
 }
 
+/**
+ * Stores a challenge verdict and, on the player's first pass, pays the XP. The profile row
+ * is locked first so two concurrent passes can't both see "not rewarded yet"; the partial
+ * unique index on rewarded attempts backs this up.
+ */
+async function judgeChallenge(
+  db: Db,
+  data: CompletedAttempt,
+  challenge: NonNullable<CompletedAttempt["challenge"]>,
+): Promise<number> {
+  const key = { attemptId_userId: { attemptId: data.attemptId, userId: data.userId } };
+  if (!challenge.passed) {
+    await db.challengeAttempt.update({ where: key, data: { passed: false } });
+    return 0;
+  }
+  await db.$queryRaw`SELECT 1 FROM user_profiles WHERE user_id = ${data.userId}::uuid FOR UPDATE`;
+  const already = await db.challengeAttempt.findFirst({
+    where: { challengeId: challenge.challengeId, userId: data.userId, rewarded: true },
+    select: { attemptId: true },
+  });
+  await db.challengeAttempt.update({ where: key, data: { passed: true, rewarded: !already } });
+  if (already || challenge.xpReward === 0) return 0;
+  await db.userProfile.updateMany({
+    where: { userId: data.userId },
+    data: { xp: { increment: challenge.xpReward } },
+  });
+  return challenge.xpReward;
+}
+
 export const testsRepository = {
   /** Creates the issued test and the user's in-progress attempt together. */
   async createIssuedTest(data: NewTest, options: IssueOptions = { context: "TEST" }) {
     const { userId, expiresAt, ...test } = data;
-    const { exercise, exam } = options;
+    const { exercise, exam, challengeId } = options;
     return prisma.typingAttempt.create({
       data: {
         user: { connect: { id: userId } },
@@ -108,6 +147,14 @@ export const testsRepository = {
         ...(exam && {
           examAttempt: {
             create: { template: { connect: { id: exam.templateId } }, criteria: exam.criteria },
+          },
+        }),
+        ...(challengeId && {
+          challengeAttempt: {
+            create: {
+              challenge: { connect: { id: challengeId } },
+              user: { connect: { id: userId } },
+            },
           },
         }),
         ...(exercise && {
@@ -148,6 +195,13 @@ export const testsRepository = {
           },
         },
         examAttempt: { select: { criteria: true, template: { select: { slug: true } } } },
+        challengeAttempt: {
+          select: {
+            challenge: {
+              select: { id: true, period: true, title: true, criteria: true, xpReward: true },
+            },
+          },
+        },
       },
     });
   },
@@ -167,7 +221,7 @@ export const testsRepository = {
   },
 
   /** Everything a submission writes, atomically. Returns false if the attempt was already completed. */
-  async saveCompletedAttempt(data: CompletedAttempt): Promise<boolean> {
+  async saveCompletedAttempt(data: CompletedAttempt): Promise<SavedAttempt | null> {
     return prisma.$transaction(async (tx) => {
       const { count } = await tx.typingAttempt.updateMany({
         where: { id: data.attemptId, status: "IN_PROGRESS" },
@@ -178,7 +232,7 @@ export const testsRepository = {
           integrityFlags: data.integrityFlags,
         },
       });
-      if (count === 0) return false; // concurrent or repeated submission
+      if (count === 0) return null; // concurrent or repeated submission
 
       await tx.typingResult.create({ data: { attemptId: data.attemptId, ...data.result } });
       if (data.exercisePassed !== null) {
@@ -193,6 +247,7 @@ export const testsRepository = {
           data: { passed: data.exam.passed, checks: data.exam.checks },
         });
       }
+      const challengeXp = data.challenge ? await judgeChallenge(tx, data, data.challenge) : 0;
       await tx.attemptReplay.create({
         data: {
           attemptId: data.attemptId,
@@ -221,7 +276,7 @@ export const testsRepository = {
           update: { resultId: data.attemptId },
         });
       }
-      return true;
+      return { challengeXp };
     });
   },
 

@@ -212,8 +212,12 @@ model ChallengeAttempt {
   challengeId String   @map("challenge_id") @db.Uuid
   /// Denormalised for the hot "done today?" lookup; kept consistent by the composite FK below.
   userId      String   @map("user_id") @db.Uuid
-  /// Verdict frozen under the criteria as they were at submission.
-  passed      Boolean
+  /// Verdict frozen under the criteria as they were at submission. Null until submitted:
+  /// the row is created when the challenge test is issued, like ExamAttempt.
+  passed      Boolean?
+  /// True on the one passing attempt that earned the challenge's XP. A partial unique index
+  /// (migration SQL) allows at most one per user and challenge.
+  rewarded    Boolean  @default(false)
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   attempt   TypingAttempt  @relation(fields: [attemptId, userId], references: [id, userId], onDelete: Cascade)

@@ -41,6 +41,13 @@ INSERT INTO seasons (id,number,name,starts_at,ends_at) VALUES ('00000000-0000-70
 
 SELECT pg_temp.expect_ok  ('challenge attempt with matching owner', $s$INSERT INTO challenge_attempts (attempt_id,challenge_id,user_id,passed) VALUES ('00000000-0000-7000-8000-0000000000c1','00000000-0000-7000-8000-0000000000e1','00000000-0000-7000-8000-000000000001',true)$s$);
 SELECT pg_temp.expect_fail('challenge attempt user must own the attempt (composite FK)', $s$INSERT INTO challenge_attempts (attempt_id,challenge_id,user_id,passed) VALUES ('00000000-0000-7000-8000-0000000000c1','00000000-0000-7000-8000-0000000000e1','00000000-0000-7000-8000-000000000002',true)$s$);
+SELECT pg_temp.expect_ok  ('challenge reward on a passing attempt', $s$UPDATE challenge_attempts SET rewarded = true WHERE attempt_id = '00000000-0000-7000-8000-0000000000c1'$s$);
+INSERT INTO typing_attempts (id,user_id,test_id,context,status,expires_at)
+ VALUES ('00000000-0000-7000-8000-0000000000c3','00000000-0000-7000-8000-000000000001','00000000-0000-7000-8000-0000000000b1','CHALLENGE','IN_PROGRESS',now()+interval '1h');
+SELECT pg_temp.expect_ok  ('challenge attempt issued without a verdict', $s$INSERT INTO challenge_attempts (attempt_id,challenge_id,user_id) VALUES ('00000000-0000-7000-8000-0000000000c3','00000000-0000-7000-8000-0000000000e1','00000000-0000-7000-8000-000000000001')$s$);
+SELECT pg_temp.expect_fail('challenge reward needs a pass', $s$UPDATE challenge_attempts SET rewarded = true WHERE attempt_id = '00000000-0000-7000-8000-0000000000c3'$s$);
+SELECT pg_temp.expect_fail('challenge reward paid once per player', $s$UPDATE challenge_attempts SET passed = true, rewarded = true WHERE attempt_id = '00000000-0000-7000-8000-0000000000c3'$s$);
+DELETE FROM typing_attempts WHERE id = '00000000-0000-7000-8000-0000000000c3';
 SELECT pg_temp.expect_fail('duplicate email', $s$INSERT INTO users (email,username,id,updated_at) VALUES ('a@x.test','zed','00000000-0000-7000-8000-000000000009',now())$s$);
 SELECT pg_temp.expect_fail('TIME test requires duration', $s$INSERT INTO typing_tests (mode,language_code,content,config_key,id) VALUES ('TIME','en','x','k','00000000-0000-7000-8000-0000000000b2')$s$);
 SELECT pg_temp.expect_fail('WORDS test requires word_count', $s$INSERT INTO typing_tests (mode,language_code,content,config_key,id) VALUES ('WORDS','en','x','k','00000000-0000-7000-8000-0000000000b3')$s$);

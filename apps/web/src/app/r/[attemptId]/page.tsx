@@ -6,6 +6,7 @@ import { cache } from "react";
 import { Logo } from "@/components/logo";
 import { Avatar } from "@/components/ui/avatar";
 import { ButtonLink } from "@/components/ui/button";
+import { SHARE_IMAGE } from "@/features/seo/metadata";
 import { fetchPublic } from "@/lib/server-api";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -20,7 +21,12 @@ export async function generateMetadata({ params }: PageProps<"/r/[attemptId]">):
   if (!card) return { title: "Result not found" };
   const title = `${String(Math.round(card.wpm))} wpm · ${card.typist.displayName}`;
   const description = `${card.accuracy.toFixed(1)}% accuracy · ${card.label} on ${APP_NAME}`;
-  return { title, description, openGraph: { title, description }, robots: { index: false } };
+  return {
+    title,
+    description,
+    openGraph: { title, description, images: [SHARE_IMAGE] },
+    robots: { index: false },
+  };
 }
 
 function Figure({ label, value }: { label: string; value: string }) {
@@ -69,7 +75,7 @@ export default async function SharedResultPage({ params }: PageProps<"/r/[attemp
           <Logo />
         </footer>
       </article>
-      <ButtonLink href="/test">Take a typing test</ButtonLink>
+      <ButtonLink href="/typing-test">Take a typing test</ButtonLink>
     </main>
   );
 }

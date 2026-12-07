@@ -1,7 +1,8 @@
 "use client";
 
-import { buildTest, describeSetup } from "@typinglab/shared";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { buildTest, DEFAULT_TEST_SETUP, describeSetup, type TestSetup } from "@typinglab/shared";
+import dynamic from "next/dynamic";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/features/auth/api";
@@ -15,10 +16,16 @@ import { useTypingSession } from "../hooks/use-typing-session";
 import { isMainRowNumberCode } from "../lib/keyboard-layouts";
 import { TypingSession } from "../lib/typing-session";
 import { GridBoard } from "./grid-board";
-import { QuickSettings } from "./quick-settings";
-import { ResultView } from "./result-view";
 import { TestToolbar } from "./test-toolbar";
 import { TypingSurface } from "./typing-surface";
+
+// Split from the test's own code so the test is ready sooner: the result screen is only
+// needed when a test ends (it is preloaded once the test is up), the settings on demand.
+const loadResultView = () => import("./result-view").then((module) => module.ResultView);
+const ResultView = dynamic(loadResultView);
+const QuickSettings = dynamic(() =>
+  import("./quick-settings").then((module) => module.QuickSettings),
+);
 
 const newSeed = () => Math.floor(Math.random() * 0x7fffffff);
 
@@ -26,9 +33,19 @@ const newSeed = () => Math.floor(Math.random() * 0x7fffffff);
  * The typing test screen. Orchestration only: text comes from the shared generators,
  * all scoring from the engine (via TypingSession), presentation from child components.
  */
-export function TypingTest() {
+export function TypingTest({ preset }: { preset?: Partial<TestSetup> }) {
   const setup = useTestPreferencesStore((state) => state.setup);
   const setSetup = useTestPreferencesStore((state) => state.setSetup);
+
+  // A landing page opens with its own test (before the first paint, so the remembered
+  // setup never flashes). The visitor can still change everything from the toolbar.
+  useLayoutEffect(() => {
+    if (preset) setSetup({ ...DEFAULT_TEST_SETUP, ...preset });
+  }, [preset, setSetup]);
+
+  useEffect(() => {
+    void loadResultView();
+  }, []);
   const { preferences, update } = useTypingPreferences();
   const { isAuthenticated } = useAuth();
 

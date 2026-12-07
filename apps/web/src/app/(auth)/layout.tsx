@@ -1,7 +1,11 @@
+import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
 import { KeyboardArt } from "@/components/keyboard-art";
 import { Logo } from "@/components/logo";
+
+/** Sign-in and account pages: useful to visitors, not to search results. */
+export const metadata: Metadata = { robots: { index: false, follow: true } };
 
 export default function AuthLayout({ children }: { children: ReactNode }) {
   return (

@@ -4,16 +4,19 @@ import { gzip } from "node:zlib";
 
 import {
   buildTest,
+  challengeCriteriaSchema,
   configKeyFor,
   describeSetup,
   drillPassed,
   examCriteriaSchema,
   judgeExam,
   MAX_SEED,
+  meetsChallengeCriteria,
   normalizeSetup,
   practiceModeFromSlug,
   replayEvents,
   testSetupSchema,
+  type ChallengeOutcome,
   type EngineEvent,
   type ExamOutcome,
   type IssuedTest,
@@ -237,6 +240,15 @@ export async function submitTest(
       })()
     : null;
 
+  // Challenges: judged against the challenge's criteria as they are now; flagged runs fail.
+  const challengeRow = attempt.challengeAttempt?.challenge ?? null;
+  const challengeVerdict = challengeRow && {
+    row: challengeRow,
+    criteria: challengeCriteriaSchema.parse(challengeRow.criteria),
+  };
+  const challengePassed =
+    !!challengeVerdict && verified && meetsChallengeCriteria(challengeVerdict.criteria, result);
+
   const saved = await testsRepository.saveCompletedAttempt({
     attemptId,
     userId: auth.userId,
@@ -279,6 +291,11 @@ export async function submitTest(
     personalRecord: isNew ? { configKey } : null,
     exercisePassed: practice?.passed ?? lessonPassed,
     exam: exam && { passed: exam.passed, checks: exam.checks },
+    challenge: challengeVerdict && {
+      challengeId: challengeVerdict.row.id,
+      passed: challengePassed,
+      xpReward: challengeVerdict.row.xpReward,
+    },
   });
   if (!saved) throw new HttpError("CONFLICT", "This test was already submitted");
 
@@ -311,6 +328,15 @@ export async function submitTest(
           })),
         }
       : null;
+
+  const challenge: ChallengeOutcome | null = challengeVerdict && {
+    challengeId: challengeVerdict.row.id,
+    period: challengeVerdict.row.period,
+    title: challengeVerdict.row.title,
+    criteria: challengeVerdict.criteria,
+    passed: challengePassed,
+    xpAwarded: saved.challengeXp,
+  };
 
   // Achievements count verified runs only.
   const achievements = verified
@@ -359,6 +385,7 @@ export async function submitTest(
     practice,
     lesson,
     exam,
+    challenge,
   };
 }
 

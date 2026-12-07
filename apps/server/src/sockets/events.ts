@@ -32,7 +32,7 @@ type AckData<E extends AckedEvent> = Parameters<ClientToServerEvents[E]>[1] exte
   : never;
 
 /** A small token bucket per socket and event: `perSecond` sustained, `burst` at once. */
-function limiter(perSecond: number, burst: number) {
+export function limiter(perSecond: number, burst: number) {
   let tokens = burst;
   let last = Date.now();
   return () => {

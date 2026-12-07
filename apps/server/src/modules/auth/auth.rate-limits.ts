@@ -1,7 +1,10 @@
+import { createHash } from "node:crypto";
+
 import type { Request } from "express";
 import { ipKeyGenerator, rateLimit } from "express-rate-limit";
 
 import { env } from "../../config/env.js";
+import { rateLimitStore } from "../../middleware/rate-limit-store.js";
 import { HttpError } from "../../utils/http-error.js";
 
 const MINUTE = 60_000;
@@ -14,9 +17,11 @@ const HOUR = 60 * MINUTE;
 const ipScale = env.NODE_ENV === "test" ? 100 : 1;
 
 function limiter(name: string, windowMs: number, limit: number, key: (req: Request) => string) {
+  const store = rateLimitStore(`auth:${name}`);
   return rateLimit({
     windowMs,
     limit,
+    ...(store && { store, passOnStoreError: true }),
     standardHeaders: "draft-8",
     legacyHeaders: false,
     keyGenerator: (req) => `${name}:${key(req)}`,
@@ -36,7 +41,10 @@ const byIp = (req: Request) => ipKeyGenerator(req.ip ?? "unknown");
 function byBodyField(field: string) {
   return (req: Request) => {
     const value: unknown = (req.body as Record<string, unknown> | undefined)?.[field];
-    return typeof value === "string" ? value.trim().toLowerCase() : byIp(req);
+    // Hashed: counters may live in Redis, and must not hold email addresses or usernames.
+    return typeof value === "string"
+      ? createHash("sha256").update(value.trim().toLowerCase()).digest("base64url")
+      : byIp(req);
   };
 }
 

@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 
 import { APP_NAME } from "@typinglab/shared";
 
+import { SITE_URL } from "@/lib/site";
 import { AppProviders } from "@/providers/app-providers";
 import { themeInitScript } from "@/providers/theme-sync";
 
@@ -16,10 +17,17 @@ const jetBrainsMono = JetBrains_Mono({
   display: "swap",
 });
 
+const DESCRIPTION =
+  "Free typing tests, lessons and races. Measure every keystroke, see exactly where you hesitate, and practise what makes you faster.";
+
 export const metadata: Metadata = {
-  title: { default: `${APP_NAME} — Type with intent`, template: `%s · ${APP_NAME}` },
-  description:
-    "Measure every keystroke, see exactly where you hesitate, and practise what makes you faster.",
+  metadataBase: new URL(SITE_URL),
+  title: { default: `${APP_NAME}: typing tests, lessons and races`, template: `%s · ${APP_NAME}` },
+  description: DESCRIPTION,
+  applicationName: APP_NAME,
+  openGraph: { type: "website", siteName: APP_NAME, locale: "en", description: DESCRIPTION },
+  twitter: { card: "summary_large_image" },
+  formatDetection: { telephone: false },
 };
 
 export const viewport: Viewport = {

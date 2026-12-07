@@ -247,7 +247,7 @@ export function OverviewSection({ filters }: { filters: AnalyticsFilters }) {
       <Panel title="No tests in this period">
         <p className="text-sm text-fg-muted">Results you complete while signed in appear here.</p>
         <Link
-          href="/test"
+          href="/typing-test"
           className="mt-3 inline-block text-sm font-medium text-accent hover:underline"
         >
           Take a test →

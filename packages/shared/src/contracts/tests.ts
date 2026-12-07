@@ -4,6 +4,7 @@ import { MAX_SEED } from "../constants/typing.js";
 import { testSetupSchema } from "../text/setup.js";
 import { isoDateTime } from "./api.js";
 import { examOutcomeSchema, lessonOutcomeSchema } from "./academy.js";
+import { challengeOutcomeSchema } from "./challenges.js";
 import { practiceOutcomeSchema } from "./practice.js";
 
 /** Test issuing, submission and sharing (docs/API.md). */
@@ -87,6 +88,8 @@ export const submittedTestSchema = z.object({
   lesson: lessonOutcomeSchema.nullable(),
   /** The pass/fail verdict, for examinations. */
   exam: examOutcomeSchema.nullable(),
+  /** The verdict and XP, for daily and weekly challenges. */
+  challenge: challengeOutcomeSchema.nullable(),
   /** Achievements this result unlocked. */
   achievements: z.array(z.object({ code: z.string(), name: z.string() })).default([]),
 });
