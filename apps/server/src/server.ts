@@ -3,11 +3,22 @@ import { createServer } from "node:http";
 import { createApp } from "./app.js";
 import { env } from "./config/env.js";
 import { prisma } from "./services/database.js";
+import { raceRepository } from "./modules/race/race.repository.js";
 import { createSocketServer } from "./sockets/index.js";
 import { logger } from "./utils/logger.js";
 
 const httpServer = createServer(createApp());
-const io = createSocketServer(httpServer);
+const sockets = createSocketServer(httpServer);
+
+// Live rooms are in memory: records left open by a previous process can never finish.
+void raceRepository
+  .cancelOrphaned(new Date())
+  .then(({ count }) => {
+    if (count > 0) logger.info("Closed race rooms left open by a previous run", { count });
+  })
+  .catch((error: unknown) => {
+    logger.error("Could not close orphaned race rooms", { error: String(error) });
+  });
 
 // Bound slow or stalled clients (slowloris) and outlive typical load-balancer idle timeouts.
 httpServer.requestTimeout = 30_000;
@@ -30,8 +41,8 @@ async function shutdown(signal: string): Promise<void> {
   const forceExit = setTimeout(() => process.exit(1), 10_000);
   forceExit.unref();
 
-  // io.close() also closes the underlying HTTP server.
-  await io.close();
+  // Cancels open rooms, then closes Socket.IO and the underlying HTTP server.
+  await sockets.close();
   await prisma.$disconnect();
   process.exit(0);
 }

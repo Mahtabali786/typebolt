@@ -36,3 +36,6 @@ export * from "./academy/exercises.js";
 export * from "./academy/exams.js";
 export * from "./contracts/exams.js";
 export * from "./contracts/content.js";
+export * from "./race/state.js";
+export * from "./race/ranking.js";
+export * from "./contracts/race.js";

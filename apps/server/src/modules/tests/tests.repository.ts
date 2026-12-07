@@ -31,7 +31,7 @@ export interface IssuedExercise {
 }
 
 export interface IssueOptions {
-  context: "TEST" | "PRACTICE" | "LESSON" | "EXAM";
+  context: "TEST" | "PRACTICE" | "LESSON" | "EXAM" | "COMPETITION";
   exercise?: IssuedExercise;
   /** The passage the text was taken from (lessons and exams). */
   passageId?: string;

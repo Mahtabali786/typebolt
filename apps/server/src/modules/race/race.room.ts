@@ -1,0 +1,258 @@
+import {
+  canTransition,
+  isLobbyState,
+  RACE_LIMITS,
+  transition,
+  type RacePlayer,
+  type RaceSettings,
+  type RaceState,
+  type RaceStanding,
+  type RoomState,
+  type RoomVisibility,
+  type TestSetup,
+} from "@typinglab/shared";
+
+import { SocketError } from "../../sockets/events.js";
+
+/**
+ * One race room: players, readiness, host and the lifecycle state. Pure domain logic with
+ * no I/O, so every rule is testable without sockets or a database. The service decides
+ * when to call these methods and performs the side effects.
+ */
+
+export interface PlayerProfile {
+  userId: string;
+  username: string;
+  displayName: string;
+  avatarUrl: string | null;
+}
+
+export interface PlayerResult {
+  wpm: number;
+  accuracy: number;
+  correctChars: number;
+  completed: boolean;
+  verified: boolean;
+}
+
+export interface Player extends PlayerProfile {
+  ready: boolean;
+  /** Connected sockets (several tabs are allowed). */
+  sockets: Set<string>;
+  disconnectedAt: number | null;
+  joinedAt: number;
+  /** Left after the countdown began: kept for the standings, never seated again. */
+  left: boolean;
+  /** Characters typed, as last reported (display only). */
+  chars: number;
+  attemptId: string | null;
+  result: PlayerResult | null;
+}
+
+export interface RaceText {
+  seed: number;
+  setup: TestSetup;
+  length: number;
+  passageId: string | null;
+  expiresAt: string;
+}
+
+export class RaceRoom {
+  state: RaceState = "WAITING";
+  hostId: string;
+  readonly players = new Map<string, Player>();
+  countdownStartedAt: number | null = null;
+  startsAt: number | null = null;
+  endsAt: number | null = null;
+  text: RaceText | null = null;
+  standings: RaceStanding[] | null = null;
+  reason: string | null = null;
+  /** Last activity, for the idle-room sweep. */
+  touchedAt: number;
+  /** Time the room reached a final state, for removal from the registry. */
+  closedAt: number | null = null;
+  readonly timers = new Map<string, NodeJS.Timeout>();
+
+  constructor(
+    readonly code: string,
+    readonly competitionId: string,
+    readonly visibility: RoomVisibility,
+    public maxPlayers: number,
+    public settings: RaceSettings,
+    host: PlayerProfile,
+    now: number,
+  ) {
+    this.hostId = host.userId;
+    this.touchedAt = now;
+    this.players.set(host.userId, this.newPlayer(host, now));
+  }
+
+  private newPlayer(profile: PlayerProfile, now: number): Player {
+    return {
+      ...profile,
+      ready: false,
+      sockets: new Set(),
+      disconnectedAt: null,
+      joinedAt: now,
+      left: false,
+      chars: 0,
+      attemptId: null,
+      result: null,
+    };
+  }
+
+  /** Players still taking part (not left). */
+  active(): Player[] {
+    return [...this.players.values()].filter((player) => !player.left);
+  }
+
+  has(userId: string): boolean {
+    return this.players.get(userId)?.left === false;
+  }
+
+  isFull(): boolean {
+    return this.active().length >= this.maxPlayers;
+  }
+
+  /** Moves to `to`, or throws INVALID_STATE. */
+  moveTo(to: RaceState, now: number): void {
+    if (!canTransition(this.state, to)) {
+      throw new SocketError("INVALID_STATE", `The room can't go from ${this.state} to ${to}`);
+    }
+    this.state = transition(this.state, to);
+    this.touchedAt = now;
+    if (to === "FINISHED" || to === "CANCELLED") this.closedAt = now;
+  }
+
+  addPlayer(profile: PlayerProfile, now: number): Player {
+    if (!isLobbyState(this.state)) {
+      throw new SocketError("INVALID_STATE", "This race has already started");
+    }
+    if (this.isFull()) throw new SocketError("ROOM_FULL", "This room is full");
+    const player = this.newPlayer(profile, now);
+    this.players.set(profile.userId, player);
+    this.touchedAt = now;
+    return player;
+  }
+
+  /**
+   * Removes a player. Before the countdown they simply go; afterwards they stay listed as
+   * LEFT so the standings and the stored participants stay complete.
+   */
+  removePlayer(userId: string, now: number): void {
+    const player = this.players.get(userId);
+    if (!player) return;
+    if (isLobbyState(this.state)) this.players.delete(userId);
+    else player.left = true;
+    player.sockets.clear();
+    this.touchedAt = now;
+    if (this.hostId === userId) this.migrateHost();
+  }
+
+  /** The longest-seated connected player becomes host (any active player if none are). */
+  private migrateHost(): void {
+    const candidates = this.active().sort((a, b) => a.joinedAt - b.joinedAt);
+    const next = candidates.find((player) => player.sockets.size > 0) ?? candidates[0];
+    if (next) this.hostId = next.userId;
+  }
+
+  /**
+   * The countdown fell through (too few players left): back to WAITING with everyone unready.
+   * Players who left during the countdown never raced, so they are dropped entirely.
+   */
+  backToLobby(now: number): void {
+    this.moveTo("WAITING", now);
+    this.countdownStartedAt = this.startsAt = this.endsAt = null;
+    this.text = null;
+    for (const [userId, player] of this.players) {
+      if (player.left) {
+        this.players.delete(userId);
+        continue;
+      }
+      player.ready = false;
+      player.attemptId = null;
+      player.chars = 0;
+    }
+  }
+
+  setReady(userId: string, ready: boolean, now: number): void {
+    if (!isLobbyState(this.state)) {
+      throw new SocketError("INVALID_STATE", "Readiness can only change before the countdown");
+    }
+    const player = this.players.get(userId);
+    if (!player) throw new SocketError("NOT_FOUND", "You are not in this room");
+    player.ready = ready;
+    this.touchedAt = now;
+  }
+
+  /** Everyone present and ready, and enough of them: WAITING ⇄ READY. */
+  allReady(): boolean {
+    const active = this.active();
+    return active.length >= RACE_LIMITS.minPlayers && active.every((player) => player.ready);
+  }
+
+  /** Keeps WAITING/READY in step with the players. Returns true when the state changed. */
+  syncReadiness(now: number): boolean {
+    if (this.state === "WAITING" && this.allReady()) {
+      this.moveTo("READY", now);
+      return true;
+    }
+    if (this.state === "READY" && !this.allReady()) {
+      this.moveTo("WAITING", now);
+      return true;
+    }
+    return false;
+  }
+
+  /** Everyone still racing has a result, so the race can end before the time limit. */
+  allSubmitted(): boolean {
+    const racing = this.active();
+    return racing.length > 0 && racing.every((player) => player.result !== null);
+  }
+
+  clearTimers(): void {
+    for (const timer of this.timers.values()) clearTimeout(timer);
+    this.timers.clear();
+  }
+
+  snapshot(now: number): RoomState {
+    const standings = new Map(this.standings?.map((standing) => [standing.key, standing]));
+    const length = this.text?.length ?? 0;
+    const players: RacePlayer[] = [...this.players.values()]
+      .sort((a, b) => a.joinedAt - b.joinedAt)
+      .map((player) => {
+        const standing = standings.get(player.userId);
+        return {
+          username: player.username,
+          displayName: player.displayName,
+          avatarUrl: player.avatarUrl,
+          isHost: player.userId === this.hostId,
+          ready: player.ready,
+          connected: player.sockets.size > 0,
+          progress: length > 0 ? Math.min(1, player.chars / length) : 0,
+          result: player.result && {
+            wpm: player.result.wpm,
+            accuracy: player.result.accuracy,
+            completed: player.result.completed,
+            verified: player.result.verified,
+          },
+          place: standing?.place ?? null,
+          outcome: standing?.outcome ?? (player.left ? "LEFT" : null),
+        };
+      });
+    return {
+      code: this.code,
+      competitionId: this.competitionId,
+      visibility: this.visibility,
+      state: this.state,
+      maxPlayers: this.maxPlayers,
+      settings: this.settings,
+      players,
+      serverTime: now,
+      countdownStartedAt: this.countdownStartedAt,
+      startsAt: this.startsAt,
+      endsAt: this.endsAt,
+      reason: this.reason,
+    };
+  }
+}

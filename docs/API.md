@@ -141,6 +141,8 @@ Under `NODE_ENV=test` the per-IP limits are multiplied by 100, because all test 
 | `POST /exams/:slug/start` | required | → 201: a timed sitting with the criteria frozen. 409 when today's attempts are used; 10/min per client |
 | `GET /exams/attempts` | required | My recent sittings |
 | `GET /exams/attempts/:attemptId` | required | The result report: verdict, per-criterion checks and performance (owner only) |
+| `GET /races/public` | — | Open public race rooms (live, from the race server): code, host, players, limit, settings |
+| `GET /races/:code` | — | One live race room's state (404 when no room has that code). Races themselves run over Socket.IO: see [MULTIPLAYER.md](MULTIPLAYER.md) |
 | `GET /competitions` | — | Public open lobbies (`type`), newest first |
 | `GET /competitions/:id` | — | A competition with its participants and placements |
 | `GET /matchmaking/history` | required | My matchmaking queue history with wait times |

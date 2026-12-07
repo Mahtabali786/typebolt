@@ -40,8 +40,8 @@ async function read<T extends z.ZodType>(
   status = 200,
 ): Promise<z.output<T>> {
   expect(response.status).toBe(status);
-  const body = z.object({ data: schema }).parse(await response.json());
-  return body.data as z.output<T>;
+  const body = z.object({ data: z.unknown() }).parse(await response.json());
+  return schema.parse(body.data);
 }
 
 /** Types the text at `step` ms per key, mistyping every `typoEvery`-th "e" (0 = never). */

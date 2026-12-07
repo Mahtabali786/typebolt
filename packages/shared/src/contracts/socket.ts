@@ -1,7 +1,17 @@
 /**
  * Typed Socket.IO contract. Both `socket.io` (server) and `socket.io-client`
  * are parameterised with these maps so event names and payloads cannot drift.
+ * Client payloads are untrusted: the server validates each one with the schema
+ * of the same name in `contracts/race.ts` before acting on it.
  */
+import type {
+  Ack,
+  CreateRoomRequest,
+  RaceAssignment,
+  RaceProgressEvent,
+  RaceSettings,
+  RoomState,
+} from "./race.js";
 
 export interface TimeSyncPing {
   /** Client clock (ms since epoch) when the ping was sent. */
@@ -15,10 +25,36 @@ export interface TimeSyncPong {
 }
 
 export interface ServerToClientEvents {
-  "session:ready": (payload: { socketId: string; serverTime: number }) => void;
+  "session:ready": (payload: {
+    socketId: string;
+    serverTime: number;
+    /** False for visitors: they can sync clocks and browse but not race. */
+    signedIn: boolean;
+  }) => void;
+  /** The access token behind this connection expired: refresh and reconnect. */
+  "session:expired": () => void;
+  /** The whole room, after every change. */
+  "room:state": (state: RoomState) => void;
+  /** This player's issued test, at the countdown and again after a reconnect. */
+  "race:assignment": (assignment: RaceAssignment) => void;
+  /** Live progress of one player (display only). */
+  "race:progress": (event: RaceProgressEvent) => void;
 }
+
+type Acked<P, T> = (payload: P, ack: (result: Ack<T>) => void) => void;
 
 export interface ClientToServerEvents {
   /** NTP-style clock sync used to align race countdowns across clients. */
   "time:ping": (payload: TimeSyncPing, ack: (pong: TimeSyncPong) => void) => void;
+  "room:create": Acked<CreateRoomRequest, RoomState>;
+  "room:join": Acked<{ code: string }, RoomState>;
+  /** Joins an open public room with space in the language, or opens one. */
+  "room:quick": Acked<{ language?: "en" | "ur" }, RoomState>;
+  "room:leave": Acked<Record<string, never>, null>;
+  "room:ready": Acked<{ ready: boolean }, RoomState>;
+  /** Host only, from READY. */
+  "room:start": Acked<Record<string, never>, RoomState>;
+  /** Host only, before the countdown. */
+  "room:settings": Acked<{ settings: Partial<RaceSettings>; maxPlayers?: number }, RoomState>;
+  "race:progress": (payload: { chars: number }) => void;
 }

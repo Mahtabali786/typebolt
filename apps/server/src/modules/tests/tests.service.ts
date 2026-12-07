@@ -29,6 +29,7 @@ import type { TestMode, TestVariant } from "../../generated/prisma/client.js";
 import type { AuthContext } from "../../types/auth.js";
 import { HttpError } from "../../utils/http-error.js";
 import { recordLessonAttempt } from "../academy/academy.progress.js";
+import { reportCompetitionResult } from "../race/race.results.js";
 import { assessIntegrity } from "./tests.integrity.js";
 import { testsRepository, type IssueOptions } from "./tests.repository.js";
 
@@ -273,6 +274,19 @@ export async function submitTest(
     exam: exam && { passed: exam.passed, checks: exam.checks },
   });
   if (!saved) throw new HttpError("CONFLICT", "This test was already submitted");
+
+  // Races rank the server-scored result; the race service ignores late or unknown attempts.
+  if (attempt.context === "COMPETITION") {
+    await reportCompetitionResult({
+      attemptId,
+      userId: auth.userId,
+      wpm: result.wpm,
+      accuracy: result.accuracy,
+      correctChars: result.correctChars,
+      completed: setup.timeLimitSeconds === 0 || result.durationMs < setup.timeLimitSeconds * 1000,
+      verified,
+    });
+  }
 
   const lesson =
     lessonExercise?.exercise.lessonId && lessonTargets && lessonPassed !== null

@@ -1,6 +1,6 @@
 "use client";
 
-import { buildTest, type IssuedTest } from "@typinglab/shared";
+import { buildTest, type EngineSnapshot, type IssuedTest } from "@typinglab/shared";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { cx } from "@/lib/cx";
@@ -30,6 +30,10 @@ export interface IssuedTestRunnerProps {
   renderResult?: (saving: SavingState) => ReactNode;
   /** Screen-reader label for the hidden input. */
   inputLabel?: string;
+  /** Ignore typing for now (a race countdown); the text is already visible. */
+  blocked?: boolean;
+  /** Called with every engine snapshot, e.g. to report race progress. */
+  onSnapshot?: (snapshot: EngineSnapshot) => void;
 }
 
 const formatClock = (ms: number) => {
@@ -52,6 +56,8 @@ export function IssuedTestRunner({
   nextLabel,
   renderResult,
   inputLabel = "Type the text shown",
+  blocked = false,
+  onSnapshot,
 }: IssuedTestRunnerProps) {
   const { preferences } = useTypingPreferences();
   const input = useRef<HTMLTextAreaElement>(null);
@@ -85,8 +91,12 @@ export function IssuedTestRunner({
     };
   }, [notice]);
 
+  useEffect(() => {
+    onSnapshot?.(snapshot);
+  }, [snapshot, onSnapshot]);
+
   useTypingInput(input, session, {
-    blocked: false,
+    blocked,
     preferences,
     onFirstInput,
     onComposition: setComposition,
@@ -209,7 +219,7 @@ export function IssuedTestRunner({
         </div>
         {!focused && (
           <p className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm text-fg-muted">
-            Click here or start typing to focus
+            {blocked ? "Click here to get ready" : "Click here or start typing to focus"}
           </p>
         )}
       </div>

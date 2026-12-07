@@ -218,11 +218,13 @@ Indexes and constraints:
 
 ### Permanent records vs live state
 
-| Lives in **Redis only** (ephemeral) | Lives in **PostgreSQL** (permanent) |
+| **Ephemeral** (never written to the database) | Lives in **PostgreSQL** (permanent) |
 |---|---|
-| Matchmaking queue, seat ready flags, countdown, per-keystroke race progress, room chat, reconnection grace timers | The competition itself, who took part, per-round placement, rating changes, invitations, matchmaking outcomes |
+| Matchmaking, seat ready flags, countdown, per-keystroke race progress, room chat, reconnection grace timers | The competition itself, who took part, per-round placement, rating changes, invitations, matchmaking outcomes |
 
-A `Competition` row is written when a room is created or a match is made (status `LOBBY`), so the room code and invitations have something durable to reference. It is updated to `IN_PROGRESS` and `COMPLETED` at lifecycle boundaries, never per keystroke. If Redis is lost mid-race, the race is cancelled, but no completed history is lost.
+The ephemeral state is held in the API process's memory for now (one instance). It moves to Redis when the API runs on several instances ([MULTIPLAYER.md §6](MULTIPLAYER.md#6-room-state-in-memory-now-redis-when-there-is-more-than-one-instance)).
+
+A `Competition` row is written when a room is created or a match is made (status `LOBBY`), so the room code and invitations have something durable to reference. It is updated to `IN_PROGRESS` and `COMPLETED` at lifecycle boundaries, never per keystroke ([MULTIPLAYER.md §7](MULTIPLAYER.md#7-what-is-stored)). If the live state is lost mid-race (a restart), the race is cancelled at the next boot, but no completed history is lost.
 
 | Model | Purpose & key decisions |
 |---|---|

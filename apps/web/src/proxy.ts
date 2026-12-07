@@ -24,5 +24,6 @@ export const config = {
     "/practice/:path*",
     "/exams/results/:path*",
     "/admin/:path*",
+    "/race/:path*",
   ],
 };

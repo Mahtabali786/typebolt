@@ -15,6 +15,7 @@ import { leaderboardRoutes } from "./modules/leaderboard/leaderboard.routes.js";
 import { academyRoutes } from "./modules/academy/academy.routes.js";
 import { matchmakingRoutes } from "./modules/matchmaking/matchmaking.routes.js";
 import { practiceRoutes } from "./modules/practice/practice.routes.js";
+import { raceRoutes } from "./modules/race/race.routes.js";
 import { shareRoutes, testsRoutes } from "./modules/tests/tests.routes.js";
 import { typingRoutes } from "./modules/typing/typing.routes.js";
 import { avatarsRoutes } from "./modules/users/avatars.routes.js";
@@ -41,6 +42,7 @@ export function createApiRouter(): Router {
   api.use("/courses", academyRoutes);
   api.use("/exams", examsRoutes);
   api.use("/competitions", competitionsRoutes);
+  api.use("/races", raceRoutes);
   api.use("/matchmaking", matchmakingRoutes);
   api.use("/leaderboards", leaderboardRoutes);
   api.use("/achievements", achievementsRoutes);

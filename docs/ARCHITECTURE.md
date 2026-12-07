@@ -131,7 +131,7 @@ Rule of thumb: **a module = router + service + schemas**. No repository layer, n
 
 ### Why the API is one process (for now)
 
-Express and Socket.IO share one Node process and one HTTP server: shared auth/cookie parsing, one deploy, no inter-service traffic. The Socket.IO Redis adapter is wired from day one so splitting into N instances behind a sticky load balancer later is a config change, not a rewrite.
+Express and Socket.IO share one Node process and one HTTP server: shared auth/cookie parsing, one deploy, no inter-service traffic. Live race rooms are held in memory for the first version. The race service talks to Socket.IO only through a small broadcaster interface, so splitting into N instances behind a sticky load balancer later means adding the Socket.IO Redis adapter and Redis-backed room ownership, without changing the room logic ([MULTIPLAYER.md §6](MULTIPLAYER.md#6-room-state-in-memory-now-redis-when-there-is-more-than-one-instance)).
 
 ---
 
@@ -181,6 +181,8 @@ GET  /health
 ```
 
 ### Socket.IO namespaces/events (first cut)
+
+> Superseded by what Phase 10 built: see [MULTIPLAYER.md §3](MULTIPLAYER.md#3-events). The sketch below is kept as the original plan (matchmaking queues, chat and ratings are still to come).
 
 ```
 namespace /arena  (auth required; guests allowed for unranked private rooms)
@@ -259,13 +261,13 @@ Key relationships: everything a user types becomes a **TestResult** (solo test, 
 | Issued test tokens (anti-replay, expiry) | **Postgres** initially (row in `TestSession`) → Redis later | Can start in PG; trivial to move. |
 | Rate limiting (auth, submit, coach) | **Redis** (fallback in-memory in dev) | Needs atomic counters w/ TTL. |
 | Matchmaking queue | **Redis** (ZSET by rating + hash of waiting players) | Must be shared across instances, atomic pops. |
-| Room lobby state, seats, chat | **Redis** (hash + TTL) | Ephemeral; survives an API restart for reconnection. |
-| Live race state (text, startsAt, per-player progress, seq numbers) | **Redis** | Hot writes at 5–10 Hz/player; reconnection; multi-instance. |
-| Socket.IO multi-instance fan-out | **Redis adapter** | Only needed at >1 API instance, but wired from day 1. |
+| Room lobby state, seats, chat | **In memory** now (Phase 10, one instance) → **Redis** (hash + TTL) at >1 instance | Ephemeral. A restart cancels open races; history is in Postgres. |
+| Live race state (text, startsAt, per-player progress) | **In memory** now → **Redis** at >1 instance | Hot writes at 5–10 Hz/player; reconnection; multi-instance. |
+| Socket.IO multi-instance fan-out | **Redis adapter** | Only needed at >1 API instance; added together with room ownership. |
 | Presence / online friends | **Redis** (later) | |
 | Leaderboard ZSET cache, "live races" counter for admin | **Redis** (later) | |
 
-**MVP can run on Postgres only** for everything except the multiplayer phase. Redis (Memurai locally) becomes required at Phase 5.
+**Everything runs on Postgres only for now**, multiplayer included (single instance, live rooms in memory). Redis (Memurai locally) becomes required when the API scales out to several instances.
 
 ---
 
