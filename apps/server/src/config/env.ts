@@ -57,6 +57,18 @@ const envSchema = z
     COOKIE_SAME_SITE: z.enum(["lax", "strict", "none"]).default("lax"),
     /** Directory for user uploads (avatars) when using local file storage. */
     UPLOAD_DIR: z.string().min(1).default("uploads"),
+
+    /**
+     * Optional AI typing coach. "none" keeps the built-in rules coach only; the platform
+     * works fully without any AI provider or key.
+     */
+    AI_COACH_PROVIDER: z.enum(["none", "anthropic"]).default("none"),
+    /** Server-side only; never sent to the browser. Falls back to `ant auth login` locally. */
+    ANTHROPIC_API_KEY: z.string().min(1).optional(),
+    AI_COACH_MODEL: z.string().min(1).default("claude-opus-5-5"),
+    AI_COACH_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120_000).default(45_000),
+    /** AI reports per user per rolling 24 hours (rules-based reports are unlimited). */
+    AI_COACH_DAILY_LIMIT: z.coerce.number().int().min(0).max(100).default(3),
   })
   .transform((value) => ({
     ...value,

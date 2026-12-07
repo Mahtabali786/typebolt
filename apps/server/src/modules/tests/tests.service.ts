@@ -6,13 +6,16 @@ import {
   buildTest,
   configKeyFor,
   describeSetup,
+  drillPassed,
   MAX_SEED,
   normalizeSetup,
+  practiceModeFromSlug,
   replayEvents,
   testSetupSchema,
   type EngineEvent,
   type IssuedTest,
   type IssueTestRequest,
+  type PracticeOutcome,
   type PublicResultCard,
   type SubmittedTest,
   type SubmitTestRequest,
@@ -23,7 +26,7 @@ import type { TestMode, TestVariant } from "../../generated/prisma/client.js";
 import type { AuthContext } from "../../types/auth.js";
 import { HttpError } from "../../utils/http-error.js";
 import { assessIntegrity } from "./tests.integrity.js";
-import { testsRepository } from "./tests.repository.js";
+import { testsRepository, type IssueOptions } from "./tests.repository.js";
 
 const gzipAsync = promisify(gzip);
 
@@ -66,25 +69,51 @@ export async function issueTest(
   now = new Date(),
 ): Promise<IssuedTest> {
   const setup = normalizeSetup(request.setup);
-  const seed = request.seed ?? randomInt(0, MAX_SEED + 1);
-  const built = buildTest(setup, seed);
-  const lifetimeMs = (setup.mode === "time" ? setup.seconds * 1000 : 0) + SUBMISSION_GRACE_MS;
-
-  const attempt = await testsRepository.createIssuedTest({
-    userId: auth.userId,
-    mode: MODE[setup.mode],
-    variant: variantOf(setup),
-    languageCode: setup.language,
-    durationSeconds: setup.mode === "time" ? setup.seconds : null,
-    wordCount: setup.mode === "words" ? setup.wordCount : null,
-    punctuation: setup.punctuation,
-    numbers: setup.numbers,
-    seed,
-    content: built.engine.text,
-    configKey: configKeyFor(setup) ?? NOT_COMPARABLE,
+  return issueAttempt(
+    auth.userId,
     setup,
-    expiresAt: new Date(now.getTime() + lifetimeMs),
-  });
+    request.seed ?? randomInt(0, MAX_SEED + 1),
+    {
+      context: "TEST",
+    },
+    now,
+  );
+}
+
+/**
+ * Creates the test and attempt for a validated setup. Used directly by practice, whose
+ * drills are server-generated custom texts with an exercise attached.
+ */
+export async function issueAttempt(
+  userId: string,
+  setup: TestSetup,
+  seed: number,
+  options: IssueOptions,
+  now = new Date(),
+  extraLifetimeMs = 0,
+): Promise<IssuedTest> {
+  const built = buildTest(setup, seed);
+  const lifetimeMs =
+    (setup.mode === "time" ? setup.seconds * 1000 : 0) + SUBMISSION_GRACE_MS + extraLifetimeMs;
+
+  const attempt = await testsRepository.createIssuedTest(
+    {
+      userId,
+      mode: MODE[setup.mode],
+      variant: variantOf(setup),
+      languageCode: setup.language,
+      durationSeconds: setup.mode === "time" ? setup.seconds : null,
+      wordCount: setup.mode === "words" ? setup.wordCount : null,
+      punctuation: setup.punctuation,
+      numbers: setup.numbers,
+      seed,
+      content: built.engine.text,
+      configKey: configKeyFor(setup) ?? NOT_COMPARABLE,
+      setup,
+      expiresAt: new Date(now.getTime() + lifetimeMs),
+    },
+    options,
+  );
   return { attemptId: attempt.id, seed, setup, expiresAt: attempt.expiresAt.toISOString() };
 }
 
@@ -152,6 +181,22 @@ export async function submitTest(
     : null;
   const isNew = comparable && (!previous || result.wpm > previous.result.wpm);
 
+  // Practice drills are judged against the targets set when they were generated.
+  const exercise = attempt.exerciseAttempt;
+  const mode = practiceModeFromSlug(exercise?.exercise.slug ?? null);
+  const practice: PracticeOutcome | null =
+    exercise && mode
+      ? (() => {
+          const targets = { wpm: exercise.targetWpm, accuracy: exercise.targetAccuracy ?? 0 };
+          return {
+            mode,
+            level: exercise.difficultyLevel,
+            targets,
+            passed: verified && drillPassed(targets, result),
+          };
+        })()
+      : null;
+
   const saved = await testsRepository.saveCompletedAttempt({
     attemptId,
     userId: auth.userId,
@@ -192,6 +237,7 @@ export async function submitTest(
       bigrams: result.bigramStats,
     },
     personalRecord: isNew ? { configKey } : null,
+    exercisePassed: practice?.passed ?? null,
   });
   if (!saved) throw new HttpError("CONFLICT", "This test was already submitted");
 
@@ -222,6 +268,7 @@ export async function submitTest(
         : null,
     },
     integrity: { status: verified ? "VERIFIED" : "FLAGGED", flags },
+    practice,
   };
 }
 

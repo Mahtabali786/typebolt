@@ -28,3 +28,7 @@ export * from "./text/setup.js";
 export * from "./text/analysis.js";
 export * from "./text/describe.js";
 export * from "./contracts/tests.js";
+export * from "./contracts/coach.js";
+export * from "./practice/modes.js";
+export * from "./practice/analysis.js";
+export * from "./practice/drills.js";

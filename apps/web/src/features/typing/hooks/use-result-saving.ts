@@ -25,6 +25,8 @@ export function useResultSaving(
   setup: TestSetup,
   seed: number,
   signedIn: boolean,
+  /** A test the server already issued (practice drills); otherwise one is issued on demand. */
+  preIssued?: IssuedTest,
 ): { state: SavingState; onFirstInput: () => void } {
   const issued = useRef<Promise<IssuedTest | null> | null>(null);
   const [state, setState] = useState<SavingState>(
@@ -45,8 +47,10 @@ export function useResultSaving(
   const onFirstInput = useCallback(() => {
     if (!signedIn || issued.current) return;
     // Offline or failing issue: the test still runs; it just isn't saved.
-    issued.current = issueTest(setup, seed).catch(() => null);
-  }, [signedIn, setup, seed]);
+    issued.current = preIssued
+      ? Promise.resolve(preIssued)
+      : issueTest(setup, seed).catch(() => null);
+  }, [signedIn, setup, seed, preIssued]);
 
   // Each session is submitted exactly once: re-renders and effect re-runs must never send it
   // again, and a submission that outlives its session must not overwrite the next one's state.

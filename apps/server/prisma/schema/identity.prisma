@@ -84,6 +84,7 @@ model User {
   personalRecords   PersonalRecord[]
   lessonProgress    LessonProgress[]
   challengeAttempts ChallengeAttempt[]
+  coachReports      CoachReport[]
 
   ratings             CompetitionRating[]
   competitionsHosted  Competition[]            @relation("CompetitionHost")

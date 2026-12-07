@@ -163,9 +163,18 @@ describe("issuing and submitting tests", () => {
     expect((await submit(issued.attemptId, tampered)).status).toBe(422);
   });
 
-  it("flags a pasted result and keeps it out of personal records", async () => {
+  it("flags a pasted result and keeps it out of records and key statistics", async () => {
+    const presses = async () =>
+      (
+        await prisma.keyPerformance.aggregate({
+          where: { user: { email } },
+          _sum: { presses: true },
+        })
+      )._sum.presses ?? 0;
+    const before = await presses();
     const issued = await issue({ mode: "words", wordCount: 10 });
     const response = await submit(issued.attemptId, play(issued).events, ["paste"]);
+    expect(await presses()).toBe(before);
     const body = data(submittedTestSchema).parse(await response.json()).data;
     expect(body.integrity).toEqual({ status: "FLAGGED", flags: ["PASTE_DETECTED"] });
     expect(body.personalBest).toMatchObject({ comparable: false, isNew: false });
@@ -197,13 +206,12 @@ describe("analytics", () => {
   it("overview aggregates completed tests with a previous-period comparison", async () => {
     const response = await browser.get("/analytics/overview?range=7d&mode=words");
     const body = data(analyticsOverviewSchema).parse(await response.json()).data;
-    // 25-word runs (3) and 10-word runs (paste, timing) — flagged results still count in
-    // personal analytics; they are only excluded from records.
-    expect(body.current.tests).toBe(5);
+    // The three verified 25-word runs; the flagged 10-word runs (paste, timing) don't count.
+    expect(body.current.tests).toBe(3);
     expect(body.previous?.tests).toBe(0);
     expect(body.timeline).toHaveLength(1);
     expect(body.characters.correct).toBeGreaterThan(0);
-    expect(body.consistencyBands.reduce((sum, band) => sum + band.tests, 0)).toBe(5);
+    expect(body.consistencyBands.reduce((sum, band) => sum + band.tests, 0)).toBe(3);
   });
 
   it("filters by mode", async () => {
@@ -226,7 +234,8 @@ describe("analytics", () => {
       await (await browser.get("/analytics/errors?range=all")).json(),
     ).data;
     expect(body.analysed).toBeGreaterThan(0);
-    expect(body.kinds.some((kind) => kind.kind === "substitution")).toBe(true);
+    // The typo's kind depends on where the random text puts it (a letter or a space).
+    expect(body.kinds.some((kind) => ["substitution", "insertion"].includes(kind.kind))).toBe(true);
   });
 
   it("personal bests list the best comparable result per configuration", async () => {
@@ -241,7 +250,7 @@ describe("analytics", () => {
     const body = data(typingDnaSchema).parse(
       await (await browser.get("/analytics/dna")).json(),
     ).data;
-    expect(body.tests).toBeGreaterThanOrEqual(5);
+    expect(body.tests).toBeGreaterThanOrEqual(3);
     expect(body.averageWpm).not.toBeNull();
     expect(body.improvement.direction).toBe("insufficient-data"); // all within one day
   });

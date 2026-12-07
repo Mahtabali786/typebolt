@@ -21,6 +21,20 @@ export interface NewTest {
   expiresAt: Date;
 }
 
+/** A practice drill attached to an issued test. */
+export interface IssuedExercise {
+  exerciseId: string;
+  focusKeys: string[];
+  difficultyLevel: number;
+  targetWpm: number | null;
+  targetAccuracy: number;
+}
+
+export interface IssueOptions {
+  context: "TEST" | "PRACTICE";
+  exercise?: IssuedExercise;
+}
+
 export interface CompletedAttempt {
   attemptId: string;
   userId: string;
@@ -38,6 +52,8 @@ export interface CompletedAttempt {
     bigrams: Record<string, KeyStat>;
   };
   personalRecord: { configKey: string } | null;
+  /** Drill verdict, for practice attempts. */
+  exercisePassed: boolean | null;
 }
 
 /** Bulk-merges per-key/bigram statistics into the daily aggregate with a single statement. */
@@ -74,14 +90,26 @@ async function upsertKeyPerformance(
 
 export const testsRepository = {
   /** Creates the issued test and the user's in-progress attempt together. */
-  async createIssuedTest(data: NewTest) {
+  async createIssuedTest(data: NewTest, options: IssueOptions = { context: "TEST" }) {
     const { userId, expiresAt, ...test } = data;
+    const { exercise } = options;
     return prisma.typingAttempt.create({
       data: {
         user: { connect: { id: userId } },
-        context: "TEST",
+        context: options.context,
         expiresAt,
         test: { create: test },
+        ...(exercise && {
+          exerciseAttempt: {
+            create: {
+              exercise: { connect: { id: exercise.exerciseId } },
+              focusKeys: exercise.focusKeys,
+              difficultyLevel: exercise.difficultyLevel,
+              targetWpm: exercise.targetWpm,
+              targetAccuracy: exercise.targetAccuracy,
+            },
+          },
+        }),
       },
       select: { id: true, expiresAt: true },
     });
@@ -96,8 +124,17 @@ export const testsRepository = {
         status: true,
         startedAt: true,
         expiresAt: true,
+        context: true,
         test: {
           select: { seed: true, setup: true, configKey: true, languageCode: true, mode: true },
+        },
+        exerciseAttempt: {
+          select: {
+            difficultyLevel: true,
+            targetWpm: true,
+            targetAccuracy: true,
+            exercise: { select: { slug: true } },
+          },
         },
       },
     });
@@ -132,6 +169,12 @@ export const testsRepository = {
       if (count === 0) return false; // concurrent or repeated submission
 
       await tx.typingResult.create({ data: { attemptId: data.attemptId, ...data.result } });
+      if (data.exercisePassed !== null) {
+        await tx.exerciseAttempt.update({
+          where: { attemptId: data.attemptId },
+          data: { passed: data.exercisePassed },
+        });
+      }
       await tx.attemptReplay.create({
         data: {
           attemptId: data.attemptId,
@@ -144,7 +187,9 @@ export const testsRepository = {
           data: data.mistakes.map((mistake) => ({ attemptId: data.attemptId, ...mistake })),
         });
       }
-      await upsertKeyPerformance(tx, data.userId, data.stats);
+      // Flagged runs (pasted, scripted) would corrupt the per-key picture.
+      if (data.integrityStatus === "VERIFIED")
+        await upsertKeyPerformance(tx, data.userId, data.stats);
       if (data.personalRecord) {
         await tx.personalRecord.upsert({
           where: {

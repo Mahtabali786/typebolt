@@ -72,6 +72,10 @@ SELECT pg_temp.expect_fail('Restrict: delete test with attempts', $s$DELETE FROM
 SELECT pg_temp.expect_fail('Restrict: delete season with ratings/competitions', $s$DELETE FROM seasons$s$);
 SELECT pg_temp.expect_fail('Restrict: delete language in use', $s$DELETE FROM languages$s$);
 
+SELECT pg_temp.expect_ok  ('rules coach report', $s$INSERT INTO coach_reports (id,user_id,source,summary_hash,summary,advice) VALUES ('00000000-0000-7000-8000-000000000501','00000000-0000-7000-8000-000000000001','RULES','h','{}','{}')$s$);
+SELECT pg_temp.expect_fail('AI coach report names its provider', $s$INSERT INTO coach_reports (id,user_id,source,summary_hash,summary,advice) VALUES ('00000000-0000-7000-8000-000000000502','00000000-0000-7000-8000-000000000001','AI','h','{}','{}')$s$);
+SELECT pg_temp.expect_fail('coach token counts non-negative', $s$UPDATE coach_reports SET input_tokens = -1$s$);
+
 -- Hard-delete cascade: removing alice removes all her personal data
 INSERT INTO admin_audit_logs (id,actor_id,action,target_type,target_id) VALUES ('00000000-0000-7000-8000-000000000301','00000000-0000-7000-8000-000000000001','user.suspend','user','x');
 UPDATE competitions SET host_id = '00000000-0000-7000-8000-000000000001' WHERE id = '00000000-0000-7000-8000-000000000102';
@@ -84,7 +88,7 @@ SELECT CASE WHEN
   pg_temp.fixtures('attempt_replays','attempt_id')=0 AND pg_temp.fixtures('personal_records','user_id')=0 AND
   pg_temp.fixtures('challenge_attempts','user_id')=0 AND pg_temp.fixtures('user_profiles','user_id')=0 AND
   pg_temp.fixtures('user_settings','user_id')=0 AND pg_temp.fixtures('competition_participants','user_id')=0 AND
-  pg_temp.fixtures('friendships','user_low_id')=0
+  pg_temp.fixtures('friendships','user_low_id')=0 AND pg_temp.fixtures('coach_reports','user_id')=0
   THEN 'PASS  user delete cascades personal data' ELSE 'FAIL  cascade incomplete' END;
 SELECT CASE WHEN (SELECT actor_id FROM admin_audit_logs WHERE id='00000000-0000-7000-8000-000000000301') IS NULL
   AND pg_temp.fixtures('admin_audit_logs','id')=1

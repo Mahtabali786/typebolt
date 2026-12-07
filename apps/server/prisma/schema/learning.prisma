@@ -26,6 +26,13 @@ enum ExerciseType {
   STAMINA
   NUMPAD
   CODE
+  PUNCTUATION
+  NUMBERS
+  CAPITALIZATION
+  SPEED
+  ACCURACY
+  COORDINATION
+  DAILY
 }
 
 enum LessonProgressStatus {
@@ -132,8 +139,11 @@ model ExerciseAttempt {
   /// Keys actually drilled — the adaptive choice at that moment.
   focusKeys       String[] @map("focus_keys")
   difficultyLevel Int      @default(1) @map("difficulty_level")
-  /// Verdict frozen at submission time.
-  passed          Boolean
+  /// Targets set when the drill was generated (percent; wpm null without a baseline).
+  targetWpm       Float?   @map("target_wpm")
+  targetAccuracy  Float?   @map("target_accuracy")
+  /// Verdict frozen at submission time; null until the drill is submitted.
+  passed          Boolean?
 
   attempt  TypingAttempt    @relation(fields: [attemptId], references: [id], onDelete: Cascade)
   exercise PracticeExercise @relation(fields: [exerciseId], references: [id], onDelete: Restrict)
@@ -212,4 +222,32 @@ model ChallengeAttempt {
   // Challenge history per user.
   @@index([userId, createdAt])
   @@map("challenge_attempts")
+}
+
+enum CoachSource {
+  AI
+  RULES
+}
+
+/// Advice from the typing coach. Keeps the summary hash so unchanged data isn't re-sent.
+model CoachReport {
+  id           String      @id @default(uuid(7)) @db.Uuid
+  userId       String      @map("user_id") @db.Uuid
+  source       CoachSource
+  /// Provider and model for AI reports, e.g. "anthropic" / "claude-opus-5-5".
+  provider     String?
+  model        String?
+  /// SHA-256 of the summary the advice was built from.
+  summaryHash  String      @map("summary_hash")
+  summary      Json
+  advice       Json
+  inputTokens  Int?        @map("input_tokens")
+  outputTokens Int?        @map("output_tokens")
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Latest report, and AI reports counted against the daily limit.
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("coach_reports")
 }

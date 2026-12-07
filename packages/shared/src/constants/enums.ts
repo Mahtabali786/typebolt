@@ -44,6 +44,13 @@ export const EXERCISE_TYPES = [
   "STAMINA",
   "NUMPAD",
   "CODE",
+  "PUNCTUATION",
+  "NUMBERS",
+  "CAPITALIZATION",
+  "SPEED",
+  "ACCURACY",
+  "COORDINATION",
+  "DAILY",
 ] as const;
 export type ExerciseType = (typeof EXERCISE_TYPES)[number];
 

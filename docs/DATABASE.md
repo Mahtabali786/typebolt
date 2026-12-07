@@ -192,8 +192,9 @@ Indexes and constraints:
 |---|---|
 | **Course** | The categories/tracks: Touch typing, Speed building, Punctuation & numbers, Typing code, Data entry, Transcription, Job exams, Numpad. Has `category`, `level`, `language`, `position`, `isPublished`. |
 | **Lesson** | Belongs to a course. `unit` + `position` produce "Unit 3 · lesson 3.4" without a separate Unit table. `kind` is LESSON, CHECKPOINT or EXAM (job typing exams are EXAM lessons with pass thresholds). Other fields: `newKeys` (feeds the Academy unlock grid), `focusKeys`, `targetWpm`, `targetAccuracy`, `timeLimitSeconds`. |
-| **PracticeExercise** | A *template* for generating a typing test: `type` (WEAK_KEYS, MISTAKE_PATTERNS, KEY_DRILL, WORDS, PASSAGE, STAMINA, NUMPAD, CODE) + `config` JSON for the generator. It optionally belongs to a lesson (lessons are made of exercises) and optionally references a passage. Personalised drills (weak keys) are **not** stored as exercises per user. One template generates per-user text into `TypingTest.content`, so the table doesn't grow with users. |
-| **ExerciseAttempt** (1:1 with attempt) | Links an attempt to its exercise. Records `focusKeys` actually drilled (the adaptive choice at that moment), the `difficultyLevel` used, and `passed`. |
+| **PracticeExercise** | A *template* for generating a typing test: `type` (WEAK_KEYS, MISTAKE_PATTERNS, KEY_DRILL, WORDS, PASSAGE, STAMINA, NUMPAD, CODE, and the practice modes PUNCTUATION, NUMBERS, CAPITALIZATION, SPEED, ACCURACY, COORDINATION, DAILY) + `config` JSON for the generator. It optionally belongs to a lesson (lessons are made of exercises) and optionally references a passage. Personalised drills (weak keys) are **not** stored as exercises per user. One template generates per-user text into `TypingTest.content`, so the table doesn't grow with users. |
+| **ExerciseAttempt** (1:1 with attempt) | Links an attempt to its exercise. Records the `focusKeys` actually drilled (the adaptive choice at that moment), the `difficultyLevel`, and the `targetWpm` / `targetAccuracy` set when the drill was generated. `passed` is null until submission, then frozen: judged against the targets as they were, never recomputed. Personalised drills use one built-in exercise row per mode and language (slug `practice-<mode>-<language>`), created on first use. |
+| **CoachReport** | One piece of coaching advice: `source` (AI or RULES), `provider`/`model`, `summaryHash`, the `summary` it was built from (aggregates only, see PRACTICE.md §5) and the `advice`, plus token counts. Counting AI rows per user over 24 hours enforces the daily allowance, and the hash avoids calling a provider again for unchanged data. Indexed `(user_id, created_at DESC)`; cascades with the user. |
 | **LessonProgress** | `(userId, lessonId)` status, `bestResultId`, `completedAt`. It is stored rather than derived because unlocking the next lesson checks it on every Academy page view. |
 | **DailyChallenge** | `period` (DAILY/WEEKLY) + `startsOn` date, `testConfig`, `criteria` (e.g. `{minWpm, minAccuracy}`), `xpReward`, optional passage. Covers both daily and the design's weekly challenges. |
 | **ChallengeAttempt** (1:1 with attempt, PK `(attemptId, userId)`) | `challengeId`, `userId`, `passed`. The PK is composite because Prisma requires the side of a 1:1 relation that holds the FK to be unique; `attemptId` alone is still effectively unique because the composite FK pins `userId` to the attempt's owner. `passed` is stored because it is judged against the criteria *at submission time*; editing a challenge later must not rewrite history. |
@@ -203,6 +204,7 @@ Indexes and constraints:
 - `lessons (course_id, slug)` UNIQUE for URLs. `lessons (course_id, unit, position)` UNIQUE for deterministic ordering with no ties, and it serves the course outline query.
 - `practice_exercises.slug` UNIQUE (nullable; built-in exercises are referenced by slug). `(lesson_id, position)` for a lesson's ordered exercises. `(type, language_code, is_active)` for the practice picker.
 - `exercise_attempts (exercise_id)`: completion stats per exercise.
+- `coach_reports (user_id, created_at DESC)`: the latest report and the daily AI count.
 - `lesson_progress (user_id, lesson_id)` UNIQUE: the upsert target and the per-user course outline.
 - `daily_challenges (period, starts_on)` UNIQUE: exactly one challenge per day/week.
 - `challenge_attempts (challenge_id, user_id)`: "has this user done today's challenge?" on every dashboard load. `(user_id, created_at)` for challenge history. The composite FK `(attempt_id, user_id)` → `typing_attempts (id, user_id)` guarantees `user_id` matches.
@@ -282,6 +284,7 @@ Explicitly **not** stored: level, tier, streaks, daily-goal progress, averages, 
 | Data | Policy |
 |---|---|
 | `AttemptReplay` (keystroke timing is behavioural data) | `retainUntil` is set at insert: **90 days** by default; **NULL (forever)** for personal records, ranked races and flagged attempts. A daily job deletes expired rows. |
+| `CoachReport` | Holds only the aggregate summary and the advice; deleted with the account. AI providers receive the same summary and nothing else. |
 | `AuthSession` (IP, user agent) | Deleted 30 days after expiry or revocation. |
 | `VerificationToken` | Deleted 7 days after consumption or expiry. |
 | `MatchmakingRecord` | Purged after 180 days (only operational metrics). |
@@ -313,6 +316,8 @@ Prisma has no syntax for CHECK constraints, so they are appended to the migratio
 | `typing_results_ranges` | accuracy and consistency within 0–100; wpm, raw and chars ≥ 0; duration > 0 |
 | `key_performance_counts` | `errors ≤ presses`, all counts and latency ≥ 0 |
 | `typing_goals_target_positive` | `target_value > 0` |
+| `exercise_attempts_targets` | drill target accuracy within 0–100, target wpm ≥ 0, level 1–5 |
+| `coach_reports_usage` | token counts ≥ 0; AI reports name their provider |
 | `lessons_targets` | target accuracy within 0–100; target wpm, time limit, unit and position positive |
 | `competitions_ranked_has_season` | `RANKED` ⇒ `season_id` set |
 | `competitions_round_count` | 1–9 rounds |

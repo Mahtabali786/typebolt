@@ -10,10 +10,9 @@ import { useTestPreferencesStore } from "@/stores/test-preferences-store";
 
 import { useResultSaving } from "../hooks/use-result-saving";
 import { useTypingPreferences } from "../hooks/use-typing-preferences";
+import { useTypingInput } from "../hooks/use-typing-input";
 import { useTypingSession } from "../hooks/use-typing-session";
-import { bindTypingInput } from "../lib/input-controller";
 import { isMainRowNumberCode } from "../lib/keyboard-layouts";
-import { playKeySound } from "../lib/sound";
 import { TypingSession } from "../lib/typing-session";
 import { GridBoard } from "./grid-board";
 import { QuickSettings } from "./quick-settings";
@@ -106,46 +105,13 @@ export function TypingTest() {
   }, []);
 
   // --- Input → engine ------------------------------------------------------------------
-  const blockInput = previewActive || settingsOpen;
-  useEffect(() => {
-    const element = input.current;
-    if (!element) return;
-    return bindTypingInput(element, {
-      onAction: (action) => {
-        if (blockInput) return;
-        if (action.type === "insert" && session.engine.status === "idle") onFirstInput();
-        const outcome = session.handle(action);
-        if (action.type === "insert" && preferences.soundOnKeypress) {
-          playKeySound(outcome.mistake, {
-            style: preferences.soundStyle,
-            volume: preferences.soundVolume,
-            errorSound: preferences.errorSound,
-          });
-        }
-        if (
-          action.type !== "insert" &&
-          !outcome.accepted &&
-          !session.engine.config.allowBackspace
-        ) {
-          flash("Backspace is disabled in this challenge");
-        }
-      },
-      onFlag: (flag) => {
-        session.flag(flag);
-        if (flag === "paste") flash("Pasting is not allowed in a test");
-      },
-      onComposition: setComposition,
-    });
-  }, [
-    session,
-    blockInput,
-    flash,
-    preferences.soundOnKeypress,
-    preferences.soundStyle,
-    preferences.soundVolume,
-    preferences.errorSound,
+  useTypingInput(input, session, {
+    blocked: previewActive || settingsOpen,
+    preferences,
     onFirstInput,
-  ]);
+    onComposition: setComposition,
+    flash,
+  });
 
   // --- Keyboard shortcuts --------------------------------------------------------------
   useEffect(() => {

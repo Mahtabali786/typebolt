@@ -2,5 +2,8 @@ import { Router } from "express";
 
 import { practiceController } from "./practice.controller.js";
 
-// Personalised drill generation (weak keys, mistake patterns) arrives with the practice phase.
-export const practiceRoutes = Router().get("/exercises", practiceController.listExercises);
+export const practiceRoutes = Router()
+  .get("/exercises", practiceController.listExercises)
+  .get("/profile", practiceController.profile)
+  .get("/progress", practiceController.progress)
+  .post("/sessions", practiceController.start);

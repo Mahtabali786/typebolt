@@ -122,11 +122,16 @@ Under `NODE_ENV=test` the per-IP limits are multiplied by 100, because all test 
 | `GET /analytics/personal-bests` | required | The best verified result per comparable test setup |
 | `GET /analytics/dna` | required | Typing DNA over 90 days: averages, best, strongest/weakest keys, common errors, improvement trend |
 | `POST /tests` | required | `{ setup, seed? }` → 201 `{ attemptId, seed, setup, expiresAt }`. Issued on the first keystroke so the server knows the exact text |
-| `POST /tests/:attemptId/submit` | required | `{ events, flags }` (≤ 40,000 events, 2 MB body). The server rebuilds the text from setup + seed, checks appended text against the generator, replays the log and scores it. Integrity heuristics may flag it (flagged results are saved but excluded from records). → `{ result, personalBest, integrity }`. 409 if already submitted; 422 if the log doesn't match or complete the test, or took no time |
+| `POST /tests/:attemptId/submit` | required | `{ events, flags }` (≤ 40,000 events, 2 MB body). The server rebuilds the text from setup + seed, checks appended text against the generator, replays the log and scores it. Integrity heuristics may flag it (flagged results are saved but excluded from records, analytics and key statistics). → `{ result, personalBest, integrity, practice }` (`practice` is the drill verdict, null for regular tests). 409 if already submitted; 422 if the log doesn't match or complete the test, or took no time |
 | `POST /tests/:attemptId/share` | required | Makes a verified result public (409 for flagged results) |
 | `DELETE /tests/:attemptId/share` | required | Makes it private again |
 | `GET /share/results/:attemptId` | — | The public result card: scores, test label, date and public identity only (no email, keystrokes or text). 404 unless shared, verified and the account active |
 | `GET /practice/exercises` | — | Stand-alone exercises. Filters: `type`, `difficulty`, `language`. Sort: `title`, `createdAt` |
+| `GET /practice/profile` | required | Weaknesses and recommended practice modes from verified results ([PRACTICE.md](PRACTICE.md)) |
+| `POST /practice/sessions` | required | `{ mode, language? }` → 201: a generated drill issued as a custom-text test, `{ attemptId, seed, setup, expiresAt, drill: { mode, basedOn, title, description, focusKeys, level, targets } }`. Submit it with `POST /tests/:id/submit`; the response's `practice` field holds the verdict |
+| `GET /practice/progress` | required | Drills per mode (sessions, passes, next level) and regular tests before and after the first drill |
+| `GET /coach` | required | The current coaching report. Never calls an AI provider |
+| `POST /coach/refresh` | required | Asks the AI coach (if configured, data changed, and within the daily allowance; 5/min per client); otherwise or on failure the rules coach answers. `{ advice, source: ai\|rules, summary, ai: { enabled, dailyLimit, remainingToday }, notice }` |
 | `GET /courses` | — | Published courses with lesson counts (`language`, `category`) |
 | `GET /courses/:slug` | — | A course with its published lesson outline |
 | `GET /competitions` | — | Public open lobbies (`type`), newest first |

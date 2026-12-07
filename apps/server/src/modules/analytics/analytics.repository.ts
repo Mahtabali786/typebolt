@@ -16,11 +16,19 @@ export interface Window {
   mode: TestMode | null;
 }
 
-/** Completed attempts of a user in a window, optionally for one mode. */
+/**
+ * Verified, completed regular tests of a user in a window, optionally for one mode. Flagged
+ * results never count (a pasted or scripted run would distort every average). Practice drills
+ * are excluded: their targets are deliberately off-pace (slow for accuracy, fast for speed),
+ * so they would distort speed and accuracy trends. Their keystrokes still count in the key
+ * statistics, which read key_performance.
+ */
 function attemptScope({ userId, from, to, mode }: Window): Prisma.Sql {
   return Prisma.sql`
     a.user_id = ${userId}::uuid
+    AND a.context = 'TEST'
     AND a.status = 'COMPLETED'
+    AND a.integrity_status = 'VERIFIED'
     AND a.completed_at < ${to}
     ${from ? Prisma.sql`AND a.completed_at >= ${from}` : Prisma.empty}
     ${mode ? Prisma.sql`AND t.mode = ${mode}::"TestMode"` : Prisma.empty}`;

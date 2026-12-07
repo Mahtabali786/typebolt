@@ -27,12 +27,22 @@ export interface ResultViewProps {
   label: string;
   layout: KeyboardLayout;
   onNext: () => void;
-  onRetry: () => void;
+  /** Omitted where the same text can't be replayed (practice drills are issued once). */
+  onRetry?: () => void;
   saving: SavingState;
+  nextLabel?: string;
 }
 
 /** The result of one test: headline numbers, speed over time and where the errors were. */
-export function ResultView({ result, label, layout, onNext, onRetry, saving }: ResultViewProps) {
+export function ResultView({
+  result,
+  label,
+  layout,
+  onNext,
+  onRetry,
+  saving,
+  nextLabel = "Next test",
+}: ResultViewProps) {
   const [copied, setCopied] = useState(false);
   const weak = weakestKeys(result.keyStats);
   const anyErrors = weak.some((key) => key.errorRate > 0);
@@ -71,13 +81,17 @@ export function ResultView({ result, label, layout, onNext, onRetry, saving }: R
         </div>
         <div className="flex flex-wrap gap-2">
           <Button onClick={onNext}>
-            Next test{" "}
+            {nextLabel}{" "}
             <kbd className="rounded border border-accent-fg/30 px-1 font-mono text-[11px]">tab</kbd>
           </Button>
-          <Button variant="secondary" onClick={onRetry}>
-            Retry same text{" "}
-            <kbd className="rounded border border-border px-1 font-mono text-[11px]">shift tab</kbd>
-          </Button>
+          {onRetry && (
+            <Button variant="secondary" onClick={onRetry}>
+              Retry same text{" "}
+              <kbd className="rounded border border-border px-1 font-mono text-[11px]">
+                shift tab
+              </kbd>
+            </Button>
+          )}
           <Button variant="ghost" onClick={() => void share()}>
             {copied ? "Copied" : "Copy result"}
           </Button>

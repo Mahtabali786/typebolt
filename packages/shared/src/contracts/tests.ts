@@ -3,6 +3,7 @@ import { z } from "zod";
 import { MAX_SEED } from "../constants/typing.js";
 import { testSetupSchema } from "../text/setup.js";
 import { isoDateTime } from "./api.js";
+import { practiceOutcomeSchema } from "./practice.js";
 
 /** Test issuing, submission and sharing (docs/API.md). */
 
@@ -79,6 +80,8 @@ export const submittedTestSchema = z.object({
       .nullable(),
   }),
   integrity: z.object({ status: z.enum(INTEGRITY_STATUSES), flags: z.array(z.string()) }),
+  /** The drill verdict, for practice sessions; null for regular tests. */
+  practice: practiceOutcomeSchema.nullable(),
 });
 export type SubmittedTest = z.infer<typeof submittedTestSchema>;
 
