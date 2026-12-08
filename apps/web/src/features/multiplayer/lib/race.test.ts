@@ -28,6 +28,7 @@ const room = (patch: Partial<RoomState>): RoomState => ({
   reason: null,
   autoStartAt: null,
   nextCode: null,
+  preview: null,
   ...patch,
 });
 

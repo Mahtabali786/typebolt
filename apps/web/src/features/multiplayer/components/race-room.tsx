@@ -1,13 +1,14 @@
 "use client";
 
-import { graphemes, RACE_LIMITS } from "@typinglab/shared";
+import { graphemes, LANGUAGES, RACE_LIMITS } from "@typinglab/shared";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 
 import { Alert } from "@/components/ui/alert";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { cx } from "@/lib/cx";
 import { useAuth } from "@/features/auth/api";
 import { IssuedTestRunner } from "@/features/typing/components/issued-test-runner";
 import type { GhostCursor } from "@/features/typing/components/typing-surface";
@@ -28,7 +29,6 @@ import {
   racerCursors,
   type RacePhase,
 } from "../lib/race";
-import { PlayerList } from "./player-list";
 import { RaceResults } from "./race-results";
 import { useRacerCursors } from "../lib/view-prefs";
 import { RaceTrack } from "./race-track";
@@ -38,7 +38,7 @@ function InviteLink({ code }: { code: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="flex flex-wrap items-center gap-3">
-      <span className="font-mono text-2xl font-semibold tracking-[0.3em]">{code}</span>
+      <span className="font-mono text-sm font-semibold tracking-[0.2em]">{code}</span>
       <Button
         variant="secondary"
         onClick={() => {
@@ -59,12 +59,6 @@ function InviteLink({ code }: { code: string }) {
 }
 
 const RACE_AUTO_START_SECONDS = RACE_LIMITS.publicAutoStartMs / 1000;
-
-const VISIBILITY_LABELS = {
-  PUBLIC: "Public room",
-  PRIVATE: "Private room",
-  MATCH: "Matched race",
-} as const;
 
 /** The countdown, then the elapsed race time and the time left, on the server's clock. */
 function RaceClock({
@@ -99,6 +93,61 @@ function RaceClock({
         <span className="font-semibold text-fg">{formatRaceClock(phase.remainingMs)}</span>
       </span>
     </p>
+  );
+}
+
+function Chip({ children }: { children: ReactNode }) {
+  return (
+    <span className="rounded-full border border-border bg-surface px-2.5 py-0.5 text-xs text-fg-muted">
+      {children}
+    </span>
+  );
+}
+
+/**
+ * The race text while the room waits, blurred like an unfocused test. Clicking it marks the
+ * player ready (a public room then starts at once if everyone is).
+ */
+function PreviewText({
+  text,
+  ready,
+  pending,
+  onToggle,
+}: {
+  text: string | null;
+  ready: boolean;
+  pending: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      disabled={pending}
+      aria-pressed={ready}
+      className="relative w-full rounded-(--radius-card) py-2 text-start"
+    >
+      <p
+        aria-hidden="true"
+        className="line-clamp-3 font-mono text-2xl leading-[1.75] text-fg-subtle blur-[3px] select-none"
+      >
+        {text ?? "Picking the race text for everyone in the room…"}
+      </p>
+      <span className="absolute inset-0 flex items-center justify-center">
+        <span
+          className={cx(
+            "rounded-full border px-4 py-2 text-sm shadow-sm",
+            ready
+              ? "border-success/50 bg-surface text-success"
+              : "border-border bg-surface text-fg",
+          )}
+        >
+          {ready
+            ? "You're ready. Typing starts at GO"
+            : "Click here to get ready. Typing starts at GO"}
+        </span>
+      </span>
+    </button>
   );
 }
 
@@ -165,71 +214,75 @@ export function RaceRoomView({ code }: { code: string }) {
 
   const meInRoom = room.players.find((player) => player.username === me);
   const isHost = meInRoom?.isHost === true;
+  const host = room.players.find((player) => player.isHost);
+  const language = LANGUAGES[room.settings.language].name;
+  const title =
+    room.visibility === "MATCH"
+      ? "Ranked race"
+      : room.visibility === "PUBLIC"
+        ? `Room of ${host?.displayName ?? "…"}`
+        : "Private room";
+  const seated = room.players.filter((player) => player.outcome !== "LEFT").length;
+  const enough = seated >= 2;
+  const canStart = isHost && room.visibility !== "MATCH" && phase.kind === "lobby" && enough;
+
+  const statusText =
+    phase.kind === "lobby"
+      ? lobbyStatus(room, now, isHost)
+      : phase.kind === "countdown"
+        ? "Get ready"
+        : phase.kind === "racing"
+          ? "Racing"
+          : phase.kind === "finished"
+            ? "Finished"
+            : "Cancelled";
+
   const header = (
-    <div className="flex flex-wrap items-center justify-between gap-4">
-      {room.visibility === "MATCH" ? (
-        <span className="font-mono text-2xl font-semibold tracking-[0.3em]">{room.code}</span>
-      ) : (
-        <InviteLink code={room.code} />
-      )}
-      <div className="flex items-center gap-3 text-sm text-fg-muted">
-        {status === "offline" && <span className="text-warning">Reconnecting…</span>}
-        <span>{VISIBILITY_LABELS[room.visibility]}</span>
-        <Button
-          variant="ghost"
-          pending={pending === "leave"}
+    <div className="flex flex-col gap-3 border-b border-border pb-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="text-xl font-bold tracking-tight">
+            {title} · {language}
+          </h1>
+          <Chip>
+            {room.settings.text === "passage"
+              ? "Prose passage"
+              : `${String(room.settings.wordCount)} words`}
+          </Chip>
+          <Chip>up to {room.maxPlayers} players</Chip>
+          {status === "offline" && <span className="text-xs text-warning">Reconnecting…</span>}
+        </div>
+        <button
+          type="button"
+          disabled={pending === "leave"}
           onClick={() => {
             void run("leave", (actions) => actions.leave()).then(() => {
               router.push("/race");
             });
           }}
+          className="text-sm text-accent hover:underline"
         >
-          Leave
-        </Button>
+          Back to lobby
+        </button>
       </div>
-    </div>
-  );
-
-  if (phase.kind === "lobby") {
-    const enough = room.players.length >= 2;
-    const publicRoom = room.visibility === "PUBLIC";
-    return (
-      <div className="flex flex-col gap-6">
-        {header}
-        <div
-          role="status"
-          aria-live="polite"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-(--radius-card) border border-border bg-surface px-4 py-3"
-        >
-          <span className="font-semibold">{lobbyStatus(room, now, isHost)}</span>
-          <span className="text-sm text-fg-muted">
-            {room.players.length} / {room.maxPlayers} players
-            {publicRoom &&
-              ` · starts ${String(Math.round(RACE_AUTO_START_SECONDS))} s after the 2nd player joins`}
+      <div
+        role="status"
+        aria-live="polite"
+        className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm"
+      >
+        <span className="flex items-baseline gap-3">
+          <span className="font-semibold">{statusText}</span>
+          <span className="text-fg-muted tabular-nums">
+            {seated} / {room.maxPlayers} players
           </span>
-        </div>
-        <RoomSettings
-          room={room}
-          editable={isHost && room.visibility === "PRIVATE"}
-          onChange={(settings, maxPlayers) => {
-            void run("settings", (actions) => actions.settings(settings, maxPlayers));
-          }}
-        />
-        <PlayerList players={room.players} maxPlayers={room.maxPlayers} me={me} view="lobby" />
-        <div className="flex flex-wrap items-center gap-3">
-          <Button
-            variant={meInRoom?.ready ? "secondary" : "primary"}
-            pending={pending === "ready"}
-            onClick={() => {
-              void run("ready", (actions) => actions.ready(!meInRoom?.ready));
-            }}
-          >
-            {meInRoom?.ready ? "Not ready" : "I'm ready"}
-          </Button>
-          {isHost && room.visibility === "PRIVATE" && (
+        </span>
+        <span className="flex flex-wrap items-center gap-2">
+          {room.visibility === "PRIVATE" && phase.kind === "lobby" && (
+            <InviteLink code={room.code} />
+          )}
+          {canStart && (
             <Button
               pending={pending === "start"}
-              disabled={!enough}
               onClick={() => {
                 void run("start", (actions) => actions.start());
               }}
@@ -237,18 +290,49 @@ export function RaceRoomView({ code }: { code: string }) {
               Start race
             </Button>
           )}
-          <p className="text-sm text-fg-muted">
-            {!enough
-              ? publicRoom
-                ? "Anyone can join until the race starts."
-                : "Share the invite link to race a friend."
-              : publicRoom
-                ? "If everyone is ready sooner, the race starts at once."
-                : isHost
-                  ? "Start whenever you like. Readiness is a signal, not a requirement."
-                  : "Let the host know you're ready."}
-          </p>
-        </div>
+          {room.visibility === "PUBLIC" && phase.kind === "lobby" && (
+            <Chip>Starts {RACE_AUTO_START_SECONDS} s after the 2nd player joins</Chip>
+          )}
+          {room.visibility === "MATCH" && <Chip>Rated</Chip>}
+        </span>
+      </div>
+    </div>
+  );
+
+  if (phase.kind === "lobby") {
+    return (
+      <div className="flex flex-col gap-6">
+        {header}
+        <RaceTrack players={room.players} me={me} racing={false} />
+        <PreviewText
+          text={room.preview}
+          ready={meInRoom?.ready === true}
+          pending={pending === "ready"}
+          onToggle={() => {
+            void run("ready", (actions) => actions.ready(!meInRoom?.ready));
+          }}
+        />
+        <p className="text-center text-xs text-fg-muted">
+          {room.visibility === "PUBLIC"
+            ? "Anyone can join until the race starts. If everyone is ready sooner, it starts at once."
+            : isHost
+              ? "Share the link. You can start as soon as 2 players are in."
+              : "The host starts the race."}
+        </p>
+        {isHost && room.visibility === "PRIVATE" && (
+          <details className="text-sm">
+            <summary className="cursor-pointer text-fg-muted select-none">Room settings</summary>
+            <div className="mt-3">
+              <RoomSettings
+                room={room}
+                editable
+                onChange={(settings, maxPlayers) => {
+                  void run("settings", (actions) => actions.settings(settings, maxPlayers));
+                }}
+              />
+            </div>
+          </details>
+        )}
         {actionError && <Alert tone="error">{actionError}</Alert>}
       </div>
     );

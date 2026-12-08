@@ -12,7 +12,7 @@ import { useRacerCursors, useTrackMode, useWideScreen, type TrackMode } from "..
 const MODES: readonly { value: TrackMode; label: string }[] = [
   { value: "auto", label: "Auto" },
   { value: "lanes", label: "Lanes" },
-  { value: "compact", label: "Compact" },
+  { value: "compact", label: "Text only" },
 ];
 /** Auto shows lanes up to this many racers on a wide screen, and one shared bar beyond it. */
 const AUTO_LANES_MAX = 8;
@@ -91,6 +91,8 @@ function Lane({ player, me, racing }: { player: RacePlayer; me: boolean; racing:
           <span className="text-warning">Unverified</span>
         ) : left ? (
           "Left"
+        ) : !racing && player.ready ? (
+          <span className="font-medium text-success">Ready</span>
         ) : (
           <>
             <span className="text-lg font-semibold text-fg">{player.wpm}</span> wpm
@@ -181,16 +183,23 @@ export function RaceTrack({ players, me, racing }: RaceTrackProps) {
   return (
     <section aria-label="Racers" className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-end gap-3">
-        <label className="flex items-center gap-1.5 text-xs text-fg-muted">
-          <input
-            type="checkbox"
-            checked={cursors === "on"}
-            onChange={(event) => {
-              setCursors(event.target.checked ? "on" : "off");
-            }}
-          />
-          Cursors in the text
-        </label>
+        <button
+          type="button"
+          aria-pressed={cursors === "on"}
+          title="Shows the closest racers as cursors in the text"
+          onClick={() => {
+            setCursors(cursors === "on" ? "off" : "on");
+          }}
+          className={cx(
+            "rounded-full border px-3 py-1 text-xs font-medium",
+            cursors === "on"
+              ? "border-accent/40 bg-accent-soft text-accent"
+              : "border-border text-fg-muted hover:text-fg",
+          )}
+        >
+          Cursors
+        </button>
+        <span className="text-xs text-fg-subtle">lanes</span>
         <SegmentedControl label="Track layout" options={MODES} value={mode} onChange={choose} />
       </div>
       {lanes ? (

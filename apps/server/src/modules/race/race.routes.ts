@@ -1,4 +1,9 @@
-import { paginationQuerySchema, roomCodeSchema, uuidParam } from "@typinglab/shared";
+import {
+  paginationQuerySchema,
+  roomCodeSchema,
+  uuidParam,
+  type RaceLiveStats,
+} from "@typinglab/shared";
 import { Router } from "express";
 import { z } from "zod";
 
@@ -6,6 +11,7 @@ import { HttpError } from "../../utils/http-error.js";
 import { handle } from "../../utils/http/handler.js";
 import { raceHistory, raceResult } from "./race.history.js";
 import { getRaceService } from "./race.instance.js";
+import { racesPlayed } from "./race.stats.js";
 
 // Mounted at /races. Live rooms are joined and played over Socket.IO; these are read-only.
 export const raceRoutes = Router()
@@ -17,13 +23,20 @@ export const raceRoutes = Router()
     "/live",
     handle(
       {},
-      () =>
+      (): RaceLiveStats =>
         getRaceService()?.liveStats() ?? {
           online: 0,
           racing: { races: 0, players: 0 },
           waiting: 0,
+          faces: [],
+          races: [],
+          waitingByLanguage: {},
         },
     ),
+  )
+  .get(
+    "/played",
+    handle({}, () => racesPlayed()),
   )
   .get(
     "/history",

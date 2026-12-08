@@ -97,33 +97,70 @@ export class RaceService {
 
   // --- Queries -------------------------------------------------------------------------------
 
+  /**
+   * Rooms waiting for players. Link-only rooms are listed too, as in a lobby where you can
+   * see them, but without their code or host: only the invitation link opens them.
+   */
   publicRooms(): PublicRoomSummary[] {
     const now = this.now();
-    return this.registry.publicRooms().map((room) => ({
-      code: room.code,
-      host: room.players.get(room.hostId)?.displayName ?? "",
-      players: room.active().length,
-      maxPlayers: room.maxPlayers,
-      state: room.state,
-      settings: room.settings,
-      startsInMs: room.autoStartAt === null ? null : Math.max(0, room.autoStartAt - now),
-    }));
+    return this.registry.waitingRooms().map((room) => {
+      const open = room.visibility === "PUBLIC";
+      const host = open ? room.players.get(room.hostId) : undefined;
+      return {
+        code: open ? room.code : null,
+        visibility: open ? ("PUBLIC" as const) : ("PRIVATE" as const),
+        host: host?.displayName ?? "",
+        hostAvatarUrl: host?.avatarUrl ?? null,
+        players: room.active().length,
+        maxPlayers: room.maxPlayers,
+        state: room.state,
+        settings: room.settings,
+        startsInMs: room.autoStartAt === null ? null : Math.max(0, room.autoStartAt - now),
+      };
+    });
   }
 
   /** Who is online, racing and waiting right now (the lobby header). */
   liveStats(): RaceLiveStats {
-    let races = 0;
+    const now = this.now();
+    const face = (player: Player) => ({ name: player.displayName, avatarUrl: player.avatarUrl });
+    const faces: RaceLiveStats["faces"] = [];
+    const races: RaceLiveStats["races"] = [];
+    const waitingByLanguage: Record<string, number> = {};
     let racing = 0;
     let waiting = 0;
     for (const room of this.registry.all()) {
+      const players = room.active();
+      const listed = room.visibility === "PUBLIC";
       if (room.state === "COUNTDOWN" || room.state === "IN_PROGRESS") {
-        races += 1;
-        racing += room.active().length;
-      } else if (room.visibility === "PUBLIC" && isLobbyState(room.state)) {
-        waiting += room.active().length;
+        racing += players.length;
+        races.push({
+          language: room.settings.language,
+          visibility: room.visibility,
+          players: players.length,
+          elapsedMs:
+            room.state === "IN_PROGRESS" && room.startsAt !== null
+              ? Math.max(0, now - room.startsAt)
+              : null,
+          faces: listed ? players.map(face) : [],
+        });
+      } else if (listed && isLobbyState(room.state)) {
+        waiting += players.length;
+        waitingByLanguage[room.settings.language] =
+          (waitingByLanguage[room.settings.language] ?? 0) + players.length;
+      } else {
+        continue;
       }
+      if (listed) faces.push(...players.map(face));
     }
-    return { online: this.broadcast.online(), racing: { races, players: racing }, waiting };
+    return {
+      online: this.broadcast.online(),
+      racing: { races: races.length, players: racing },
+      waiting,
+      faces: faces.slice(0, 12),
+      races,
+      waitingByLanguage,
+    };
   }
 
   /** Every room still open or running, for staff monitoring (usernames only). */
@@ -195,7 +232,28 @@ export class RaceService {
     );
     this.registry.add(room);
     this.seat(room, userId);
+    this.prepareText(room);
     return this.publish(room);
+  }
+
+  /**
+   * Picks the race text while the room waits, so everyone can read it before the start (and
+   * the countdown needn't). A settings change invalidates it and picks again; a pick that
+   * arrives after that, or after the countdown began, is dropped.
+   */
+  private prepareText(room: RaceRoom): void {
+    const version = ++room.textVersion;
+    room.pendingText = null;
+    this.chooseText(room).then(
+      (text) => {
+        if (room.textVersion !== version || !isLobbyState(room.state)) return;
+        room.pendingText = text;
+        this.publish(room);
+      },
+      (error: unknown) => {
+        logger.warn("Could not prepare the race text", { code: room.code, error: String(error) });
+      },
+    );
   }
 
   /** Whether the user and anyone in the room have blocked one another. */
@@ -397,6 +455,7 @@ export class RaceService {
     for (const player of room.active()) player.ready = false;
     room.syncReadiness(this.now());
     await raceRepository.updateSettings(room.competitionId, { ...room.settings, maxPlayers });
+    if (Object.keys(changes).length > 0) this.prepareText(room);
     return this.publish(room);
   }
 
@@ -491,7 +550,8 @@ export class RaceService {
       room.startsAt + (this.timings.raceMsOverride ?? room.settings.timeLimitSeconds * 1000);
     this.publish(room);
 
-    const text = await this.chooseText(room);
+    // The text everyone has been reading in the lobby, or a fresh one (matched races).
+    const text = room.pendingText ?? (await this.chooseText(room));
     const players = room.active();
     // Each player gets their own attempt for the same text; the countdown covers issuing.
     const issued = await Promise.all(

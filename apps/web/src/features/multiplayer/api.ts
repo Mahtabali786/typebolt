@@ -4,6 +4,7 @@ import {
   publicRoomSummarySchema,
   raceHistoryItemSchema,
   raceLiveStatsSchema,
+  racesPlayedSchema,
   raceResultSchema,
 } from "@typinglab/shared";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -15,6 +16,7 @@ import { apiPage, apiRequest } from "@/lib/api-client";
 export const raceKeys = {
   publicRooms: ["races", "public"] as const,
   live: ["races", "live"] as const,
+  played: ["races", "played"] as const,
   history: (page: number) => ["races", "history", page] as const,
   result: (id: string) => ["races", "result", id] as const,
 };
@@ -56,5 +58,14 @@ export function useRaceResult(competitionId: string) {
     enabled: isAuthenticated,
     queryFn: ({ signal }) =>
       apiRequest(`/races/results/${competitionId}`, raceResultSchema, { signal }),
+  });
+}
+
+/** Finished races per language (the server caches it for a minute). */
+export function useRacesPlayed() {
+  return useQuery({
+    queryKey: raceKeys.played,
+    queryFn: ({ signal }) => apiRequest("/races/played", racesPlayedSchema, { signal }),
+    refetchInterval: 60_000,
   });
 }

@@ -751,8 +751,12 @@ describe("public rooms and rematches", () => {
     const assignments = (["host", "bob", "eve"] as const).map((name) =>
       next(user(name).socket, "race:assignment"),
     );
-    await next(user("host").socket, "room:state", stateIs("COUNTDOWN"));
-    expect(await Promise.all(assignments)).toHaveLength(3);
+    const countdown = await next(user("host").socket, "room:state", stateIs("COUNTDOWN"));
+    const issued = await Promise.all(assignments);
+    expect(issued).toHaveLength(3);
+    // Everyone read the race's text in the lobby: it is the text they race on.
+    expect(countdown.preview).toBeTruthy();
+    for (const assignment of issued) expect(assignment.setup.customText).toBe(countdown.preview);
     const stats = (
       (await (await user("ann").http.get("/races/live")).json()) as {
         data: { online: number; racing: { races: number; players: number } };
@@ -768,6 +772,16 @@ describe("public rooms and rematches", () => {
   it("lets the host start a private room without waiting for readiness, then rematch", async () => {
     const room = ok(await user("host").socket.emitWithAck("room:create", {}));
     ok(await user("bob").socket.emitWithAck("room:join", { code: room.code }));
+    // Link-only rooms are listed in the lobby, but without their code or host.
+    const lobby = (
+      (await (await user("ann").http.get("/races/public")).json()) as {
+        data: { code: string | null; visibility: string; host: string }[];
+      }
+    ).data;
+    expect(lobby).toContainEqual(
+      expect.objectContaining({ visibility: "PRIVATE", code: null, host: "" }),
+    );
+    expect(lobby.some((listed) => listed.code === room.code)).toBe(false);
     // Nobody is ready: the host can still start, and a guest still can't.
     expect(await user("bob").socket.emitWithAck("room:start", {})).toMatchObject({
       ok: false,
@@ -781,6 +795,13 @@ describe("public rooms and rematches", () => {
     const finished = next(user("bob").socket, "room:state", stateIs("FINISHED"), 15_000);
     ok(await user("host").socket.emitWithAck("room:start", {}));
     await finished;
+    const played = (
+      (await (await user("ann").http.get("/races/played")).json()) as {
+        data: { total: { today: number }; languages: { language: string; today: number }[] };
+      }
+    ).data;
+    expect(played.total.today).toBeGreaterThanOrEqual(1);
+    expect(played.languages.find((row) => row.language === "en")?.today).toBeGreaterThanOrEqual(1);
 
     // Bob reopens the room; the host sees its code and follows him into the same one.
     const offered = next(user("host").socket, "room:state", (state) => state.nextCode !== null);

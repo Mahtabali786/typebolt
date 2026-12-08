@@ -150,6 +150,11 @@ export interface RoomState {
   autoStartAt: number | null;
   /** After the race: the room someone opened to race again with the same settings. */
   nextCode: string | null;
+  /**
+   * The race text, shown to everyone while the room waits (the same text the race will use).
+   * Null until the server has picked it, and in matched races.
+   */
+  preview: string | null;
 }
 
 /** The private part of a race: this player's issued test (same text for everyone). */
@@ -243,8 +248,12 @@ export type RaceResult = z.infer<typeof raceResultSchema>;
 
 /** `GET /races/public`: open public rooms, for the lobby list. */
 export const publicRoomSummarySchema = z.object({
-  code: z.string(),
+  /** Null for link-only rooms: they are listed, but only their invitation link opens them. */
+  code: z.string().nullable(),
+  visibility: z.enum(ROOM_VISIBILITIES),
+  /** Empty for link-only rooms. */
   host: z.string(),
+  hostAvatarUrl: z.string().nullable(),
   players: z.number().int(),
   maxPlayers: z.number().int(),
   state: z.enum(RACE_STATES),
@@ -254,8 +263,26 @@ export const publicRoomSummarySchema = z.object({
 });
 export type PublicRoomSummary = z.infer<typeof publicRoomSummarySchema>;
 
+const raceFaceSchema = z.object({ name: z.string(), avatarUrl: z.string().nullable() });
+export type RaceFace = z.infer<typeof raceFaceSchema>;
+
 /** `GET /races/live`: what is happening right now, for the lobby header. */
 export const raceLiveStatsSchema = z.object({
+  /** Players in public rooms and public races (they are already listed there). */
+  faces: z.array(raceFaceSchema),
+  /** Races counting down or running. Faces only for public races. */
+  races: z.array(
+    z.object({
+      language: languageCodeSchema,
+      visibility: z.enum(["PUBLIC", "PRIVATE", "MATCH"]),
+      players: z.number().int(),
+      /** Milliseconds since the start; null during the countdown. */
+      elapsedMs: z.number().int().nullable(),
+      faces: z.array(raceFaceSchema),
+    }),
+  ),
+  /** Players waiting in open public rooms, per language. */
+  waitingByLanguage: z.record(z.string(), z.number().int()),
   /** Signed-in players connected right now. */
   online: z.number().int(),
   /** Races counting down or running, and the players in them. */
@@ -264,6 +291,20 @@ export const raceLiveStatsSchema = z.object({
   waiting: z.number().int(),
 });
 export type RaceLiveStats = z.infer<typeof raceLiveStatsSchema>;
+
+const playedCountsSchema = z.object({
+  today: z.number().int(),
+  yesterday: z.number().int(),
+  last7Days: z.number().int(),
+  last30Days: z.number().int(),
+});
+
+/** `GET /races/played`: finished races per language (UTC days; today counts so far). */
+export const racesPlayedSchema = z.object({
+  total: playedCountsSchema,
+  languages: z.array(playedCountsSchema.extend({ language: z.string() })),
+});
+export type RacesPlayed = z.infer<typeof racesPlayedSchema>;
 
 export const RACE_ERROR_CODES = [
   "UNAUTHORIZED",

@@ -82,6 +82,13 @@ export class RoomRegistry {
     );
   }
 
+  /** Public and link-only rooms still waiting for players (the lobby's "Join now" list). */
+  waitingRooms(): RaceRoom[] {
+    return [...this.rooms.values()]
+      .filter((room) => room.visibility !== "MATCH" && isLobbyState(room.state))
+      .sort((a, b) => a.touchedAt - b.touchedAt);
+  }
+
   all(): RaceRoom[] {
     return [...this.rooms.values()];
   }

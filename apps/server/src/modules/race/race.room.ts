@@ -70,6 +70,10 @@ export class RaceRoom {
   startsAt: number | null = null;
   endsAt: number | null = null;
   text: RaceText | null = null;
+  /** The text picked while the room waits, shown to everyone and used by the race. */
+  pendingText: Omit<RaceText, "expiresAt"> | null = null;
+  /** Bumped whenever the pending text is invalidated (a settings change), so a late pick is dropped. */
+  textVersion = 0;
   standings: RaceStanding[] | null = null;
   /** Ranked races, once rated: each player's rating after the race and the change. */
   ratings = new Map<string, { after: number; delta: number }>();
@@ -313,6 +317,7 @@ export class RaceRoom {
       reason: this.reason,
       autoStartAt: this.autoStartAt,
       nextCode: this.nextCode,
+      preview: this.visibility === "MATCH" ? null : (this.pendingText?.setup.customText ?? null),
     };
   }
 }
