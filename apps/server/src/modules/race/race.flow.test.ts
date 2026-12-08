@@ -303,6 +303,10 @@ describe("a two-player race", () => {
     expect(joined.state).toBe("COUNTDOWN");
     expect(joined.startsAt).not.toBeNull();
     expect(joined.players.map((player) => player.character)).toEqual(["runner", "runner"]);
+    expect(joined.players.map((player) => player.effect)).toEqual([
+      "particle-dissolve",
+      "particle-dissolve",
+    ]);
     ok(await user("bob").socket.emitWithAck("room:leave", {}));
     ok(await user("host").socket.emitWithAck("room:leave", {}));
 

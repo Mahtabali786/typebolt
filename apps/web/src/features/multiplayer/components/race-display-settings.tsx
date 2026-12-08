@@ -8,6 +8,7 @@ import {
   MotionSection,
   RaceSection,
 } from "@/features/typing/components/look-settings";
+import { EffectsSection } from "@/features/typing/components/effects-settings";
 import { useTypingPreferences } from "@/features/typing/hooks/use-typing-preferences";
 
 /**
@@ -77,6 +78,7 @@ export function RaceDisplaySettings() {
             <FontSection value={look} update={update} />
             <CaretSection value={look} update={update} />
             <MotionSection value={look} update={update} />
+            <EffectsSection value={look} update={update} />
             <RaceSection value={look} update={update} />
           </div>
         </div>

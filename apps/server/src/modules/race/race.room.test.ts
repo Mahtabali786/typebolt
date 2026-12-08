@@ -10,6 +10,7 @@ const profile = (name: string): PlayerProfile => ({
   displayName: name,
   avatarUrl: null,
   character: "runner",
+  effect: "particle-dissolve",
 });
 
 const room = (maxPlayers = 3) =>

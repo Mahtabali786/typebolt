@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { RACE_STATES } from "../race/state.js";
 import { testSetupSchema } from "../text/setup.js";
-import type { RaceCharacter } from "./typing-display.js";
+import type { RaceCharacter, RaceEffect } from "./typing-display.js";
 import { engineEventSchema } from "./tests.js";
 import { languageCodeSchema } from "./typing.js";
 
@@ -150,6 +150,8 @@ export interface RacePlayer {
   rating: { after: number; delta: number } | null;
   /** The character the player races as (their choice in Settings → Typing → Race). */
   character: RaceCharacter;
+  /** The typing effect rivals see where this player's caret passes (their own choice). */
+  effect: RaceEffect;
 }
 
 export interface RoomState {

@@ -71,6 +71,37 @@ export type RaceCharacter = (typeof RACE_CHARACTERS)[number];
 export const RACE_ANIMATIONS = ["smooth", "bouncy", "minimal"] as const;
 export type RaceAnimation = (typeof RACE_ANIMATIONS)[number];
 
+/**
+ * How a correctly typed character leaves: it is drawn on an overlay and animated away while
+ * the typed character settles back in underneath. Purely visual: the text, the caret, the
+ * scores and the timing never depend on it.
+ */
+export const TYPING_EFFECTS = [
+  "particle-dissolve",
+  "mini-explosion",
+  "smoke-fade",
+  "glitch",
+  "liquid-splash",
+  "shrink-fade",
+  "fold-collapse",
+  "fly-away",
+  "magnetic-pull",
+  "rotation-fade",
+  "vertical-drop",
+] as const;
+export type TypingEffect = (typeof TYPING_EFFECTS)[number];
+
+/** Motion on the typed character itself: pop (the classic), bounce, a wave, a glow, an impact. */
+export const KEYSTROKE_EFFECTS = ["pop", "bounce", "wave", "glow", "impact", "none"] as const;
+export type KeystrokeEffect = (typeof KEYSTROKE_EFFECTS)[number];
+
+/**
+ * The effect other racers see on a player's characters: their chosen effect, "random" (each
+ * character's effect then follows from its position, so every screen shows the same one) or
+ * "none" when they turned effects off.
+ */
+export type RaceEffect = TypingEffect | "random" | "none";
+
 /** Playful: springy, bouncy. Calm: short eases. Off: no animation (also forced by reduced motion). */
 export const MOTION_LEVELS = ["playful", "calm", "off"] as const;
 export type MotionLevel = (typeof MOTION_LEVELS)[number];
@@ -79,7 +110,13 @@ export const TYPING_DISPLAY_LIMITS = {
   fontSize: { min: 16, max: 40 },
   lineHeight: { min: 1.3, max: 2.4 },
   visibleLines: { min: 2, max: 6 },
+  /** Typing effects, in percent: speed of the animation, how far it goes, how many particles. */
+  typingEffectSpeed: { min: 50, max: 200 },
+  typingEffectIntensity: { min: 10, max: 100 },
+  particleDensity: { min: 0, max: 100 },
 } as const;
+
+const L = TYPING_DISPLAY_LIMITS;
 
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 
@@ -122,6 +159,26 @@ const fields = {
   raceTrail: z.boolean(),
   raceDust: z.boolean(),
   raceSpeedLines: z.boolean(),
+  /** Typing effects on or off (they also stop with motion off). */
+  typingEffects: z.boolean(),
+  typingEffect: z.enum(TYPING_EFFECTS),
+  /** A different effect for every character, picked from all of them. */
+  typingEffectRandom: z.boolean(),
+  typingEffectSpeed: z.number().int().min(L.typingEffectSpeed.min).max(L.typingEffectSpeed.max),
+  typingEffectIntensity: z
+    .number()
+    .int()
+    .min(L.typingEffectIntensity.min)
+    .max(L.typingEffectIntensity.max),
+  particleDensity: z.number().int().min(L.particleDensity.min).max(L.particleDensity.max),
+  keystrokeEffect: z.enum(KEYSTROKE_EFFECTS),
+  /**
+   * Gentle effects (reduced motion): characters fade where they are, with no movement or
+   * particles. Always applied when the system asks for reduced motion.
+   */
+  gentleEffects: z.boolean(),
+  /** Show other racers' effects where their carets pass in a race. */
+  rivalEffects: z.boolean(),
 };
 
 export type TypingDisplay = { [K in keyof typeof fields]: z.output<(typeof fields)[K]> };
@@ -149,6 +206,15 @@ export const DEFAULT_TYPING_DISPLAY: TypingDisplay = {
   raceTrail: true,
   raceDust: true,
   raceSpeedLines: true,
+  typingEffects: true,
+  typingEffect: "particle-dissolve",
+  typingEffectRandom: false,
+  typingEffectSpeed: 100,
+  typingEffectIntensity: 60,
+  particleDensity: 50,
+  keystrokeEffect: "pop",
+  gentleEffects: false,
+  rivalEffects: true,
 };
 
 const d = DEFAULT_TYPING_DISPLAY;
@@ -178,9 +244,24 @@ export const typingDisplaySchema = z
     raceTrail: fields.raceTrail.catch(d.raceTrail),
     raceDust: fields.raceDust.catch(d.raceDust),
     raceSpeedLines: fields.raceSpeedLines.catch(d.raceSpeedLines),
+    typingEffects: fields.typingEffects.catch(d.typingEffects),
+    typingEffect: fields.typingEffect.catch(d.typingEffect),
+    typingEffectRandom: fields.typingEffectRandom.catch(d.typingEffectRandom),
+    typingEffectSpeed: fields.typingEffectSpeed.catch(d.typingEffectSpeed),
+    typingEffectIntensity: fields.typingEffectIntensity.catch(d.typingEffectIntensity),
+    particleDensity: fields.particleDensity.catch(d.particleDensity),
+    keystrokeEffect: fields.keystrokeEffect.catch(d.keystrokeEffect),
+    gentleEffects: fields.gentleEffects.catch(d.gentleEffects),
+    rivalEffects: fields.rivalEffects.catch(d.rivalEffects),
   })
   .catch(d);
 
 /** A change to some fields (strict: unknown or invalid fields are rejected, not repaired). */
 export const typingDisplayPatchSchema = z.object(fields).partial().strict();
 export type TypingDisplayPatch = z.infer<typeof typingDisplayPatchSchema>;
+
+/** The effect a player's rivals see on their characters (see `RaceEffect`). */
+export function raceEffectOf(display: TypingDisplay): RaceEffect {
+  if (!display.typingEffects) return "none";
+  return display.typingEffectRandom ? "random" : display.typingEffect;
+}

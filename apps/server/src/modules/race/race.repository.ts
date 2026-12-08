@@ -1,4 +1,9 @@
-import { typingDisplaySchema, type RaceSettings, type RaceStanding } from "@typinglab/shared";
+import {
+  raceEffectOf,
+  typingDisplaySchema,
+  type RaceSettings,
+  type RaceStanding,
+} from "@typinglab/shared";
 
 import { prisma } from "../../services/database.js";
 import type { PlayerProfile } from "./race.room.js";
@@ -20,14 +25,17 @@ export const raceRepository = {
         settings: { select: { display: true } },
       },
     });
+    // The stored display document is repaired field by field: never a broken race.
+    const display = user && typingDisplaySchema.parse(user.settings?.display ?? null);
     return (
-      user && {
+      user &&
+      display && {
         userId: user.id,
         username: user.username,
         displayName: user.profile?.displayName ?? user.username,
         avatarUrl: user.profile?.avatarUrl ?? null,
-        // The stored display document is repaired field by field: never a broken race.
-        character: typingDisplaySchema.parse(user.settings?.display ?? null).raceCharacter,
+        character: display.raceCharacter,
+        effect: raceEffectOf(display),
       }
     );
   },

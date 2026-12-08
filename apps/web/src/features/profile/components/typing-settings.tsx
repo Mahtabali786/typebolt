@@ -24,6 +24,7 @@ import {
 import { useSettings, useUpdateSettings } from "../api";
 import { AutoSavePage } from "./auto-save-page";
 import { SettingRow, SettingsSection } from "./settings-ui";
+import { EffectsSection } from "@/features/typing/components/effects-settings";
 
 const MODES: readonly { value: TestMode; label: string }[] = [
   { value: "TIME", label: "Time" },
@@ -130,6 +131,11 @@ export function TypingSettings() {
           <SettingsSection title="Motion">
             <div className="px-5 py-4">
               <MotionSection value={settings} update={save} />
+            </div>
+          </SettingsSection>
+          <SettingsSection title="Typing effects">
+            <div className="px-5 py-4">
+              <EffectsSection value={settings} update={save} />
             </div>
           </SettingsSection>
           <SettingsSection title="Race">

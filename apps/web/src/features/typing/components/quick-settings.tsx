@@ -21,12 +21,14 @@ import {
   StatsSection,
   ThemeSection,
 } from "./look-settings";
+import { EffectsSection } from "./effects-settings";
 
 export const SETTINGS_TABS = [
   "theme",
   "font",
   "caret",
   "motion",
+  "effects",
   "race",
   "display",
   "sound",
@@ -39,6 +41,7 @@ const TAB_LABEL: Record<SettingsTab, string> = {
   font: "Font",
   caret: "Caret",
   motion: "Motion",
+  effects: "Effects",
   race: "Race",
   display: "Display",
   sound: "Sound",
@@ -151,6 +154,7 @@ export function QuickSettings({
     font: <FontSection value={look} update={update} />,
     caret: <CaretSection value={look} update={update} />,
     motion: <MotionSection value={look} update={update} />,
+    effects: <EffectsSection value={look} update={update} />,
     race: <RaceSection value={look} update={update} />,
     display: (
       <>

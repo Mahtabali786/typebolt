@@ -4,6 +4,7 @@ import type {
   CaretStyle,
   CharState,
   EngineSnapshot,
+  RaceEffect,
   TestDisplay,
   TypingDisplay,
 } from "@typinglab/shared";
@@ -13,7 +14,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { cx } from "@/lib/cx";
 
 import { TYPING_FONT_INFO } from "../lib/fonts";
-import type { MotionPreset } from "../lib/motion";
+import { useReducedMotion, type MotionPreset } from "../lib/motion";
+import { EffectsEngine, effectMode, playRivalChar, playTypedChar } from "../lib/typing-effects";
 
 const STATE_CLASS: Record<CharState, string> = {
   correct: "text-fg",
@@ -42,8 +44,26 @@ const WINDOW_STEP = 40;
 
 export type SurfaceLook = Pick<
   TypingDisplay,
-  "font" | "fontSize" | "lineHeight" | "visibleLines" | "caretBlink" | "caretEffect"
+  | "font"
+  | "fontSize"
+  | "lineHeight"
+  | "visibleLines"
+  | "caretBlink"
+  | "caretEffect"
+  | "motion"
+  | "typingEffects"
+  | "typingEffect"
+  | "typingEffectRandom"
+  | "typingEffectSpeed"
+  | "typingEffectIntensity"
+  | "particleDensity"
+  | "keystrokeEffect"
+  | "gentleEffects"
+  | "rivalEffects"
 >;
+
+/** Most racer-caret steps that play effects at once (updates come twice a second). */
+const RIVAL_EFFECTS_PER_STEP = 6;
 
 export interface TypingSurfaceProps {
   snapshot: EngineSnapshot;
@@ -69,6 +89,8 @@ export interface GhostCursor {
   at: number;
   /** The racer's own colour (CSS), so each caret matches their avatar and track. */
   color?: string | undefined;
+  /** The racer's typing effect, played where their caret passes. */
+  effect?: RaceEffect | undefined;
 }
 
 interface CaretBox {
@@ -159,6 +181,29 @@ export function TypingSurface({
   const isCode = display.layout === "code";
   const rtl = display.direction === "rtl";
 
+  // Typing effects, drawn on a canvas over the text (lib/typing-effects.ts). Never while
+  // typing blind: an effect on correct characters would tell right from wrong.
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const effects = useRef<EffectsEngine | null>(null);
+  const typedCount = useRef(0);
+  const reducedMotion = useReducedMotion();
+  const fxMode = display.blind ? "off" : effectMode(look, reducedMotion);
+  useEffect(() => {
+    const element = canvas.current;
+    if (!element || fxMode === "off") return;
+    const engine = new EffectsEngine(element);
+    effects.current = engine;
+    const observer = new ResizeObserver(() => {
+      engine.resize();
+    });
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+      engine.destroy();
+      effects.current = null;
+    };
+  }, [fxMode]);
+
   // Render a window of words that advances in steps, so long timed tests stay fast.
   const start = isCode
     ? 0
@@ -226,6 +271,17 @@ export function TypingSurface({
       const previous = ghostPlaced.current.get(ghost.key);
       const glide =
         motion !== null && previous?.y === box.y && previous.at !== ghost.at && !snapNext.current;
+      // The racer's effect on the characters they typed since the last update.
+      const engine = effects.current;
+      if (engine && look.rivalEffects && ghost.effect && previous && ghost.at > previous.at) {
+        const from = Math.max(previous.at, ghost.at - RIVAL_EFFECTS_PER_STEP);
+        for (let at = from; at < ghost.at; at++) {
+          const typed = root.querySelector<HTMLElement>(`[data-at="${String(at)}"]`);
+          if (typed?.dataset.state) {
+            playRivalChar(engine, typed, ghost.effect, at, ghost.color, look, fxMode);
+          }
+        }
+      }
       ghostPlaced.current.set(ghost.key, { y: box.y, at: ghost.at });
       element.style.transition = glide ? "transform 0.5s linear" : "none";
       element.style.visibility = "visible";
@@ -281,6 +337,13 @@ export function TypingSurface({
     const previous = last.current;
     const target = inner.current?.querySelector<HTMLElement>("[data-caret]") ?? null;
     const errors = snapshot.live.errors;
+    const typed = previous.target;
+    const typedCorrectly =
+      typed !== null &&
+      typed !== target &&
+      typed.isConnected &&
+      typed.dataset.state === "correct" &&
+      errors === previous.errors;
     if (motion && status !== "idle") {
       if (errors > previous.errors && motion.shake && currentWord.current) {
         gsap.fromTo(
@@ -297,16 +360,10 @@ export function TypingSurface({
             overwrite: true,
           },
         );
-      } else if (
-        motion.pop &&
-        previous.target &&
-        previous.target !== target &&
-        previous.target.isConnected &&
-        previous.target.dataset.state === "correct"
-      ) {
+      } else if (typedCorrectly && motion.pop && look.keystrokeEffect === "pop") {
         // Characters are inline; transforms need a box, so give it one for the pop.
         gsap.fromTo(
-          previous.target,
+          typed,
           { display: "inline-block", y: motion.pop.y, scale: motion.pop.scale },
           {
             y: 0,
@@ -319,8 +376,19 @@ export function TypingSurface({
         );
       }
     }
+    // Typing effects queue for the next frame: nothing here waits on them.
+    const engine = effects.current;
+    if (engine && typedCorrectly && status !== "idle") {
+      playTypedChar(typed, {
+        engine,
+        mode: fxMode,
+        settings: look,
+        index: typedCount.current++,
+        toward: target,
+      });
+    }
     last.current = { ...last.current, target, errors };
-  }, [snapshot, motion, status]);
+  }, [snapshot, motion, status, fxMode, look]);
 
   const stateClass = (state: CharState) => {
     if (hideUntyped && (state === "untyped" || state === "missed")) return "text-transparent";
@@ -329,141 +397,151 @@ export function TypingSurface({
   const blink = status === "idle" ? BLINK_SECONDS[look.caretBlink] : 0;
 
   return (
-    // data-status and data-current let end-to-end tests type word by word, like a person.
-    <div
-      data-testid="typing-surface"
-      data-status={status}
-      dir={display.direction}
-      lang={rtl ? "ur" : undefined}
-      // Code scrolls: keyboard users must be able to reach it to scroll it (WCAG 2.1.1).
-      {...(isCode && { tabIndex: 0, role: "region", "aria-label": "Code to type" })}
-      className={cx(
-        "relative select-none",
-        isCode ? "max-h-[60vh] overflow-y-auto" : "overflow-hidden",
-      )}
-      style={{
-        // Code keeps its columns: a proportional font choice falls back to monospace there.
-        fontFamily:
-          TYPING_FONT_INFO[
-            isCode && !TYPING_FONT_INFO[look.font].mono ? "jetbrains-mono" : look.font
-          ].family,
-        // Never wider than the screen allows on phones.
-        fontSize: `clamp(15px, 5.2vw, ${String(look.fontSize)}px)`,
-        lineHeight: look.lineHeight,
-        ...(!isCode && { height: `${String(look.visibleLines * look.lineHeight)}em` }),
-      }}
-    >
+    <div className="relative">
+      {/* data-status and data-current let end-to-end tests type word by word, like a person. */}
       <div
-        ref={inner}
-        className={cx("relative", isCode ? "whitespace-pre [tab-size:4]" : "break-words")}
+        data-testid="typing-surface"
+        data-status={status}
+        dir={display.direction}
+        lang={rtl ? "ur" : undefined}
+        // Code scrolls: keyboard users must be able to reach it to scroll it (WCAG 2.1.1).
+        {...(isCode && { tabIndex: 0, role: "region", "aria-label": "Code to type" })}
+        className={cx(
+          "relative select-none",
+          isCode ? "max-h-[60vh] overflow-y-auto" : "overflow-hidden",
+        )}
+        style={{
+          // Code keeps its columns: a proportional font choice falls back to monospace there.
+          fontFamily:
+            TYPING_FONT_INFO[
+              isCode && !TYPING_FONT_INFO[look.font].mono ? "jetbrains-mono" : look.font
+            ].family,
+          // Never wider than the screen allows on phones.
+          fontSize: `clamp(15px, 5.2vw, ${String(look.fontSize)}px)`,
+          lineHeight: look.lineHeight,
+          ...(!isCode && { height: `${String(look.visibleLines * look.lineHeight)}em` }),
+        }}
       >
         <div
-          ref={caret}
-          aria-hidden="true"
-          // The effect paints on the caret and its pseudo-elements (globals.css); blinking
-          // stays on this element's own animation, so the two never fight.
-          data-fx={look.caretEffect}
-          data-shape={caretStyle}
-          data-still={motion ? undefined : ""}
-          className={cx(
-            "tl-caret pointer-events-none invisible absolute top-0 left-0 z-10",
-            caretStyle === "UNDERLINE" || caretStyle === "BAR"
-              ? "rounded-full"
-              : "rounded-[0.15em]",
-          )}
-          style={
-            blink > 0
-              ? { animation: `tl-caret-blink ${String(blink)}s step-end infinite` }
-              : undefined
-          }
-        />
-        {ghosts?.map((ghost) => (
+          ref={inner}
+          className={cx("relative", isCode ? "whitespace-pre [tab-size:4]" : "break-words")}
+        >
           <div
-            key={ghost.key}
-            ref={(element) => {
-              if (element) ghostRefs.current.set(ghost.key, element);
-              else ghostRefs.current.delete(ghost.key);
-            }}
+            ref={caret}
             aria-hidden="true"
-            className="pointer-events-none invisible absolute top-0 left-0 w-[2px] rounded-full opacity-80"
-            style={{
-              background: ghost.color ?? "var(--tl-fg-subtle)",
-              boxShadow: `0 0 6px ${ghost.color ?? "transparent"}`,
-            }}
-          >
-            <span
-              className="absolute top-full left-0 mt-px rounded-sm px-1 font-sans text-[10px] leading-tight font-medium whitespace-nowrap text-white"
-              style={{ background: ghost.color ?? "var(--tl-fg-muted)" }}
+            // The effect paints on the caret and its pseudo-elements (globals.css); blinking
+            // stays on this element's own animation, so the two never fight.
+            data-fx={look.caretEffect}
+            data-shape={caretStyle}
+            data-still={motion ? undefined : ""}
+            className={cx(
+              "tl-caret pointer-events-none invisible absolute top-0 left-0 z-10",
+              caretStyle === "UNDERLINE" || caretStyle === "BAR"
+                ? "rounded-full"
+                : "rounded-[0.15em]",
+            )}
+            style={
+              blink > 0
+                ? { animation: `tl-caret-blink ${String(blink)}s step-end infinite` }
+                : undefined
+            }
+          />
+          {ghosts?.map((ghost) => (
+            <div
+              key={ghost.key}
+              ref={(element) => {
+                if (element) ghostRefs.current.set(ghost.key, element);
+                else ghostRefs.current.delete(ghost.key);
+              }}
+              aria-hidden="true"
+              className="pointer-events-none invisible absolute top-0 left-0 w-[2px] rounded-full opacity-80"
+              style={{
+                background: ghost.color ?? "var(--tl-fg-subtle)",
+                boxShadow: `0 0 6px ${ghost.color ?? "transparent"}`,
+              }}
             >
-              {ghost.label}
-            </span>
-          </div>
-        ))}
-        {words.map((word, offset_) => {
-          const index = start + offset_;
-          const isCurrent = index === cursor.word && status !== "finished";
-          const typingOrder = word.chars;
-          const shown = display.reverse ? [...typingOrder].reverse() : typingOrder;
-          const caretAt =
-            isCurrent && cursor.char < typingOrder.length
-              ? display.reverse
-                ? typingOrder.length - 1 - cursor.char
-                : cursor.char
-              : -1;
-          const caretOnSeparator = isCurrent && cursor.char >= typingOrder.length;
-          const isLast = index === snapshot.words.length - 1;
-          const committedWrong = word.committed && !word.correct && !display.blind;
-
-          const preview: ReactNode =
-            composition && isCurrent ? (
-              <span className="text-fg-muted underline">{composition}</span>
-            ) : null;
-
-          return (
-            <span key={index}>
-              {isCode && word.indent && <span aria-hidden="true">{word.indent}</span>}
               <span
-                ref={isCurrent ? currentWord : undefined}
-                data-current={isCurrent ? "" : undefined}
-                className={cx(
-                  "rounded-[0.2em]",
-                  !isCode && "inline-block",
-                  committedWrong &&
-                    "underline decoration-error/70 decoration-wavy decoration-1 underline-offset-[0.35em]",
-                )}
+                className="absolute top-full left-0 mt-px rounded-sm px-1 font-sans text-[10px] leading-tight font-medium whitespace-nowrap text-white"
+                style={{ background: ghost.color ?? "var(--tl-fg-muted)" }}
               >
-                {shown.map((char, position) => (
-                  <span
-                    key={position}
-                    data-at={
-                      ghosts
-                        ? (wordStarts[index] ?? 0) +
-                          (display.reverse ? typingOrder.length - 1 - position : position)
-                        : undefined
-                    }
-                    data-state={char.state}
-                    data-caret={position === caretAt ? "" : undefined}
-                    className={stateClass(char.state)}
-                  >
-                    {position === caretAt && preview}
-                    {char.char}
-                  </span>
-                ))}
+                {ghost.label}
               </span>
-              {!isLast && (
-                <Separator
-                  at={ghosts ? (wordStarts[index] ?? 0) + typingOrder.length : undefined}
-                  kind={word.separator}
-                  layout={display.layout}
-                  caret={caretOnSeparator}
-                  preview={caretOnSeparator ? preview : null}
-                />
-              )}
-              {isLast && caretOnSeparator && <span data-caret="">{preview}&nbsp;</span>}
-            </span>
-          );
-        })}
+            </div>
+          ))}
+          {words.map((word, offset_) => {
+            const index = start + offset_;
+            const isCurrent = index === cursor.word && status !== "finished";
+            const typingOrder = word.chars;
+            const shown = display.reverse ? [...typingOrder].reverse() : typingOrder;
+            const caretAt =
+              isCurrent && cursor.char < typingOrder.length
+                ? display.reverse
+                  ? typingOrder.length - 1 - cursor.char
+                  : cursor.char
+                : -1;
+            const caretOnSeparator = isCurrent && cursor.char >= typingOrder.length;
+            const isLast = index === snapshot.words.length - 1;
+            const committedWrong = word.committed && !word.correct && !display.blind;
+
+            const preview: ReactNode =
+              composition && isCurrent ? (
+                <span className="text-fg-muted underline">{composition}</span>
+              ) : null;
+
+            return (
+              <span key={index}>
+                {isCode && word.indent && <span aria-hidden="true">{word.indent}</span>}
+                <span
+                  ref={isCurrent ? currentWord : undefined}
+                  data-current={isCurrent ? "" : undefined}
+                  className={cx(
+                    "rounded-[0.2em]",
+                    !isCode && "inline-block",
+                    committedWrong &&
+                      "underline decoration-error/70 decoration-wavy decoration-1 underline-offset-[0.35em]",
+                  )}
+                >
+                  {shown.map((char, position) => (
+                    <span
+                      key={position}
+                      data-at={
+                        ghosts
+                          ? (wordStarts[index] ?? 0) +
+                            (display.reverse ? typingOrder.length - 1 - position : position)
+                          : undefined
+                      }
+                      data-state={char.state}
+                      data-caret={position === caretAt ? "" : undefined}
+                      className={stateClass(char.state)}
+                    >
+                      {position === caretAt && preview}
+                      {char.char}
+                    </span>
+                  ))}
+                </span>
+                {!isLast && (
+                  <Separator
+                    at={ghosts ? (wordStarts[index] ?? 0) + typingOrder.length : undefined}
+                    kind={word.separator}
+                    layout={display.layout}
+                    caret={caretOnSeparator}
+                    preview={caretOnSeparator ? preview : null}
+                  />
+                )}
+                {isLast && caretOnSeparator && <span data-caret="">{preview}&nbsp;</span>}
+              </span>
+            );
+          })}
+        </div>
       </div>
+      {fxMode !== "off" && (
+        // Effects may fly past the text's edges: the canvas reaches beyond them.
+        <canvas
+          ref={canvas}
+          aria-hidden="true"
+          className="pointer-events-none absolute -inset-12 z-20 h-[calc(100%+6rem)] w-[calc(100%+6rem)]"
+        />
+      )}
     </div>
   );
 }
@@ -486,7 +564,7 @@ function Separator({
   if (kind === "\n") {
     const mark = (
       <span {...at} className="text-fg-subtle/70">
-        {preview}â†µ
+        {preview}↵
       </span>
     );
     // Code keeps real line breaks; the numpad layout shows Enter as a marker in the row.

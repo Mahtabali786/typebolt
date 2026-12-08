@@ -72,7 +72,7 @@ export function LookRow({
  * A slider that previews while dragging and saves once it settles, so a drag doesn't send
  * dozens of saves.
  */
-function SettledSlider({
+export function SettledSlider({
   label,
   value,
   min,

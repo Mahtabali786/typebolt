@@ -1,6 +1,7 @@
 import type { Ack, RaceErrorCode, RacePlayer, RoomState } from "@typinglab/shared";
 
 import { nameHue } from "@/components/ui/avatar";
+import type { GhostCursor } from "@/features/typing/components/typing-surface";
 
 /** Pure race helpers for the client: no React, no sockets. */
 
@@ -89,7 +90,7 @@ export function racerCursors(
   players: readonly RacePlayer[],
   me: string | undefined,
   textLength: number,
-): { key: string; label: string; at: number; color: string }[] {
+): GhostCursor[] {
   if (textLength <= 0) return [];
   return players
     .filter(
@@ -101,6 +102,8 @@ export function racerCursors(
       label: player.displayName,
       at: Math.min(textLength - 1, Math.round(player.progress * textLength)),
       color: playerColor(player.displayName),
+      // Their own typing effect plays where their caret passes, the same on every screen.
+      effect: player.effect,
     }));
 }
 

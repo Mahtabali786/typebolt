@@ -56,13 +56,18 @@ function subscribe(onChange: () => void) {
   };
 }
 
-/** The preset to animate with, or null for no animation. */
-export function useMotion(level: MotionLevel): MotionPreset | null {
-  const reduced = useSyncExternalStore(
+/** Whether the system asks for reduced motion (true on the server, until the browser says). */
+export function useReducedMotion(): boolean {
+  return useSyncExternalStore(
     subscribe,
     () => window.matchMedia(QUERY).matches,
-    () => true, // server render: no animation until the browser says otherwise
+    () => true,
   );
+}
+
+/** The preset to animate with, or null for no animation. */
+export function useMotion(level: MotionLevel): MotionPreset | null {
+  const reduced = useReducedMotion();
   if (reduced || level === "off") return null;
   return MOTION_PRESETS[level];
 }

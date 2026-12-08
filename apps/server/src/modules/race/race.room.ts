@@ -6,6 +6,7 @@ import {
   transition,
   type LiveStanding,
   type RaceCharacter,
+  type RaceEffect,
   type RacePlayer,
   type RaceSettings,
   type RaceState,
@@ -31,6 +32,7 @@ export interface PlayerProfile {
   displayName: string;
   avatarUrl: string | null;
   character: RaceCharacter;
+  effect: RaceEffect;
 }
 
 export interface PlayerResult {
@@ -328,6 +330,7 @@ export class RaceRoom {
           displayName: player.displayName,
           avatarUrl: player.avatarUrl,
           character: player.character,
+          effect: player.effect,
           isHost: player.userId === this.hostId,
           ready: player.ready,
           connected: player.sockets.size > 0,
