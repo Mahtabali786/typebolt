@@ -3,6 +3,7 @@
 import {
   publicRoomSummarySchema,
   raceHistoryItemSchema,
+  raceLiveStatsSchema,
   raceResultSchema,
 } from "@typinglab/shared";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -13,6 +14,7 @@ import { apiPage, apiRequest } from "@/lib/api-client";
 
 export const raceKeys = {
   publicRooms: ["races", "public"] as const,
+  live: ["races", "live"] as const,
   history: (page: number) => ["races", "history", page] as const,
   result: (id: string) => ["races", "result", id] as const,
 };
@@ -23,6 +25,15 @@ export function usePublicRooms() {
     queryKey: raceKeys.publicRooms,
     queryFn: ({ signal }) =>
       apiRequest("/races/public", z.array(publicRoomSummarySchema), { signal }),
+    refetchInterval: 3000,
+  });
+}
+
+/** Who is online, racing and waiting, for the lobby header. */
+export function useRaceLiveStats() {
+  return useQuery({
+    queryKey: raceKeys.live,
+    queryFn: ({ signal }) => apiRequest("/races/live", raceLiveStatsSchema, { signal }),
     refetchInterval: 5000,
   });
 }

@@ -1,11 +1,13 @@
-import type { RoomState } from "@typinglab/shared";
+import type { RacePlayer, RoomState } from "@typinglab/shared";
 import { describe, expect, it } from "vitest";
 
 import {
   countdownSeconds,
   formatDelta,
   formatElapsed,
+  lobbyStatus,
   ordinal,
+  racerCursors,
   racePhase,
   serverNow,
   unwrapAck,
@@ -24,6 +26,8 @@ const room = (patch: Partial<RoomState>): RoomState => ({
   startsAt: null,
   endsAt: null,
   reason: null,
+  autoStartAt: null,
+  nextCode: null,
   ...patch,
 });
 
@@ -39,6 +43,47 @@ describe("race helpers", () => {
       kind: "cancelled",
       reason: "Everyone left",
     });
+  });
+
+  it("says what the lobby is waiting for", () => {
+    const player = { outcome: null } as RoomState["players"][number];
+    expect(lobbyStatus(room({ players: [player] }), 0, true)).toBe("Waiting for a 2nd player");
+    const two = [player, player];
+    expect(
+      lobbyStatus(room({ visibility: "PUBLIC", players: two, autoStartAt: 12_000 }), 2_500, false),
+    ).toBe("Starting in 10 s");
+    expect(lobbyStatus(room({ players: two }), 0, true)).toBe("You can start the race");
+    expect(lobbyStatus(room({ players: two, state: "READY" }), 0, false)).toBe(
+      "Everyone is ready. Waiting for the host",
+    );
+  });
+
+  it("shows the closest opponents as cursors in the text", () => {
+    const racer = (username: string, progress: number, extra: Partial<RacePlayer> = {}) =>
+      ({
+        username,
+        displayName: username.toUpperCase(),
+        progress,
+        outcome: null,
+        rejected: false,
+        finished: false,
+        ...extra,
+      }) as RacePlayer;
+    const players = [
+      racer("me", 0.5),
+      racer("near", 0.45),
+      racer("far", 0.05),
+      racer("ahead", 0.6),
+      racer("mid", 0.3),
+      racer("idle", 0),
+      racer("gone", 0.5, { outcome: "LEFT" }),
+      racer("cheat", 0.5, { rejected: true }),
+      racer("done", 1, { finished: true }),
+    ];
+    const cursors = racerCursors(players, "me", 100);
+    expect(cursors.map((cursor) => cursor.key)).toEqual(["near", "ahead", "mid"]);
+    expect(cursors[0]).toEqual({ key: "near", label: "NEAR", at: 45 });
+    expect(racerCursors(players, "me", 0)).toEqual([]);
   });
 
   it("applies the clock offset", () => {

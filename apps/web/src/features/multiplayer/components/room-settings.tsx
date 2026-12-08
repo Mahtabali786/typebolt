@@ -4,7 +4,7 @@ import { RACE_LIMITS, type RaceSettings, type RoomState } from "@typinglab/share
 
 import { Select } from "@/components/ui/select";
 
-const WORD_COUNTS = ["10", "30", "50", "100"] as const;
+const WORD_COUNTS = ["10", "30", "50", "75", "100"] as const;
 interface Option {
   value: string;
   label: string;
@@ -14,6 +14,7 @@ const TIME_LIMITS: readonly Option[] = [
   { value: "30", label: "30 s" },
   { value: "60", label: "1 min" },
   { value: "120", label: "2 min" },
+  { value: "180", label: "3 min" },
   { value: "300", label: "5 min" },
 ];
 const TEXTS: readonly { value: RaceSettings["text"]; label: string }[] = [

@@ -25,7 +25,7 @@ browser ──WSS (Socket.IO)──► sockets/  auth handshake · event validat
 
 | From | Allowed to | When |
 |---|---|---|
-| `WAITING` | `READY`, `CANCELLED` | At least two players, all of them ready / everyone left, or the lobby sat idle |
+| `WAITING` | `READY`, `COUNTDOWN`, `CANCELLED` | At least two players, all of them ready / the host started, or a public room's start timer ran out, with at least two players (ready or not) / everyone left, or the lobby sat idle |
 | `READY` | `WAITING`, `COUNTDOWN`, `CANCELLED` | Someone became unready, joined or left / the host started (private), automatically (public), or at once (matched) |
 | `COUNTDOWN` | `IN_PROGRESS`, `WAITING`, `CANCELLED` | `startsAt` was reached / players left and fewer than two remain (matched races are cancelled instead: they have no lobby) |
 | `IN_PROGRESS` | `FINISHED`, `CANCELLED` | Everyone still racing has submitted, or `endsAt` + the grace period passed / everyone left |
@@ -38,10 +38,11 @@ The room code is released when a race reaches a final state. The finished room s
 | | |
 |---|---|
 | **Quick match** | `queue:join` searches for opponents of similar speed (§3). When a match is found the server creates a closed `MATCH` room with everyone seated and ready, starts the countdown at once and sends `queue:matched { code }` |
-| **Public rooms** | `room:quick` joins the oldest open public room in the language with a free seat, or opens a new one. Public rooms use the default settings and start by themselves once everyone is ready. `GET /races/public` lists them |
-| **Private rooms** | `room:create` makes a room that only its code reaches. The host chooses the text (common words or a prose passage), word count, time limit and player limit, and starts the race |
+| **Public rooms (Quick Join)** | `room:quick` joins the oldest open public room in the language with a free seat, or opens a new one (20 seats, 75 common words, 3 minutes). Nobody is in charge: when the second player arrives the server sets `autoStartAt = now + 12 s` and starts the countdown when it passes, ready or not. Later arrivals join until then without moving the timer. If everyone is ready sooner, the race starts at once; below two players the timer stops. `room:create { visibility: "PUBLIC" }` opens a listed room with chosen settings that behaves the same way. `GET /races/public` lists open public rooms with `startsInMs` |
+| **Private rooms** | `room:create` makes a room that only its code reaches. The host chooses the text (common words or a prose passage), word count, time limit and player limit, and starts the race as soon as two players are in. Readiness is shown to the host but not required |
+| **Rematch** | `room:rematch` after a race. A private room reopens once with the same settings and size; the finished room's state carries the new code (`nextCode`), so everyone from the race can follow into the same room. A public race joins the next public room (Quick Join). Matched races can't be repeated (`FORBIDDEN`): search again |
 | **Room codes and invitation links** | Six characters from an alphabet without look-alikes (no `0/O`, `1/I/L`), generated with `crypto.randomInt`. The invitation link is `/race/<code>`, and opening it joins the room |
-| **Limits** | 2–10 players (matches: up to 4). Nobody can join after the countdown has begun (late joining is refused with `INVALID_STATE`), and nobody can join a matched race (`FORBIDDEN`) |
+| **Limits** | 2–20 players (matches: up to 4). Nobody can join after the countdown has begun (late joining is refused with `INVALID_STATE`), and nobody can join a matched race (`FORBIDDEN`) |
 | **Host** | The creator. When the host leaves, the player who has been seated longest and is still connected takes over |
 | **Readiness** | Each player toggles ready. Any settings change makes everyone confirm again |
 | **One activity per player** | Joining or creating a room leaves the previous one and ends any quick-match search. A player in an unfinished race can't search |
@@ -100,7 +101,8 @@ The contract is typed in `packages/shared/src/contracts/socket.ts`, and the payl
 | `room:quick { language }` | `RoomState` | Public room |
 | `room:leave {}` | `null` | |
 | `room:ready { ready }` | `RoomState` | Lobby only |
-| `room:start {}` | `RoomState` | Host only, from `READY`, private rooms |
+| `room:start {}` | `RoomState` | Host only, in the lobby with at least two players |
+| `room:rematch {}` | `RoomState` | After the race: the rematch room, or the next public room |
 | `room:settings { settings, maxPlayers? }` | `RoomState` | Host only, lobby only. Only the fields sent change |
 | `race:progress { from, events }` | `{ received }` | New keystrokes (§4) |
 
@@ -123,7 +125,7 @@ Acknowledgements are `{ ok: true, data }` or `{ ok: false, error: { code, messag
 | Decision | How |
 |---|---|
 | **Identity** | Every socket is authenticated at the handshake. Race and queue events require a signed-in user, and each action applies to that user's own seat. A submission must come from the attempt's owner. The race also checks that the attempt is the one it issued to that player |
-| **Start** | Private rooms: the host's `room:start` from `READY`. Public rooms: automatically on `READY`. Matched races: as soon as they are created. Either way the server calls `startCountdown` |
+| **Start** | Private rooms: the host's `room:start` with at least two players. Public rooms: the server's start timer (`autoStartAt`), or at once when everyone is ready. Matched races: as soon as they are created. Either way the server calls `startCountdown` |
 | **Countdown and timing** | The server sets `countdownStartedAt`, `startsAt = now + 5 s` and `endsAt = startsAt + timeLimit`, and schedules the start and the end on its own timers. Clients estimate their clock offset with `time:ping` (NTP-style: the lowest-RTT sample of five), count down to `startsAt` on the server's clock, and show the elapsed race time and the time left. Typing is blocked until `startsAt` |
 | **Passage** | Chosen by the server at the countdown: common words generated from a server seed, or a random active prose passage from the database. Every player gets exactly the same text as an issued test (`context = COMPETITION`) |
 | **Live progress** | Replayed and validated on the server (§4) |
@@ -190,8 +192,8 @@ The `RaceBroadcaster` and `QueueBroadcaster` interfaces already separate the ser
 
 | | |
 |---|---|
-| `/race` | Quick match (with the live search status: time waited, skill, range, how many are searching, cancel), join a public room, create a private room, join with a code, the open public rooms (refreshed every 5 s) and a link to the history |
-| `/race/[code]` | The room. Lobby: invite code and copy-link button, settings (editable by the host), players with host, ready and connection status, ready and start controls. Race: a countdown on the server's clock, the race timer, the text on the shared engine (`IssuedTestRunner`), and each player's avatar, live position, progress bar, wpm, accuracy and completion. After the race: the final ranking |
+| `/race` | Who is online and racing (`GET /races/live`, every 5 s); Quick Join with a language choice; Create room (language, size up to 20, public or link only, text, length, time limit); "Join now", the open public rooms with their start countdown and a language filter (every 3 s); ranked quick match (with the live search status); join with a code; a link to the history |
+| `/race/[code]` | The room. Lobby: invite code and copy-link button, what the room waits for ("Waiting for a 2nd player", "Starting in 8 s", "You can start the race"), settings (editable by the host of a private room), players with host, ready and connection status, ready and start controls. Race: a countdown on the server's clock, the race timer, the text on the shared engine (`IssuedTestRunner`), and the track: a lane per racer with their avatar moving towards the flag, live position and wpm, or one shared track for crowds. Auto picks lanes for up to 8 racers on a wide screen; the choice (Auto, Lanes, Compact) is remembered on the device. After the race: the final ranking, and Race again / Join the rematch / Next race |
 | `/race/history` | Finished races, paginated |
 | `/race/results/[id]` | One race's stored standings |
 

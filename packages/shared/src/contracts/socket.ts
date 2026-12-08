@@ -67,6 +67,11 @@ export interface ClientToServerEvents {
   "room:start": Acked<Record<string, never>, RoomState>;
   /** Host only, before the countdown. */
   "room:settings": Acked<{ settings: Partial<RaceSettings>; maxPlayers?: number }, RoomState>;
+  /**
+   * After a race: race again. Private rooms reopen with the same settings (everyone from
+   * the race can follow); public rooms join the next public race; matched races can't.
+   */
+  "room:rematch": Acked<Record<string, never>, RoomState>;
   /** New keystrokes since the last acknowledged batch (about 4 per second while racing). */
   "race:progress": Acked<RaceProgressBatch, ProgressAck>;
   /** Quick match: search for opponents of similar skill. Idempotent while searching. */

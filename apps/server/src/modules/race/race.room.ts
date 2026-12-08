@@ -74,6 +74,10 @@ export class RaceRoom {
   /** Ranked races, once rated: each player's rating after the race and the change. */
   ratings = new Map<string, { after: number; delta: number }>();
   reason: string | null = null;
+  /** Public rooms: when the race starts by itself (two or more players, ready or not). */
+  autoStartAt: number | null = null;
+  /** After the race: the room opened to race again with the same settings. */
+  nextCode: string | null = null;
   /** Last activity, for the idle-room sweep. */
   touchedAt: number;
   /** Time the room reached a final state, for removal from the registry. */
@@ -173,7 +177,7 @@ export class RaceRoom {
    */
   backToLobby(now: number): void {
     this.moveTo("WAITING", now);
-    this.countdownStartedAt = this.startsAt = this.endsAt = null;
+    this.countdownStartedAt = this.startsAt = this.endsAt = this.autoStartAt = null;
     this.text = null;
     for (const [userId, player] of this.players) {
       if (player.left) {
@@ -200,6 +204,11 @@ export class RaceRoom {
   allReady(): boolean {
     const active = this.active();
     return active.length >= RACE_LIMITS.minPlayers && active.every((player) => player.ready);
+  }
+
+  /** Enough players to race (ready or not): the host may start, or a public timer may run. */
+  canStart(): boolean {
+    return isLobbyState(this.state) && this.active().length >= RACE_LIMITS.minPlayers;
   }
 
   /** Keeps WAITING/READY in step with the players. Returns true when the state changed. */
@@ -302,6 +311,8 @@ export class RaceRoom {
       startsAt: this.startsAt,
       endsAt: this.endsAt,
       reason: this.reason,
+      autoStartAt: this.autoStartAt,
+      nextCode: this.nextCode,
     };
   }
 }

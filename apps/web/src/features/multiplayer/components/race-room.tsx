@@ -1,14 +1,16 @@
 "use client";
 
+import { graphemes, RACE_LIMITS } from "@typinglab/shared";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import { Alert } from "@/components/ui/alert";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useAuth } from "@/features/auth/api";
 import { IssuedTestRunner } from "@/features/typing/components/issued-test-runner";
+import type { GhostCursor } from "@/features/typing/components/typing-surface";
 import type { TypingSession } from "@/features/typing/lib/typing-session";
 
 import { useLiveProgress } from "../hooks/use-live-progress";
@@ -21,11 +23,15 @@ import {
   formatElapsed,
   formatRaceClock,
   invitePath,
+  lobbyStatus,
   racePhase,
+  racerCursors,
   type RacePhase,
 } from "../lib/race";
 import { PlayerList } from "./player-list";
 import { RaceResults } from "./race-results";
+import { useRacerCursors } from "../lib/view-prefs";
+import { RaceTrack } from "./race-track";
 import { RoomSettings } from "./room-settings";
 
 function InviteLink({ code }: { code: string }) {
@@ -51,6 +57,8 @@ function InviteLink({ code }: { code: string }) {
     </div>
   );
 }
+
+const RACE_AUTO_START_SECONDS = RACE_LIMITS.publicAutoStartMs / 1000;
 
 const VISIBILITY_LABELS = {
   PUBLIC: "Public room",
@@ -110,11 +118,21 @@ export function RaceRoomView({ code }: { code: string }) {
     code,
   );
   const live = room?.state === "COUNTDOWN" || room?.state === "IN_PROGRESS";
-  const now = useServerNow(clock?.offsetMs, live);
+  // A public lobby's start timer ticks too.
+  const now = useServerNow(clock?.offsetMs, live || (room?.autoStartAt ?? null) !== null);
 
   const phase = room ? racePhase(room, now) : null;
   const [session, setSession] = useState<TypingSession | null>(null);
   const rejected = useLiveProgress(socket, session, phase?.kind === "racing");
+  const [cursorsOn] = useRacerCursors();
+  const textLength = useMemo(
+    () => (assignment ? graphemes(assignment.setup.customText.trim()).length : 0),
+    [assignment],
+  );
+  const ghosts: GhostCursor[] | undefined =
+    room && phase?.kind === "racing" && cursorsOn === "on"
+      ? racerCursors(room.players, me, textLength)
+      : undefined;
 
   if (status === "signed-out") {
     return (
@@ -173,10 +191,23 @@ export function RaceRoomView({ code }: { code: string }) {
   );
 
   if (phase.kind === "lobby") {
-    const others = room.players.length < 2;
+    const enough = room.players.length >= 2;
+    const publicRoom = room.visibility === "PUBLIC";
     return (
       <div className="flex flex-col gap-6">
         {header}
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-(--radius-card) border border-border bg-surface px-4 py-3"
+        >
+          <span className="font-semibold">{lobbyStatus(room, now, isHost)}</span>
+          <span className="text-sm text-fg-muted">
+            {room.players.length} / {room.maxPlayers} players
+            {publicRoom &&
+              ` · starts ${String(Math.round(RACE_AUTO_START_SECONDS))} s after the 2nd player joins`}
+          </span>
+        </div>
         <RoomSettings
           room={room}
           editable={isHost && room.visibility === "PRIVATE"}
@@ -198,7 +229,7 @@ export function RaceRoomView({ code }: { code: string }) {
           {isHost && room.visibility === "PRIVATE" && (
             <Button
               pending={pending === "start"}
-              disabled={room.state !== "READY"}
+              disabled={!enough}
               onClick={() => {
                 void run("start", (actions) => actions.start());
               }}
@@ -207,15 +238,15 @@ export function RaceRoomView({ code }: { code: string }) {
             </Button>
           )}
           <p className="text-sm text-fg-muted">
-            {others
-              ? "Waiting for another player. Share the invite link."
-              : room.state === "READY"
-                ? room.visibility === "PUBLIC"
-                  ? "Everyone is ready. Starting…"
-                  : isHost
-                    ? "Everyone is ready."
-                    : "Everyone is ready. Waiting for the host to start."
-                : "The race starts when everyone is ready."}
+            {!enough
+              ? publicRoom
+                ? "Anyone can join until the race starts."
+                : "Share the invite link to race a friend."
+              : publicRoom
+                ? "If everyone is ready sooner, the race starts at once."
+                : isHost
+                  ? "Start whenever you like. Readiness is a signal, not a requirement."
+                  : "Let the host know you're ready."}
           </p>
         </div>
         {actionError && <Alert tone="error">{actionError}</Alert>}
@@ -239,8 +270,32 @@ export function RaceRoomView({ code }: { code: string }) {
         {header}
         <h2 className="text-xl font-semibold">Results</h2>
         <RaceResults players={room.players} me={me} />
-        <div className="flex gap-3">
-          <ButtonLink href="/race">New race</ButtonLink>
+        {room.nextCode && room.visibility === "PRIVATE" && (
+          <Alert tone="info">Someone opened a rematch with the same settings. Join them!</Alert>
+        )}
+        {actionError && <Alert tone="error">{actionError}</Alert>}
+        <div className="flex flex-wrap gap-3">
+          {room.visibility === "MATCH" ? (
+            <ButtonLink href="/race">Find new opponents</ButtonLink>
+          ) : (
+            <Button
+              pending={pending === "rematch"}
+              onClick={() => {
+                void run("rematch", (actions) => actions.rematch()).then((next) => {
+                  if (next) router.push(invitePath(next.code));
+                });
+              }}
+            >
+              {room.visibility === "PUBLIC"
+                ? "Next race"
+                : room.nextCode
+                  ? "Join the rematch"
+                  : "Race again"}
+            </Button>
+          )}
+          <ButtonLink href="/race" variant="secondary">
+            Lobby
+          </ButtonLink>
           <ButtonLink href={`/race/results/${room.competitionId}`} variant="secondary">
             Saved results
           </ButtonLink>
@@ -250,9 +305,7 @@ export function RaceRoomView({ code }: { code: string }) {
   }
 
   // Countdown or racing.
-  const players = (
-    <PlayerList players={room.players} maxPlayers={room.maxPlayers} me={me} view="race" />
-  );
+  const players = <RaceTrack players={room.players} me={me} racing={phase.kind === "racing"} />;
   if (!assignment) {
     return (
       <div className="flex flex-col gap-6">
@@ -284,6 +337,7 @@ export function RaceRoomView({ code }: { code: string }) {
         }
         blocked={phase.kind === "countdown"}
         onSession={setSession}
+        ghosts={ghosts}
         label="Race"
         onNext={() => undefined}
         nextLabel="Waiting for results"

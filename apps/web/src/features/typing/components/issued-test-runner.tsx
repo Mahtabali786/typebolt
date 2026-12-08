@@ -12,7 +12,7 @@ import { useTypingSession } from "../hooks/use-typing-session";
 import { TypingSession } from "../lib/typing-session";
 import { GridBoard } from "./grid-board";
 import { ResultView } from "./result-view";
-import { TypingSurface } from "./typing-surface";
+import { TypingSurface, type GhostCursor } from "./typing-surface";
 
 export interface IssuedTestRunnerProps {
   /** A test the server issued (drill, lesson exercise or exam sitting). */
@@ -34,6 +34,8 @@ export interface IssuedTestRunnerProps {
   blocked?: boolean;
   /** Receives the typing session once it exists, e.g. to stream race keystrokes. */
   onSession?: (session: TypingSession) => void;
+  /** Other racers' positions in the text, drawn as faint cursors (races). */
+  ghosts?: readonly GhostCursor[] | undefined;
 }
 
 const formatClock = (ms: number) => {
@@ -58,6 +60,7 @@ export function IssuedTestRunner({
   inputLabel = "Type the text shown",
   blocked = false,
   onSession,
+  ghosts,
 }: IssuedTestRunnerProps) {
   const { preferences } = useTypingPreferences();
   const input = useRef<HTMLTextAreaElement>(null);
@@ -215,6 +218,7 @@ export function IssuedTestRunner({
             caretStyle={preferences.caretStyle}
             textSize={preferences.textSize}
             composition={composition}
+            ghosts={ghosts}
           />
         </div>
         {!focused && (

@@ -19,6 +19,7 @@ import {
   type ProgressAck,
   type PublicRoomSummary,
   type RaceAssignment,
+  type RaceLiveStats,
   type RaceSettings,
   type RaceStandingsEvent,
   type RoomState,
@@ -48,6 +49,8 @@ export interface RaceBroadcaster {
   leave(userId: string, code: string): void;
   /** The user's open socket ids (to mark a newly seated player connected). */
   socketsOf(userId: string): string[];
+  /** Signed-in users with at least one open socket. */
+  online(): number;
 }
 
 export interface RaceTimings {
@@ -60,6 +63,8 @@ export interface RaceTimings {
   idleLobbyMs: number;
   /** Interval of the live standings broadcast. */
   standingsIntervalMs: number;
+  /** Public rooms start by themselves this long after the second player joins. */
+  autoStartMs: number;
   /** Tests only: end races after this long instead of the configured time limit. */
   raceMsOverride?: number;
 }
@@ -71,6 +76,7 @@ export const DEFAULT_TIMINGS: RaceTimings = {
   closedRetentionMs: 5 * 60_000,
   idleLobbyMs: 30 * 60_000,
   standingsIntervalMs: RACE_LIMITS.standingsIntervalMs,
+  autoStartMs: RACE_LIMITS.publicAutoStartMs,
 };
 
 type CreateInput = z.output<typeof createRoomSchema>;
@@ -92,6 +98,7 @@ export class RaceService {
   // --- Queries -------------------------------------------------------------------------------
 
   publicRooms(): PublicRoomSummary[] {
+    const now = this.now();
     return this.registry.publicRooms().map((room) => ({
       code: room.code,
       host: room.players.get(room.hostId)?.displayName ?? "",
@@ -99,7 +106,24 @@ export class RaceService {
       maxPlayers: room.maxPlayers,
       state: room.state,
       settings: room.settings,
+      startsInMs: room.autoStartAt === null ? null : Math.max(0, room.autoStartAt - now),
     }));
+  }
+
+  /** Who is online, racing and waiting right now (the lobby header). */
+  liveStats(): RaceLiveStats {
+    let races = 0;
+    let racing = 0;
+    let waiting = 0;
+    for (const room of this.registry.all()) {
+      if (room.state === "COUNTDOWN" || room.state === "IN_PROGRESS") {
+        races += 1;
+        racing += room.active().length;
+      } else if (room.visibility === "PUBLIC" && isLobbyState(room.state)) {
+        waiting += room.active().length;
+      }
+    }
+    return { online: this.broadcast.online(), racing: { races, players: racing }, waiting };
   }
 
   /** Every room still open or running, for staff monitoring (usernames only). */
@@ -197,6 +221,7 @@ export class RaceService {
     room.addPlayer(await this.profile(userId), this.now());
     this.seat(room, userId);
     room.syncReadiness(this.now());
+    this.maybeAutoStart(room);
     return this.publish(room);
   }
 
@@ -210,9 +235,36 @@ export class RaceService {
     if (open && !(await this.blockedIn(open, userId))) return this.join(userId, open.code);
     return this.create(userId, {
       visibility: "PUBLIC",
-      maxPlayers: 5,
-      settings: { ...DEFAULT_SETTINGS, language },
+      maxPlayers: RACE_LIMITS.publicRoomSize,
+      settings: { ...PUBLIC_SETTINGS, language },
     });
+  }
+
+  /**
+   * Race again after a race. A private room reopens once with the same settings and size,
+   * and everyone from the finished race sees its code (`nextCode`) and can follow. A public
+   * race moves on to the next public room; a matched race can't be repeated.
+   */
+  async rematch(userId: string): Promise<RoomState> {
+    const room = this.registry.roomOf(userId);
+    if (!room || !isFinalState(room.state)) {
+      throw new SocketError("INVALID_STATE", "The race isn't over yet");
+    }
+    if (room.visibility === "MATCH") {
+      throw new SocketError("FORBIDDEN", "Matched races can't be repeated. Search again");
+    }
+    if (room.visibility === "PUBLIC") return this.quick(userId, room.settings.language);
+    const next = room.nextCode ? this.registry.get(room.nextCode) : undefined;
+    if (next && isLobbyState(next.state) && !next.isFull()) return this.join(userId, next.code);
+    const settings = { ...room.settings };
+    const state = await this.create(userId, {
+      visibility: "PRIVATE",
+      maxPlayers: room.maxPlayers,
+      settings,
+    });
+    room.nextCode = state.code;
+    this.publish(room);
+    return state;
   }
 
   /** Whether the user is seated in a room that hasn't ended (they can't queue or be matched). */
@@ -352,18 +404,38 @@ export class RaceService {
     const room = this.seatedRoom(userId);
     if (room.hostId !== userId)
       throw new SocketError("FORBIDDEN", "Only the host can start the race");
-    if (room.state !== "READY") {
-      throw new SocketError("INVALID_STATE", "Everyone must be ready, with at least two players");
+    // Like a public room's timer, the host doesn't wait for everyone to be ready.
+    if (!room.canStart()) {
+      throw new SocketError("INVALID_STATE", "At least two players are needed to start");
     }
     await this.startCountdown(room);
     return room.snapshot(this.now());
   }
 
-  /** Public rooms have no one in charge: they start as soon as everyone is ready. */
+  /**
+   * Public rooms have no one in charge. Once a second player is in, a timer starts the race
+   * (`autoStartAt`); more players can join until then, and later arrivals don't move it. If
+   * everyone is ready sooner, the race starts at once. Below two players the timer stops.
+   */
   private maybeAutoStart(room: RaceRoom): void {
-    if (room.visibility !== "PUBLIC" || room.state !== "READY") return;
-    this.startCountdown(room).catch((error: unknown) => {
-      this.fail(room, error);
+    if (room.visibility !== "PUBLIC") return;
+    if (room.state === "READY") {
+      this.startCountdown(room).catch((error: unknown) => {
+        this.fail(room, error);
+      });
+      return;
+    }
+    if (!room.canStart()) {
+      if (room.autoStartAt !== null) {
+        this.clearTimer(room, "autostart");
+        room.autoStartAt = null;
+      }
+      return;
+    }
+    if (room.autoStartAt !== null) return;
+    room.autoStartAt = this.now() + this.timings.autoStartMs;
+    this.schedule(room, "autostart", this.timings.autoStartMs, async () => {
+      if (room.canStart()) await this.startCountdown(room);
     });
   }
 
@@ -411,6 +483,8 @@ export class RaceService {
   private async startCountdown(room: RaceRoom): Promise<void> {
     const now = this.now();
     room.moveTo("COUNTDOWN", now);
+    this.clearTimer(room, "autostart");
+    room.autoStartAt = null;
     room.countdownStartedAt = now;
     room.startsAt = now + this.timings.countdownMs;
     room.endsAt =
@@ -765,4 +839,11 @@ const DEFAULT_SETTINGS: RaceSettings = {
   text: "words",
   wordCount: 30,
   timeLimitSeconds: 120,
+};
+
+/** Quick Join rooms: a longer run of common words, like a one-minute test for most typists. */
+const PUBLIC_SETTINGS: RaceSettings = {
+  ...DEFAULT_SETTINGS,
+  wordCount: 75,
+  timeLimitSeconds: 180,
 };

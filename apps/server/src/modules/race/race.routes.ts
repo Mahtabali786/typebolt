@@ -14,6 +14,18 @@ export const raceRoutes = Router()
     handle({}, () => getRaceService()?.publicRooms() ?? []),
   )
   .get(
+    "/live",
+    handle(
+      {},
+      () =>
+        getRaceService()?.liveStats() ?? {
+          online: 0,
+          racing: { races: 0, players: 0 },
+          waiting: 0,
+        },
+    ),
+  )
+  .get(
     "/history",
     handle({ query: paginationQuerySchema, auth: "required" }, ({ query, auth }) =>
       raceHistory(auth.userId, query),

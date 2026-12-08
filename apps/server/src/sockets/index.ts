@@ -48,6 +48,12 @@ function createBroadcaster(io: AppServer): RaceBroadcaster {
     },
     // This instance's sockets; a multi-instance setup would track presence in Redis instead.
     socketsOf: (userId) => [...(io.sockets.adapter.rooms.get(userChannel(userId)) ?? [])],
+    // Every signed-in socket joins its user channel: count the channels, not the tabs.
+    online: () => {
+      let users = 0;
+      for (const name of io.sockets.adapter.rooms.keys()) if (name.startsWith("user:")) users++;
+      return users;
+    },
   };
 }
 

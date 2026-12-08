@@ -37,6 +37,7 @@ export function raceActions(socket: AppSocket) {
     join: (code: string): Promise<RoomState> => settle(socket.emitWithAck("room:join", { code })),
     quick: (language: "en" | "ur" = "en"): Promise<RoomState> =>
       settle(socket.emitWithAck("room:quick", { language })),
+    rematch: (): Promise<RoomState> => settle(socket.emitWithAck("room:rematch", {})),
     leave: (): Promise<null> => settle(socket.emitWithAck("room:leave", {})),
     ready: (ready: boolean): Promise<RoomState> =>
       settle(socket.emitWithAck("room:ready", { ready })),

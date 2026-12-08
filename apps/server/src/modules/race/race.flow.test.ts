@@ -199,6 +199,7 @@ beforeAll(async () => {
       submissionGraceMs: GRACE_MS,
       lobbyReconnectMs: 400,
       standingsIntervalMs: 100,
+      autoStartMs: 600,
       raceMsOverride: RACE_MS,
     },
     matchmaking: { tickMs: 100, timeoutMs: 1500 },
@@ -720,6 +721,80 @@ describe("reliability", () => {
     ).toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
     ok(await user("bob").socket.emitWithAck("room:leave", {}));
     ok(await user("host").socket.emitWithAck("room:leave", {}));
+  });
+});
+
+describe("public rooms and rematches", () => {
+  it("starts a public room by itself once a second player is in, and stops below two", async () => {
+    const first = ok(await user("host").socket.emitWithAck("room:quick", {}));
+    expect(first).toMatchObject({ visibility: "PUBLIC", maxPlayers: 20, autoStartAt: null });
+    expect(first.settings.wordCount).toBe(75);
+    // A second player starts the timer; leaving below two stops it.
+    const joined = ok(await user("bob").socket.emitWithAck("room:quick", {}));
+    expect(joined.code).toBe(first.code);
+    expect(joined.autoStartAt).not.toBeNull();
+    const stopped = next(user("host").socket, "room:state", (room) => room.autoStartAt === null);
+    ok(await user("bob").socket.emitWithAck("room:leave", {}));
+    await stopped;
+
+    // Back to two: nobody readies, yet the countdown begins on the timer. A third player
+    // joining meanwhile neither resets the timer nor is left out.
+    const again = ok(await user("bob").socket.emitWithAck("room:quick", {}));
+    const third = ok(await user("eve").socket.emitWithAck("room:quick", {}));
+    expect(third.autoStartAt).toBe(again.autoStartAt);
+    const listed = (
+      (await (await user("ann").http.get("/races/public")).json()) as {
+        data: { code: string; startsInMs: number | null }[];
+      }
+    ).data;
+    expect(listed.find((room) => room.code === first.code)?.startsInMs).toBeGreaterThan(0);
+    const assignments = (["host", "bob", "eve"] as const).map((name) =>
+      next(user(name).socket, "race:assignment"),
+    );
+    await next(user("host").socket, "room:state", stateIs("COUNTDOWN"));
+    expect(await Promise.all(assignments)).toHaveLength(3);
+    const stats = (
+      (await (await user("ann").http.get("/races/live")).json()) as {
+        data: { online: number; racing: { races: number; players: number } };
+      }
+    ).data;
+    expect(stats.racing.players).toBeGreaterThanOrEqual(3);
+    expect(stats.online).toBeGreaterThanOrEqual(3);
+    for (const name of ["host", "bob", "eve"] as const) {
+      ok(await user(name).socket.emitWithAck("room:leave", {}));
+    }
+  });
+
+  it("lets the host start a private room without waiting for readiness, then rematch", async () => {
+    const room = ok(await user("host").socket.emitWithAck("room:create", {}));
+    ok(await user("bob").socket.emitWithAck("room:join", { code: room.code }));
+    // Nobody is ready: the host can still start, and a guest still can't.
+    expect(await user("bob").socket.emitWithAck("room:start", {})).toMatchObject({
+      ok: false,
+      error: { code: "FORBIDDEN" },
+    });
+    // Not over yet: no rematch.
+    expect(await user("bob").socket.emitWithAck("room:rematch", {})).toMatchObject({
+      ok: false,
+      error: { code: "INVALID_STATE" },
+    });
+    const finished = next(user("bob").socket, "room:state", stateIs("FINISHED"), 15_000);
+    ok(await user("host").socket.emitWithAck("room:start", {}));
+    await finished;
+
+    // Bob reopens the room; the host sees its code and follows him into the same one.
+    const offered = next(user("host").socket, "room:state", (state) => state.nextCode !== null);
+    const rematch = ok(await user("bob").socket.emitWithAck("room:rematch", {}));
+    expect(rematch).toMatchObject({ visibility: "PRIVATE", state: "WAITING" });
+    expect(rematch.settings).toEqual(room.settings);
+    expect((await offered).nextCode).toBe(rematch.code);
+    const joined = ok(await user("host").socket.emitWithAck("room:rematch", {}));
+    expect(joined.code).toBe(rematch.code);
+    expect(joined.players.map((player) => player.username).sort()).toEqual(
+      [user("host").username, user("bob").username].sort(),
+    );
+    ok(await user("host").socket.emitWithAck("room:leave", {}));
+    ok(await user("bob").socket.emitWithAck("room:leave", {}));
   });
 });
 

@@ -1,7 +1,12 @@
 import { cx } from "@/lib/cx";
 
-const SIZES = { sm: "size-8 text-xs", md: "size-10 text-sm", lg: "size-20 text-xl" } as const;
-const PIXELS = { sm: 32, md: 40, lg: 80 } as const;
+const SIZES = {
+  xs: "size-7 text-[10px]",
+  sm: "size-8 text-xs",
+  md: "size-10 text-sm",
+  lg: "size-20 text-xl",
+} as const;
+const PIXELS = { xs: 28, sm: 32, md: 40, lg: 80 } as const;
 
 /** Initials from a display name: "Maya Khan" → "MK". */
 export function initials(name: string): string {

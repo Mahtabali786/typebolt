@@ -3,8 +3,10 @@
  * transition; anything not listed here is rejected.
  *
  *   WAITING ──► READY ──► COUNTDOWN ──► IN_PROGRESS ──► FINISHED
- *      ▲          │           │              │
- *      └──────────┴───────────┘ (a player un-readies, leaves or joins)
+ *      │ ▲        │           ▲ │
+ *      │ └────────┴───────────┼─┘ (a player un-readies, leaves or joins)
+ *      └──────────────────────┘ (the host starts, or a public room's timer runs out,
+ *                                 with at least two players, ready or not)
  *   any non-final state ──► CANCELLED
  */
 export const RACE_STATES = [
@@ -18,7 +20,7 @@ export const RACE_STATES = [
 export type RaceState = (typeof RACE_STATES)[number];
 
 const TRANSITIONS: Record<RaceState, readonly RaceState[]> = {
-  WAITING: ["READY", "CANCELLED"],
+  WAITING: ["READY", "COUNTDOWN", "CANCELLED"],
   READY: ["WAITING", "COUNTDOWN", "CANCELLED"],
   // Players dropping below the minimum during the countdown send the room back to waiting.
   COUNTDOWN: ["IN_PROGRESS", "WAITING", "CANCELLED"],

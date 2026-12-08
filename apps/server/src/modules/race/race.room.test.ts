@@ -48,6 +48,25 @@ describe("RaceRoom", () => {
     expect(() => r.addPlayer(profile("eve"), 6)).toThrow(/already started/);
   });
 
+  it("can start with two players present, ready or not", () => {
+    const r = room();
+    expect(r.canStart()).toBe(false);
+    r.addPlayer(profile("bob"), 1);
+    expect(r.canStart()).toBe(true);
+    r.moveTo("COUNTDOWN", 2);
+    expect(r.canStart()).toBe(false);
+  });
+
+  it("clears a public start timer when the countdown falls back to the lobby", () => {
+    const r = room();
+    r.addPlayer(profile("bob"), 1);
+    r.autoStartAt = 5;
+    r.moveTo("COUNTDOWN", 2);
+    r.removePlayer("id-bob", 3);
+    r.backToLobby(3);
+    expect(r.snapshot(3)).toMatchObject({ state: "WAITING", autoStartAt: null, nextCode: null });
+  });
+
   it("rejects invalid transitions", () => {
     expect(() => {
       room().moveTo("IN_PROGRESS", 1);

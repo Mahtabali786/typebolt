@@ -13,7 +13,11 @@ import { languageCodeSchema } from "./typing.js";
 
 export const RACE_LIMITS = {
   minPlayers: 2,
-  maxPlayers: 10,
+  maxPlayers: 20,
+  /** Public rooms start by themselves this long after the second player joins. */
+  publicAutoStartMs: 12_000,
+  /** Seats in a public room (Quick Join). */
+  publicRoomSize: 20,
   /** Countdown between the start decision and the first allowed keystroke. */
   countdownMs: 5000,
   /** Extra time after the limit for the last submissions to arrive. */
@@ -142,6 +146,10 @@ export interface RoomState {
   endsAt: number | null;
   /** Why the room was cancelled, when it was. */
   reason: string | null;
+  /** Public rooms: when the race starts by itself (set once two players are in). */
+  autoStartAt: number | null;
+  /** After the race: the room someone opened to race again with the same settings. */
+  nextCode: string | null;
 }
 
 /** The private part of a race: this player's issued test (same text for everyone). */
@@ -241,8 +249,21 @@ export const publicRoomSummarySchema = z.object({
   maxPlayers: z.number().int(),
   state: z.enum(RACE_STATES),
   settings: raceSettingsSchema,
+  /** Milliseconds until the room starts by itself; null while it waits for a second player. */
+  startsInMs: z.number().int().nullable(),
 });
 export type PublicRoomSummary = z.infer<typeof publicRoomSummarySchema>;
+
+/** `GET /races/live`: what is happening right now, for the lobby header. */
+export const raceLiveStatsSchema = z.object({
+  /** Signed-in players connected right now. */
+  online: z.number().int(),
+  /** Races counting down or running, and the players in them. */
+  racing: z.object({ races: z.number().int(), players: z.number().int() }),
+  /** Players waiting in open public rooms. */
+  waiting: z.number().int(),
+});
+export type RaceLiveStats = z.infer<typeof raceLiveStatsSchema>;
 
 export const RACE_ERROR_CODES = [
   "UNAUTHORIZED",

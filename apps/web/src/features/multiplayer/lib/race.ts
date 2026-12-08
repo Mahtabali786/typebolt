@@ -1,4 +1,4 @@
-import type { Ack, RaceErrorCode, RoomState } from "@typinglab/shared";
+import type { Ack, RaceErrorCode, RacePlayer, RoomState } from "@typinglab/shared";
 
 /** Pure race helpers for the client: no React, no sockets. */
 
@@ -69,6 +69,63 @@ export const formatRaceClock = (ms: number): string => {
   const seconds = Math.max(0, Math.ceil(ms / 1000));
   return `${String(Math.floor(seconds / 60))}:${String(seconds % 60).padStart(2, "0")}`;
 };
+
+/**
+ * What the lobby is waiting for: a second player, the public room's start timer, readiness
+ * or the host. Public rooms start by themselves; the host starts a private room.
+ */
+export function lobbyStatus(
+  room: Pick<RoomState, "visibility" | "players" | "autoStartAt" | "state">,
+  now: number,
+  isHost: boolean,
+): string {
+  const seated = room.players.filter((player) => player.outcome !== "LEFT").length;
+  if (seated < 2) return "Waiting for a 2nd player";
+  if (room.visibility === "PUBLIC") {
+    if (room.autoStartAt !== null) {
+      return `Starting in ${String(countdownSeconds(room.autoStartAt - now))} s`;
+    }
+    return "Starting…";
+  }
+  if (isHost)
+    return room.state === "READY" ? "Everyone is ready. Start the race" : "You can start the race";
+  return room.state === "READY"
+    ? "Everyone is ready. Waiting for the host"
+    : "Waiting for the host to start";
+}
+
+/** How many opponents show as cursors in the text: the ones closest to the player. */
+export const RACER_CURSORS = 3;
+
+/**
+ * The closest opponents as cursors in the race text: their typed characters (from the
+ * server's live progress) mapped onto the text. Players who left, were rejected or haven't
+ * typed yet don't show.
+ */
+export function racerCursors(
+  players: readonly RacePlayer[],
+  me: string | undefined,
+  textLength: number,
+): { key: string; label: string; at: number }[] {
+  if (textLength <= 0) return [];
+  const mine = players.find((player) => player.username === me)?.progress ?? 0;
+  return players
+    .filter(
+      (player) =>
+        player.username !== me &&
+        player.outcome !== "LEFT" &&
+        !player.rejected &&
+        player.progress > 0 &&
+        !player.finished,
+    )
+    .sort((a, b) => Math.abs(a.progress - mine) - Math.abs(b.progress - mine))
+    .slice(0, RACER_CURSORS)
+    .map((player) => ({
+      key: player.username,
+      label: player.displayName,
+      at: Math.min(textLength - 1, Math.round(player.progress * textLength)),
+    }));
+}
 
 export const invitePath = (code: string): string => `/race/${code}`;
 

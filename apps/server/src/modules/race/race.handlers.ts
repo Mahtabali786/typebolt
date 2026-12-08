@@ -35,6 +35,10 @@ export function registerRaceHandlers(
     await matchmaking.leave(auth.userId);
     return race.quick(auth.userId, input.language);
   });
+  bindAcked(socket, "room:rematch", emptySchema, async (_input, auth) => {
+    await matchmaking.leave(auth.userId);
+    return race.rematch(auth.userId);
+  });
   bindAcked(socket, "room:leave", emptySchema, (_input, auth) => race.leave(auth.userId));
   bindAcked(socket, "room:ready", setReadySchema, (input, auth) =>
     race.setReady(auth.userId, input.ready),
