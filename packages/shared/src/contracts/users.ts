@@ -12,12 +12,12 @@ import {
   CARET_STYLES,
   PROFILE_VISIBILITIES,
   TEST_MODES,
-  TEXT_SIZES,
   THEME_PREFERENCES,
   USER_ROLES,
 } from "../constants/enums.js";
 import { CUSTOM_DURATION_LIMITS_SECONDS, LANGUAGE_CODES } from "../constants/typing.js";
 import { isoDateTime } from "./api.js";
+import { typingDisplayPatchSchema, typingDisplaySchema } from "./typing-display.js";
 
 export const usernameParamsSchema = z.object({
   username: z
@@ -126,15 +126,21 @@ export const userSettingsSchema = z.object({
   hideUiWhileTyping: z.boolean(),
   caretStyle: z.enum(CARET_STYLES),
   smoothCaret: z.boolean(),
-  textSize: z.enum(TEXT_SIZES),
   keyboardLayout: z.enum(KEYBOARD_LAYOUTS),
   boardMode: z.enum(BOARD_MODES),
   soundOnKeypress: z.boolean(),
+  /** Look and motion of the typing test (see typing-display.ts). */
+  display: typingDisplaySchema,
 });
 export type UserSettings = z.infer<typeof userSettingsSchema>;
 
+/** `display` is a partial change, merged into the stored document. */
 export const updateUserSettingsRequestSchema = atLeastOneField(
-  userSettingsSchema.partial().strict(),
+  userSettingsSchema
+    .omit({ display: true })
+    .partial()
+    .extend({ display: typingDisplayPatchSchema.optional() })
+    .strict(),
 );
 export type UpdateUserSettingsRequest = z.infer<typeof updateUserSettingsRequestSchema>;
 

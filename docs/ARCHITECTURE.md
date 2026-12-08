@@ -39,7 +39,7 @@ Consequences:
 | 15 | Mobile: home, test, result, race with bottom tab bar (Home/Test/Arena/You) | responsive | Bottom tabs |
 | 16 | Sign up (Google, GitHub, email + username availability) | `/signup`, `/signin` | Split auth |
 | 17 | Leaderboard (Season 4 · week 49, Global/Country/Friends × Today/Week/Season, podium, tier progress) | `/leaderboard` | App sidebar |
-| 18 | Settings / Typing (Account, Typing, Keyboard, Appearance, Notifications, Privacy; caret style, text size, layout, board mode, sound, danger zone) | `/settings/[section]` | App sidebar |
+| 18 | Settings / Typing (Account, Typing, Keyboard, Appearance, Notifications, Privacy; theme, font, caret, motion, live stats, layout, board mode, sound, danger zone) | `/settings/[section]` | App sidebar |
 
 Global: **⌘K command palette**, **N** = new test, **Tab** restart, **Esc** settings, **K** keyboard mode. Light / Dark / System theme.
 

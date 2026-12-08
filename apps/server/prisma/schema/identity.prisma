@@ -39,12 +39,7 @@ enum CaretStyle {
   UNDERLINE
   BAR
   BLOCK
-}
-
-enum TextSize {
-  SMALL
-  MEDIUM
-  LARGE
+  OFF
 }
 
 enum BoardMode {
@@ -142,11 +137,13 @@ model UserSettings {
   hideUiWhileTyping      Boolean    @default(true) @map("hide_ui_while_typing")
   caretStyle             CaretStyle @default(UNDERLINE) @map("caret_style")
   smoothCaret            Boolean    @default(true) @map("smooth_caret")
-  textSize               TextSize   @default(MEDIUM) @map("text_size")
   /// Layout identifier, e.g. "qwerty-us", "azerty-fr", "dvorak".
   keyboardLayout         String     @default("qwerty-us") @map("keyboard_layout")
   boardMode              BoardMode  @default(GUIDE) @map("board_mode")
   soundOnKeypress        Boolean    @default(false) @map("sound_on_keypress")
+  /// Look and motion of the typing test (theme, font, text layout, motion, live stats).
+  /// Always read through the shared `typingDisplaySchema`, which fills in defaults.
+  display                Json       @default("{}")
   updatedAt              DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)

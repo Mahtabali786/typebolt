@@ -44,6 +44,132 @@
   --tl-chart-raw: #2bb5a0;
 }
 
+/*
+ * Typing test themes (Settings → Typing → Theme). Each overrides the design tokens inside
+ * the test's stage only; components keep using the semantic names, so everything in the
+ * stage (text, caret, stats, keyboard guide, results) follows the theme. "app" sets nothing
+ * and follows the site's light or dark theme.
+ */
+[data-typing-theme="ocean"] {
+  --tl-bg: #e8f2fa;
+  --tl-surface: #ffffff;
+  --tl-surface-muted: #d9e9f5;
+  --tl-border: #c6dcee;
+  --tl-fg: #0c2a43;
+  --tl-fg-muted: #4f6f8a;
+  --tl-fg-subtle: #8fa8bd;
+  --tl-accent: #1f7fd1;
+  --tl-accent-fg: #ffffff;
+  --tl-accent-soft: #dcecfb;
+  --tl-success: #1d9e75;
+  --tl-error: #d9434b;
+  --tl-warning: #b86e00;
+  --tl-chart-raw: #0e9f8e;
+}
+[data-typing-theme="sunset"] {
+  --tl-bg: #fdf0e6;
+  --tl-surface: #fffaf5;
+  --tl-surface-muted: #f9e2d2;
+  --tl-border: #f0d2bd;
+  --tl-fg: #4a1b0c;
+  --tl-fg-muted: #85533c;
+  --tl-fg-subtle: #c09a86;
+  --tl-accent: #d9541e;
+  --tl-accent-fg: #ffffff;
+  --tl-accent-soft: #fbe3d6;
+  --tl-success: #3b8a2a;
+  --tl-error: #b3263a;
+  --tl-warning: #a86200;
+  --tl-chart-raw: #7c4dbd;
+}
+[data-typing-theme="forest"] {
+  --tl-bg: #ebf3e4;
+  --tl-surface: #fbfdf8;
+  --tl-surface-muted: #dcead0;
+  --tl-border: #c8dbb8;
+  --tl-fg: #173404;
+  --tl-fg-muted: #4a6637;
+  --tl-fg-subtle: #8fa67c;
+  --tl-accent: #2f7d1f;
+  --tl-accent-fg: #ffffff;
+  --tl-accent-soft: #dcefd3;
+  --tl-success: #2f7d1f;
+  --tl-error: #c2402f;
+  --tl-warning: #9a6200;
+  --tl-chart-raw: #1f6f9a;
+}
+[data-typing-theme="mono"] {
+  --tl-bg: #f1efe8;
+  --tl-surface: #ffffff;
+  --tl-surface-muted: #e6e4dc;
+  --tl-border: #d6d4cb;
+  --tl-fg: #2c2c2a;
+  --tl-fg-muted: #5f5e5a;
+  --tl-fg-subtle: #9a9893;
+  --tl-accent: #2c2c2a;
+  --tl-accent-fg: #ffffff;
+  --tl-accent-soft: #e6e4dc;
+  --tl-success: #3b6d11;
+  --tl-error: #c2402f;
+  --tl-warning: #8a5a00;
+  --tl-chart-raw: #6b6a64;
+}
+[data-typing-theme="night"] {
+  color-scheme: dark;
+  --tl-bg: #14131f;
+  --tl-surface: #1d1b2c;
+  --tl-surface-muted: #262438;
+  --tl-border: #2f2c45;
+  --tl-fg: #ecebf7;
+  --tl-fg-muted: #a19fbd;
+  --tl-fg-subtle: #6a6787;
+  --tl-accent: #9b8cff;
+  --tl-accent-fg: #14131f;
+  --tl-accent-soft: #2a2645;
+  --tl-success: #4fd1a1;
+  --tl-error: #ff6b81;
+  --tl-warning: #f0b44c;
+  --tl-chart-raw: #4fc3d1;
+}
+[data-typing-theme="contrast"] {
+  color-scheme: dark;
+  --tl-bg: #000000;
+  --tl-surface: #0a0a0a;
+  --tl-surface-muted: #1a1a1a;
+  --tl-border: #5a5a5a;
+  --tl-fg: #ffffff;
+  --tl-fg-muted: #d6d6d6;
+  --tl-fg-subtle: #a8a8a8;
+  --tl-accent: #ffd400;
+  --tl-accent-fg: #000000;
+  --tl-accent-soft: #2b2400;
+  --tl-success: #5cff8f;
+  --tl-error: #ff6b6b;
+  --tl-warning: #ffb020;
+  --tl-chart-raw: #4fd8ff;
+}
+
+/* A soft dotted pattern behind the stage (optional). */
+[data-typing-pattern] {
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--tl-fg) 9%, transparent) 1px,
+    transparent 1.2px
+  );
+  background-size: 18px 18px;
+}
+
+/* Caret blink while waiting; speeds come from Settings → Typing → Caret. */
+@keyframes tl-caret-blink {
+  0%,
+  45% {
+    opacity: 1;
+  }
+  55%,
+  100% {
+    opacity: 0;
+  }
+}
+
 @theme inline {
   --color-bg: var(--tl-bg);
   --color-surface: var(--tl-surface);

@@ -5,11 +5,15 @@ import type {
   CharState,
   EngineSnapshot,
   TestDisplay,
-  TextSize,
+  TypingDisplay,
 } from "@typinglab/shared";
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { gsap } from "gsap";
+import { useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 
 import { cx } from "@/lib/cx";
+
+import { TYPING_FONT_INFO } from "../lib/fonts";
+import type { MotionPreset } from "../lib/motion";
 
 const STATE_CLASS: Record<CharState, string> = {
   correct: "text-fg",
@@ -30,22 +34,32 @@ const BLIND_CLASS: Record<CharState, string> = {
   missed: "text-fg-subtle",
 };
 
-const SIZE_CLASS: Record<TextSize, string> = {
-  SMALL: "text-lg sm:text-xl",
-  MEDIUM: "text-xl sm:text-2xl",
-  LARGE: "text-2xl sm:text-3xl",
-};
+const BLINK_SECONDS = { off: 0, slow: 1.6, normal: 1.1, fast: 0.7 } as const;
 
-/** Caret drawn on the next character (logical "start" side, so it also works right-to-left). */
-const CARET_CLASS: Record<CaretStyle, string> = {
-  UNDERLINE: "shadow-[inset_0_-0.12em_0_var(--color-accent)]",
-  BAR: "relative before:absolute before:inset-y-[0.12em] before:-start-[0.06em] before:w-[0.1em] before:rounded-full before:bg-accent",
-  BLOCK: "rounded-[0.15em] bg-accent/25",
-};
-
-/** Words rendered at once: enough for three visible lines plus room to scroll. */
+/** Words rendered at once: enough for the visible lines plus room to scroll. */
 const WINDOW = 160;
 const WINDOW_STEP = 40;
+
+export type SurfaceLook = Pick<
+  TypingDisplay,
+  "font" | "fontSize" | "lineHeight" | "visibleLines" | "caretBlink"
+>;
+
+export interface TypingSurfaceProps {
+  snapshot: EngineSnapshot;
+  display: TestDisplay;
+  /** Memory challenge after the preview: hide everything not typed yet. */
+  hideUntyped: boolean;
+  caretStyle: CaretStyle;
+  /** The caret glides between characters (with motion on). */
+  smoothCaret: boolean;
+  look: SurfaceLook;
+  /** Animation timings, or null for none (motion off or reduced motion). */
+  motion: MotionPreset | null;
+  composition: string | null;
+  /** Other racers in the same text (races only). */
+  ghosts?: readonly GhostCursor[] | undefined;
+}
 
 /** Another typist's position in the same text (a race opponent), drawn as a faint cursor. */
 export interface GhostCursor {
@@ -55,35 +69,61 @@ export interface GhostCursor {
   at: number;
 }
 
-export interface TypingSurfaceProps {
-  snapshot: EngineSnapshot;
-  display: TestDisplay;
-  /** Memory challenge after the preview: hide everything not typed yet. */
-  hideUntyped: boolean;
-  caretStyle: CaretStyle;
-  textSize: TextSize;
-  composition: string | null;
-  /** Other racers in the same text (races only). */
-  ghosts?: readonly GhostCursor[] | undefined;
+interface CaretBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Where the caret goes for a style, from the box of the character it sits on. */
+function caretBox(style: CaretStyle, target: HTMLElement, fontPx: number, rtl: boolean): CaretBox {
+  const x = target.offsetLeft;
+  const y = target.offsetTop;
+  const width = target.offsetWidth;
+  const height = target.offsetHeight;
+  if (style === "UNDERLINE") {
+    const thickness = Math.max(2, Math.round(fontPx * 0.1));
+    return { x, y: y + height - thickness, width, height: thickness };
+  }
+  if (style === "BLOCK") return { x, y, width, height };
+  const bar = Math.max(2, Math.round(fontPx * 0.09));
+  const tall = height * 0.86;
+  return {
+    // On the logical start side of the character (right side for right-to-left text).
+    x: rtl ? x + width - bar / 2 : x - bar / 2,
+    y: y + (height - tall) / 2,
+    width: bar,
+    height: tall,
+  };
 }
 
 /**
  * Renders the engine's view of the text. It never decides what is correct: every state
  * comes from the snapshot; this component only maps states to presentation, according to
- * the challenge's display rules (reverse, blind, memory).
+ * the challenge's display rules (reverse, blind, memory), and animates the caret, the line
+ * scroll and each keystroke with GSAP.
  */
 export function TypingSurface({
   snapshot,
   display,
   hideUntyped,
   caretStyle,
-  textSize,
+  smoothCaret,
+  look,
+  motion,
   composition,
   ghosts,
 }: TypingSurfaceProps) {
   const inner = useRef<HTMLDivElement>(null);
+  const caret = useRef<HTMLDivElement>(null);
   const currentWord = useRef<HTMLSpanElement>(null);
-  const [offset, setOffset] = useState(0);
+  const scroll = useRef({ offset: 0, start: 0 });
+  const last = useRef<{ target: HTMLElement | null; errors: number; placed: boolean }>({
+    target: null,
+    errors: 0,
+    placed: false,
+  });
   const { cursor, status } = snapshot;
   const isCode = display.layout === "code";
   const rtl = display.direction === "rtl";
@@ -93,14 +133,6 @@ export function TypingSurface({
     ? 0
     : Math.max(0, Math.floor((cursor.word - 20) / WINDOW_STEP) * WINDOW_STEP);
   const words = isCode ? snapshot.words : snapshot.words.slice(start, start + WINDOW);
-
-  // Keep the current line as the second visible line (measured before paint: no jumps).
-  useLayoutEffect(() => {
-    if (isCode || !inner.current || !currentWord.current) return;
-    const lineHeight = parseFloat(getComputedStyle(inner.current).lineHeight);
-    const top = currentWord.current.offsetTop;
-    setOffset(Math.max(0, top - lineHeight));
-  }, [cursor.word, start, isCode, textSize, snapshot.words.length]);
 
   // Where each word starts in typed characters (a word plus its separator), so another
   // racer's typed count maps to a character on screen.
@@ -136,11 +168,88 @@ export function TypingSurface({
     }
   });
 
+  // Scroll so the current line is the second visible one (the first with only two lines).
+  useLayoutEffect(() => {
+    const element = inner.current;
+    if (isCode || !element) return;
+    const lineHeight = parseFloat(getComputedStyle(element).lineHeight);
+    const top = currentWord.current?.offsetTop ?? 0;
+    const offset = Math.max(0, top - (look.visibleLines > 2 ? lineHeight : 0));
+    const windowMoved = scroll.current.start !== start;
+    scroll.current.start = start;
+    if (offset === scroll.current.offset && !windowMoved) return;
+    scroll.current.offset = offset;
+    // A moved window replaces the words above: jump, or the text would visibly slide.
+    if (motion && !windowMoved) gsap.to(element, { y: -offset, ...motion.line, overwrite: true });
+    else gsap.set(element, { y: -offset });
+  }, [cursor.word, start, isCode, look, snapshot.words.length, motion]);
+
+  // The caret: one element that travels to the next character.
+  useLayoutEffect(() => {
+    const element = caret.current;
+    const target = inner.current?.querySelector<HTMLElement>("[data-caret]") ?? null;
+    if (!element) return;
+    if (!target || caretStyle === "OFF" || status === "finished") {
+      gsap.set(element, { autoAlpha: 0 });
+      return;
+    }
+    const fontPx = parseFloat(getComputedStyle(target).fontSize);
+    const box = caretBox(caretStyle, target, fontPx, rtl);
+    const glide = motion && smoothCaret && last.current.placed;
+    gsap.set(element, { autoAlpha: caretStyle === "BLOCK" ? 0.3 : 1 });
+    if (glide) gsap.to(element, { ...box, ...motion.caret, overwrite: true });
+    else gsap.set(element, box);
+    last.current.placed = true;
+  });
+
+  // Keystroke feedback: a correct character pops, a mistake shakes the word.
+  useLayoutEffect(() => {
+    const previous = last.current;
+    const target = inner.current?.querySelector<HTMLElement>("[data-caret]") ?? null;
+    const errors = snapshot.live.errors;
+    if (motion && status !== "idle") {
+      if (errors > previous.errors && motion.shake && currentWord.current) {
+        gsap.fromTo(
+          currentWord.current,
+          { x: 0 },
+          {
+            x: motion.shake.x,
+            duration: motion.shake.duration / 4,
+            repeat: 3,
+            yoyo: true,
+            ease: "sine.inOut",
+            clearProps: "transform",
+          },
+        );
+      } else if (
+        motion.pop &&
+        previous.target &&
+        previous.target !== target &&
+        previous.target.isConnected &&
+        previous.target.dataset.state === "correct"
+      ) {
+        // Characters are inline; transforms need a box, so give it one for the pop.
+        gsap.fromTo(
+          previous.target,
+          { display: "inline-block", y: motion.pop.y, scale: motion.pop.scale },
+          {
+            y: 0,
+            scale: 1,
+            duration: motion.pop.duration,
+            ease: motion.pop.ease,
+            clearProps: "display,transform",
+          },
+        );
+      }
+    }
+    last.current = { ...last.current, target, errors };
+  }, [snapshot, motion, status]);
+
   const stateClass = (state: CharState) => {
     if (hideUntyped && (state === "untyped" || state === "missed")) return "text-transparent";
     return (display.blind ? BLIND_CLASS : STATE_CLASS)[state];
   };
-  const caretClass = cx(CARET_CLASS[caretStyle], status === "idle" && "animate-pulse");
+  const blink = status === "idle" ? BLINK_SECONDS[look.caretBlink] : 0;
 
   return (
     // data-status and data-current let end-to-end tests type word by word, like a person.
@@ -148,23 +257,44 @@ export function TypingSurface({
       data-testid="typing-surface"
       data-status={status}
       dir={display.direction}
-      lang={display.direction === "rtl" ? "ur" : undefined}
+      lang={rtl ? "ur" : undefined}
       // Code scrolls: keyboard users must be able to reach it to scroll it (WCAG 2.1.1).
       {...(isCode && { tabIndex: 0, role: "region", "aria-label": "Code to type" })}
       className={cx(
-        "relative font-mono leading-[1.75] select-none",
-        SIZE_CLASS[textSize],
-        isCode ? "max-h-[60vh] overflow-y-auto" : "h-[calc(3*1.75em)] overflow-hidden",
+        "relative select-none",
+        isCode ? "max-h-[60vh] overflow-y-auto" : "overflow-hidden",
       )}
+      style={{
+        // Code keeps its columns: a proportional font choice falls back to monospace there.
+        fontFamily:
+          TYPING_FONT_INFO[
+            isCode && !TYPING_FONT_INFO[look.font].mono ? "jetbrains-mono" : look.font
+          ].family,
+        // Never wider than the screen allows on phones.
+        fontSize: `clamp(15px, 5.2vw, ${String(look.fontSize)}px)`,
+        lineHeight: look.lineHeight,
+        ...(!isCode && { height: `${String(look.visibleLines * look.lineHeight)}em` }),
+      }}
     >
       <div
         ref={inner}
-        className={cx(
-          "relative transition-transform duration-150",
-          isCode ? "whitespace-pre [tab-size:4]" : "break-words",
-        )}
-        style={isCode ? undefined : { transform: `translateY(-${String(offset)}px)` }}
+        className={cx("relative", isCode ? "whitespace-pre [tab-size:4]" : "break-words")}
       >
+        <div
+          ref={caret}
+          aria-hidden="true"
+          className={cx(
+            "pointer-events-none invisible absolute top-0 left-0 bg-accent",
+            caretStyle === "UNDERLINE" || caretStyle === "BAR"
+              ? "rounded-full"
+              : "rounded-[0.15em]",
+          )}
+          style={
+            blink > 0
+              ? { animation: `tl-caret-blink ${String(blink)}s step-end infinite` }
+              : undefined
+          }
+        />
         {ghosts?.map((ghost) => (
           <div
             key={ghost.key}
@@ -209,7 +339,6 @@ export function TypingSurface({
                 className={cx(
                   "rounded-[0.2em]",
                   !isCode && "inline-block",
-                  isCurrent && "bg-surface-muted/70",
                   committedWrong &&
                     "underline decoration-error/70 decoration-wavy decoration-1 underline-offset-[0.35em]",
                 )}
@@ -223,7 +352,9 @@ export function TypingSurface({
                           (display.reverse ? typingOrder.length - 1 - position : position)
                         : undefined
                     }
-                    className={cx(stateClass(char.state), position === caretAt && caretClass)}
+                    data-state={char.state}
+                    data-caret={position === caretAt ? "" : undefined}
+                    className={stateClass(char.state)}
                   >
                     {position === caretAt && preview}
                     {char.char}
@@ -235,11 +366,11 @@ export function TypingSurface({
                   at={ghosts ? (wordStarts[index] ?? 0) + typingOrder.length : undefined}
                   kind={word.separator}
                   layout={display.layout}
-                  caret={caretOnSeparator ? caretClass : null}
+                  caret={caretOnSeparator}
                   preview={caretOnSeparator ? preview : null}
                 />
               )}
-              {isLast && caretOnSeparator && <span className={caretClass}>{preview}&nbsp;</span>}
+              {isLast && caretOnSeparator && <span data-caret="">{preview}&nbsp;</span>}
             </span>
           );
         })}
@@ -249,7 +380,7 @@ export function TypingSurface({
 }
 
 function Separator({
-  at,
+  at: position,
   kind,
   layout,
   caret,
@@ -259,12 +390,13 @@ function Separator({
   at?: number | undefined;
   kind: " " | "\n";
   layout: TestDisplay["layout"];
-  caret: string | null;
+  caret: boolean;
   preview: ReactNode;
 }) {
+  const at = { ...(caret && { "data-caret": "" }), "data-at": position };
   if (kind === "\n") {
     const mark = (
-      <span data-at={at} className={cx("text-fg-subtle/70", caret)}>
+      <span {...at} className="text-fg-subtle/70">
         {preview}↵
       </span>
     );
@@ -279,7 +411,7 @@ function Separator({
     );
   }
   return (
-    <span data-at={at} className={cx("inline-block min-w-[0.55em]", caret)}>
+    <span {...at} className="inline-block min-w-[0.55em]">
       {preview}{" "}
     </span>
   );

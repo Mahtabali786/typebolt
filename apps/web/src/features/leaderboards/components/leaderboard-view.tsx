@@ -58,7 +58,7 @@ export function LeaderboardView() {
       ) : (
         <>
           <BoardTable board={filters.board} entries={board.data.entries} me={board.data.me} />
-          <p className="text-xs text-fg-subtle">
+          <p className="text-xs text-fg-muted">
             {"season" in board.data
               ? `${board.data.season.name} · ends ${new Date(board.data.season.endsAt).toLocaleDateString()} · `
               : ""}

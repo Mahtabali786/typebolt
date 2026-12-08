@@ -66,6 +66,11 @@ export function useRemoveAvatar() {
 function useAutoSave<TData extends object, TInput extends object>(
   key: readonly string[],
   request: (input: TInput) => Promise<TData>,
+  // Inputs are validated partials of TData (absent keys are never sent).
+  merge: (previous: TData, input: TInput) => TData = (previous, input) => ({
+    ...previous,
+    ...(input as Partial<TData>),
+  }),
 ) {
   const queryClient = useQueryClient();
   return useMutation({
@@ -73,9 +78,7 @@ function useAutoSave<TData extends object, TInput extends object>(
     onMutate: async (input) => {
       await queryClient.cancelQueries({ queryKey: key });
       const previous = queryClient.getQueryData<TData>(key);
-      // Inputs are validated partials of TData (absent keys are never sent).
-      if (previous)
-        queryClient.setQueryData<TData>(key, { ...previous, ...(input as Partial<TData>) });
+      if (previous) queryClient.setQueryData<TData>(key, merge(previous, input));
       return { previous };
     },
     onError: (_error, _input, context) => {
@@ -97,8 +100,17 @@ export function useSettings({ enabled = true }: { enabled?: boolean } = {}) {
 }
 
 export function useUpdateSettings() {
-  return useAutoSave<UserSettings, UpdateUserSettingsRequest>(accountKeys.settings, (input) =>
-    apiRequest("/users/me/settings", userSettingsSchema, { method: "PATCH", body: input }),
+  return useAutoSave<UserSettings, UpdateUserSettingsRequest>(
+    accountKeys.settings,
+    (input) =>
+      apiRequest("/users/me/settings", userSettingsSchema, { method: "PATCH", body: input }),
+    // `display` is a partial change merged into the stored document, as on the server.
+    (previous, { display, ...rest }) => ({
+      ...previous,
+      ...(rest as Partial<UserSettings>),
+      // A JSON body never carries undefined values: every present key is a real change.
+      display: { ...previous.display, ...(display as Partial<UserSettings["display"]>) },
+    }),
   );
 }
 

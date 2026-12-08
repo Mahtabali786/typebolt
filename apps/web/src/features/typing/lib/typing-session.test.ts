@@ -23,6 +23,20 @@ describe("TypingSession", () => {
     expect(session.getSnapshot().cursor).toEqual({ word: 0, char: 1 });
   });
 
+  it("counts a streak of correct keys, reset by a mistake and settled before listeners run", () => {
+    const session = new TypingSession({ text: "abc abc", mode: "words" }, { now });
+    const seen: number[] = [];
+    session.subscribe(() => seen.push(session.streak));
+    const type = (text: string) => session.handle({ type: "insert", text, at: clock++ });
+    type("a");
+    type("b");
+    expect(type("x").mistake).toBe(true);
+    session.handle({ type: "deleteBackward", at: clock++ }); // a correction keeps the count at 0
+    type("c");
+    type(" ");
+    expect(seen).toEqual([1, 2, 0, 0, 1, 2]);
+  });
+
   it("ticks while running and finishes a timed test on its own", () => {
     const session = new TypingSession(
       { text: "a b c d", mode: "time", durationMs: 1000 },

@@ -67,7 +67,10 @@ Combinations the rules do not allow are disabled in the interface with the reaso
 | Live stats | Time left (time mode) or words done, net WPM and accuracy while typing |
 | Hide interface | While typing, the header, toolbar and hints fade out (setting) |
 | Grid Board | Guide (next key, finger and the opposite-hand Shift), Heat (error rate per key), Minimal, Off. Layouts: QWERTY US/UK, QWERTZ, AZERTY, Dvorak, Colemak. A numeric-keypad variant is used in keypad tests |
-| Caret / text size | Underline, bar or block; S, M or L |
+| Caret | Bar, block, underline or off; smooth glide; blink speed |
+| Look | Theme (site default, ocean, sunset, forest, mono, night, high contrast), accent colour, background pattern, font (9), text size 16–40 px, line height, visible lines, text width |
+| Motion | Playful, calm or off (GSAP); always off when the device asks for reduced motion |
+| Live stats | Timer, wpm, accuracy, streak, progress bar and keyboard finger colours, each on or off |
 | Sound | Off/on (account setting), plus style (click, soft, typewriter), volume and error tone (stored on this device). Synthesised with Web Audio |
 | Settings storage | Signed in: account settings (synced). Signed out: this browser. The last test setup is remembered in this browser |
 | Result | WPM, accuracy, raw, consistency, characters, time; speed chart (wpm and raw on one axis, errors, tooltip, table view); keyboard heatmap; keys costing the most (or the slowest keys after an error-free test); copy result |

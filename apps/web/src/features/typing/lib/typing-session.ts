@@ -33,6 +33,7 @@ export class TypingSession {
   private timer: ReturnType<typeof setInterval> | undefined;
   private snapshotCache: EngineSnapshot;
   private resultCache: TypingResult | null = null;
+  private streakCount = 0;
   readonly flags = new Set<InputFlag>();
 
   constructor(config: EngineConfig, options: SessionOptions = {}) {
@@ -57,13 +58,24 @@ export class TypingSession {
     return this.resultCache;
   }
 
+  /** Correct characters typed in a row; a mistake resets it (display only, never scored). */
+  get streak(): number {
+    return this.streakCount;
+  }
+
   /** Applies an input action. `mistake` is true when it added a keystroke error. */
   handle(action: TypingAction): { accepted: boolean; mistake: boolean } {
     const errorsBefore = this.snapshotCache.live.errors;
     const { accepted } = this.engine.apply(action);
     this.topUp();
-    this.refresh();
-    return { accepted, mistake: this.snapshotCache.live.errors > errorsBefore };
+    let mistake = false;
+    // The streak is settled before listeners hear of the new snapshot, so renders agree.
+    this.refresh((snapshot) => {
+      mistake = snapshot.live.errors > errorsBefore;
+      if (mistake) this.streakCount = 0;
+      else if (accepted && action.type === "insert") this.streakCount += action.text.length;
+    });
+    return { accepted, mistake };
   }
 
   /** Per-key statistics so far (live heat board). */
@@ -100,7 +112,7 @@ export class TypingSession {
     }
   }
 
-  private refresh(): void {
+  private refresh(beforeNotify?: (snapshot: EngineSnapshot) => void): void {
     const now = this.now();
     this.engine.tick(now);
     if (this.engine.status === "running") this.startTimer();
@@ -108,6 +120,7 @@ export class TypingSession {
     if (this.engine.status === "finished" && !this.resultCache)
       this.resultCache = this.engine.result();
     this.snapshotCache = this.engine.snapshot(now);
+    beforeNotify?.(this.snapshotCache);
     for (const listener of this.listeners) listener();
   }
 

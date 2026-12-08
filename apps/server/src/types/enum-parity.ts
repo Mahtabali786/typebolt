@@ -37,6 +37,5 @@ export type EnumParity = [
   Assert<Same<Shared.AchievementCategory, Db.AchievementCategory>>,
   Assert<Same<Shared.ThemePreference, Db.ThemePreference>>,
   Assert<Same<Shared.CaretStyle, Db.CaretStyle>>,
-  Assert<Same<Shared.TextSize, Db.TextSize>>,
   Assert<Same<Shared.BoardMode, Db.BoardMode>>,
 ];

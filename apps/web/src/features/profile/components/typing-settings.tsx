@@ -3,9 +3,7 @@
 import {
   LANGUAGES,
   TIME_PRESETS_SECONDS,
-  type CaretStyle,
   type TestMode,
-  type TextSize,
   type UpdateUserSettingsRequest,
   type UserSettings,
 } from "@typinglab/shared";
@@ -13,6 +11,14 @@ import {
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Select } from "@/components/ui/select";
 import { Toggle } from "@/components/ui/toggle";
+
+import {
+  CaretSection,
+  FontSection,
+  MotionSection,
+  StatsSection,
+  ThemeSection,
+} from "@/features/typing/components/look-settings";
 
 import { useSettings, useUpdateSettings } from "../api";
 import { AutoSavePage } from "./auto-save-page";
@@ -28,16 +34,6 @@ const DURATIONS = TIME_PRESETS_SECONDS.map((seconds) => ({
   value: String(seconds),
   label: String(seconds),
 }));
-const CARETS: readonly { value: CaretStyle; label: string }[] = [
-  { value: "UNDERLINE", label: "Underline" },
-  { value: "BAR", label: "Bar" },
-  { value: "BLOCK", label: "Block" },
-];
-const SIZES: readonly { value: TextSize; label: string }[] = [
-  { value: "SMALL", label: "S" },
-  { value: "MEDIUM", label: "M" },
-  { value: "LARGE", label: "L" },
-];
 const LANGUAGE_OPTIONS = Object.values(LANGUAGES).map((language) => ({
   value: language.code,
   label: language.name,
@@ -103,11 +99,11 @@ export function TypingSettings() {
               />
             </SettingRow>
             <SettingRow
-              label="Hide interface while typing"
-              description="Navigation fades after the first keystroke."
+              label="Focus mode"
+              description="Menus and buttons fade away while you type."
             >
               <Toggle
-                label="Hide interface while typing"
+                label="Focus mode"
                 checked={settings.hideUiWhileTyping}
                 onChange={(hideUiWhileTyping) => {
                   save({ hideUiWhileTyping });
@@ -115,36 +111,30 @@ export function TypingSettings() {
               />
             </SettingRow>
           </SettingsSection>
-          <SettingsSection title="Caret and text">
-            <SettingRow label="Caret style">
-              <SegmentedControl
-                label="Caret style"
-                options={CARETS}
-                value={settings.caretStyle}
-                onChange={(caretStyle) => {
-                  save({ caretStyle });
-                }}
-              />
-            </SettingRow>
-            <SettingRow label="Smooth caret" description="Glides between letters.">
-              <Toggle
-                label="Smooth caret"
-                checked={settings.smoothCaret}
-                onChange={(smoothCaret) => {
-                  save({ smoothCaret });
-                }}
-              />
-            </SettingRow>
-            <SettingRow label="Text size">
-              <SegmentedControl
-                label="Text size"
-                options={SIZES}
-                value={settings.textSize}
-                onChange={(textSize) => {
-                  save({ textSize });
-                }}
-              />
-            </SettingRow>
+          <SettingsSection title="Theme">
+            <div className="px-5 py-4">
+              <ThemeSection value={settings} update={save} />
+            </div>
+          </SettingsSection>
+          <SettingsSection title="Font and text">
+            <div className="px-5 py-4">
+              <FontSection value={settings} update={save} />
+            </div>
+          </SettingsSection>
+          <SettingsSection title="Caret">
+            <div className="px-5 py-4">
+              <CaretSection value={settings} update={save} />
+            </div>
+          </SettingsSection>
+          <SettingsSection title="Motion">
+            <div className="px-5 py-4">
+              <MotionSection value={settings} update={save} />
+            </div>
+          </SettingsSection>
+          <SettingsSection title="Live stats">
+            <div className="px-5 py-4">
+              <StatsSection value={settings} update={save} />
+            </div>
           </SettingsSection>
         </>
       )}

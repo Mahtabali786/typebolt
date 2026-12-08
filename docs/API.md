@@ -109,7 +109,7 @@ Under `NODE_ENV=test` the per-IP limits are multiplied by 100, because all test 
 | `PATCH /users/me/profile` | required | `displayName`, `bio`, `location`, `countryCode`, `visibility`. Unknown keys rejected; an empty string clears optional text |
 | `PUT /users/me/avatar` | required | Raw image body (see Avatars) |
 | `DELETE /users/me/avatar` | required | Removes the avatar and its file |
-| `GET/PATCH /users/me/settings` | required | Typing and keyboard settings: mode, duration, language, caret, text size, layout, Grid Board, sound |
+| `GET/PATCH /users/me/settings` | required | Typing and keyboard settings: mode, duration, language, caret, layout, Grid Board, sound, and `display` (theme, font, text, motion, live stats; a PATCH sends only the fields that change and they are merged) |
 | `GET/PATCH /users/me/preferences` | required | Theme, locale, time zone (validated IANA name), notification and privacy toggles |
 | `GET /avatars/:file` | — | Stored avatar image |
 | `GET /users/:username` | optional | Public profile, honouring `PUBLIC` / `FRIENDS` / `PRIVATE` (hidden profiles return 404). Never includes the email |

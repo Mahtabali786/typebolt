@@ -8,6 +8,7 @@ import { cx } from "@/lib/cx";
 import { useResultSaving, type SavingState } from "../hooks/use-result-saving";
 import { useTypingInput } from "../hooks/use-typing-input";
 import { useTypingPreferences } from "../hooks/use-typing-preferences";
+import { useMotion } from "../lib/motion";
 import { useTypingSession } from "../hooks/use-typing-session";
 import { TypingSession } from "../lib/typing-session";
 import { GridBoard } from "./grid-board";
@@ -63,6 +64,9 @@ export function IssuedTestRunner({
   ghosts,
 }: IssuedTestRunnerProps) {
   const { preferences } = useTypingPreferences();
+  // Races, exams and challenges keep their page's colours but use the player's text,
+  // caret and motion settings.
+  const motion = useMotion(preferences.display.motion);
   const input = useRef<HTMLTextAreaElement>(null);
   const [composition, setComposition] = useState<string | null>(null);
   const [focused, setFocused] = useState(false);
@@ -216,7 +220,9 @@ export function IssuedTestRunner({
             display={built.display}
             hideUntyped={false}
             caretStyle={preferences.caretStyle}
-            textSize={preferences.textSize}
+            smoothCaret={preferences.smoothCaret}
+            look={preferences.display}
+            motion={motion}
             composition={composition}
             ghosts={ghosts}
           />
@@ -250,6 +256,8 @@ export function IssuedTestRunner({
           }
           showNumberRow
           numpad={numpad}
+          fingerColors={preferences.display.fingerColors}
+          motion={motion?.key ?? null}
         />
       </div>
     </div>

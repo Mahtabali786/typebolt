@@ -10,10 +10,10 @@ const settingsSelect = {
   hideUiWhileTyping: true,
   caretStyle: true,
   smoothCaret: true,
-  textSize: true,
   keyboardLayout: true,
   boardMode: true,
   soundOnKeypress: true,
+  display: true,
 } satisfies Prisma.UserSettingsSelect;
 
 const preferencesSelect = {
@@ -141,12 +141,25 @@ export const usersRepository = {
     });
   },
 
-  updateSettings(userId: string, data: Partial<SettingsRow>) {
-    return prisma.userSettings.upsert({
-      where: { userId },
-      create: { ...data, userId },
-      update: data,
-      select: settingsSelect,
+  /**
+   * Updates typing settings. A display change is merged into the stored document in SQL
+   * (`display || patch`), so two tabs changing different display options never overwrite
+   * each other's change.
+   */
+  updateSettings(
+    userId: string,
+    data: Partial<Omit<SettingsRow, "display">>,
+    displayPatch: Record<string, unknown> | null,
+  ) {
+    return prisma.$transaction(async (tx) => {
+      await tx.userSettings.upsert({ where: { userId }, create: { userId }, update: {} });
+      if (displayPatch && Object.keys(displayPatch).length > 0) {
+        await tx.$executeRaw`
+          UPDATE user_settings
+          SET display = display || ${JSON.stringify(displayPatch)}::jsonb, updated_at = now()
+          WHERE user_id = ${userId}::uuid`;
+      }
+      return tx.userSettings.update({ where: { userId }, data, select: settingsSelect });
     });
   },
 

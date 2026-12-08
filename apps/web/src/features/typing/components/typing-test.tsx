@@ -2,7 +2,16 @@
 
 import { buildTest, DEFAULT_TEST_SETUP, describeSetup, type TestSetup } from "@typinglab/shared";
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { gsap } from "gsap";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/features/auth/api";
@@ -14,9 +23,13 @@ import { useTypingPreferences } from "../hooks/use-typing-preferences";
 import { useTypingInput } from "../hooks/use-typing-input";
 import { useTypingSession } from "../hooks/use-typing-session";
 import { isMainRowNumberCode } from "../lib/keyboard-layouts";
+import { useMotion } from "../lib/motion";
 import { TypingSession } from "../lib/typing-session";
 import { GridBoard } from "./grid-board";
+import { LiveStats, ProgressLine } from "./live-stats";
+import type { SettingsTab } from "./quick-settings";
 import { TestToolbar } from "./test-toolbar";
+import { TypingStage } from "./typing-stage";
 import { TypingSurface } from "./typing-surface";
 
 // Split from the test's own code so the test is ready sooner: the result screen is only
@@ -47,11 +60,14 @@ export function TypingTest({ preset }: { preset?: Partial<TestSetup> }) {
     void loadResultView();
   }, []);
   const { preferences, update } = useTypingPreferences();
+  const motion = useMotion(preferences.display.motion);
   const { isAuthenticated } = useAuth();
 
   const [seed, setSeed] = useState(newSeed);
   const [runId, setRunId] = useState(0);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
+  const settingsOpen = settingsTab !== null;
+  const layout = useRef<HTMLDivElement>(null);
   const [composition, setComposition] = useState<string | null>(null);
   const [focused, setFocused] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -136,7 +152,7 @@ export function TypingTest({ preset }: { preset?: Partial<TestSetup> }) {
       if (settingsOpen) return; // the dialog handles its own keys (Esc closes it)
       if (event.key === "Escape") {
         event.preventDefault();
-        setSettingsOpen(true);
+        setSettingsTab("font");
         return;
       }
       if (event.key === "Tab" && (preferences.quickRestart || snapshot.status === "finished")) {
@@ -178,17 +194,37 @@ export function TypingTest({ preset }: { preset?: Partial<TestSetup> }) {
     };
   }, [running, preferences.hideUiWhileTyping]);
 
+  // Each new test glides in: stats, text and keyboard, one after another.
+  useLayoutEffect(() => {
+    const items = layout.current?.querySelectorAll("[data-enter]");
+    if (!motion || !items?.length) return;
+    const { y, ...timing } = motion.enter;
+    const tween = gsap.fromTo(
+      items,
+      { y, opacity: 0 },
+      { y: 0, opacity: 1, ...timing, clearProps: "transform,opacity" },
+    );
+    return () => {
+      tween.kill();
+      gsap.set(items, { clearProps: "transform,opacity" });
+    };
+  }, [key, motion, session.result]);
+
+  const look = preferences.display;
   const result = session.result;
   if (result) {
     return (
-      <ResultView
-        result={result}
-        label={label}
-        layout={preferences.keyboardLayout}
-        onNext={next}
-        onRetry={retry}
-        saving={savingState}
-      />
+      <TypingStage display={look} motion={motion}>
+        <ResultView
+          result={result}
+          label={label}
+          layout={preferences.keyboardLayout}
+          onNext={next}
+          onRetry={retry}
+          saving={savingState}
+          motion={motion}
+        />
+      </TypingStage>
     );
   }
 
@@ -201,167 +237,222 @@ export function TypingTest({ preset }: { preset?: Partial<TestSetup> }) {
       (snapshot.cursor.word === snapshot.words.length - 1 ? null : word.separator))
     : null;
   const committedWords = snapshot.words.filter((item) => item.committed).length;
-  const timer =
-    snapshot.remainingMs === null
-      ? `${String(committedWords)}/${String(snapshot.words.length)}`
-      : String(Math.ceil(snapshot.remainingMs / 1000));
   // The board models Latin layouts only; it would give no guidance for Urdu text, and in
   // the memory challenge it would reveal the hidden letters.
   const boardMode = display.memory || display.direction === "rtl" ? "OFF" : preferences.boardMode;
+  const openSettings = (tab: SettingsTab) => () => {
+    setSettingsTab(tab);
+  };
 
   return (
-    <div className="flex flex-col gap-8">
-      <div className="transition-opacity duration-300 typing:pointer-events-none typing:opacity-0">
-        <TestToolbar setup={built.setup} onChange={setSetup} />
-      </div>
-
-      <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
-        <div className="flex items-baseline gap-6 tabular-nums">
-          <span
-            className="text-3xl font-semibold text-accent"
-            aria-label={snapshot.remainingMs === null ? "Words completed" : "Seconds left"}
-          >
-            {timer}
-          </span>
-          <span className="text-sm text-fg-muted">
-            wpm{" "}
-            <span className="font-semibold text-fg">
-              {running ? Math.round(snapshot.live.wpm) : "–"}
-            </span>
-          </span>
-          <span className="text-sm text-fg-muted">
-            accuracy{" "}
-            <span className="font-semibold text-fg">
-              {running && !display.blind ? `${snapshot.live.accuracy.toFixed(1)}%` : "–"}
-            </span>
-          </span>
+    <TypingStage display={look} motion={motion}>
+      <div ref={layout} className="flex flex-col gap-5">
+        <div className="flex items-start gap-2 transition-opacity duration-300 typing:pointer-events-none typing:opacity-0">
+          <div className="min-w-0 flex-1">
+            <TestToolbar setup={built.setup} onChange={setSetup} />
+          </div>
+          <div className="flex shrink-0 gap-1.5">
+            <IconButton label="Themes" onClick={openSettings("theme")}>
+              <path d="M12 3a9 9 0 0 0 0 18c.9 0 1.5-.7 1.5-1.5 0-.4-.2-.8-.4-1.1-.3-.3-.4-.6-.4-1 0-.8.7-1.5 1.5-1.5H16a5 5 0 0 0 5-5c0-4.4-4-7.9-9-7.9Zm-5.5 9a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Zm3-4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Zm5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Zm3 4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Z" />
+            </IconButton>
+            <IconButton label="Test settings" onClick={openSettings("font")}>
+              <path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3h-4l-.4 2.7a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1L11 21h4l.4-2.7c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5L19.4 13ZM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z" />
+            </IconButton>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          <span className="hidden text-xs text-fg-muted sm:inline">{label}</span>
-          <Button
-            variant="ghost"
-            className="h-8 px-2.5 text-xs"
-            onClick={next}
-            aria-label="Restart with new text"
-          >
-            ↻ Restart
-          </Button>
-          <Button
-            variant="ghost"
-            className="h-8 px-2.5 text-xs"
-            onClick={() => {
-              setSettingsOpen(true);
+
+        <div data-enter className="flex flex-col gap-3">
+          <LiveStats
+            display={look}
+            timer={
+              snapshot.remainingMs === null
+                ? { kind: "words", done: committedWords, total: snapshot.words.length }
+                : { kind: "seconds", value: Math.ceil(snapshot.remainingMs / 1000) }
+            }
+            wpm={running ? snapshot.live.wpm : null}
+            accuracy={running && !display.blind ? snapshot.live.accuracy : null}
+            streak={display.blind ? 0 : session.streak}
+            motion={motion}
+          />
+          {look.showProgress && <ProgressLine progress={snapshot.progress} motion={motion} />}
+        </div>
+
+        <div
+          data-enter
+          className={cx(
+            "relative mx-auto w-full cursor-text rounded-3xl bg-surface px-5 py-5 shadow-sm ring-1 ring-border/50 sm:px-8 sm:py-6",
+            TEXT_WIDTH_CLASS[look.textWidth],
+          )}
+          onClick={() => {
+            input.current?.focus();
+          }}
+        >
+          <textarea
+            ref={input}
+            aria-label="Type the text shown"
+            aria-describedby="test-rules"
+            autoFocus
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            inputMode={display.layout === "numpad" ? "decimal" : "text"}
+            enterKeyHint="next"
+            className="absolute inset-0 h-full w-full resize-none opacity-0"
+            onFocus={() => {
+              setFocused(true);
             }}
-            aria-label="Test settings"
+            onBlur={() => {
+              setFocused(false);
+            }}
+          />
+          <div
+            className={cx("transition duration-300", !focused && !previewActive && "blur-[3px]")}
           >
-            ⚙ Settings
-          </Button>
+            <TypingSurface
+              snapshot={snapshot}
+              display={display}
+              hideUntyped={display.memory && !previewActive}
+              caretStyle={preferences.caretStyle}
+              smoothCaret={preferences.smoothCaret}
+              look={look}
+              motion={motion}
+              composition={composition}
+            />
+          </div>
+          {previewActive ? (
+            <div className="pointer-events-none absolute inset-x-0 -bottom-12 flex items-center justify-center gap-3 text-sm text-fg-muted">
+              Memorise the text · hidden in{" "}
+              <span className="font-semibold text-fg tabular-nums">{previewLeft}s</span>
+              <Button
+                variant="secondary"
+                className="pointer-events-auto h-8 rounded-full text-xs"
+                onClick={() => {
+                  setRecallKey(key);
+                  input.current?.focus();
+                }}
+              >
+                Start now
+              </Button>
+            </div>
+          ) : (
+            !focused && (
+              <p className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm font-medium text-fg-muted">
+                Click here or start typing to focus
+              </p>
+            )
+          )}
         </div>
-      </div>
 
-      <div
-        className="relative cursor-text"
-        onClick={() => {
-          input.current?.focus();
-        }}
-      >
-        <textarea
-          ref={input}
-          aria-label="Type the text shown"
-          aria-describedby="test-rules"
-          autoFocus
-          autoComplete="off"
-          autoCorrect="off"
-          autoCapitalize="off"
-          spellCheck={false}
-          inputMode={display.layout === "numpad" ? "decimal" : "text"}
-          enterKeyHint="next"
-          className="absolute inset-0 h-full w-full resize-none opacity-0"
-          onFocus={() => {
-            setFocused(true);
-          }}
-          onBlur={() => {
-            setFocused(false);
-          }}
-        />
-        <div className={cx("transition", !focused && !previewActive && "blur-[3px]")}>
-          <TypingSurface
-            snapshot={snapshot}
-            display={display}
-            hideUntyped={display.memory && !previewActive}
-            caretStyle={preferences.caretStyle}
-            textSize={preferences.textSize}
-            composition={composition}
+        <div className="flex flex-wrap items-center justify-center gap-2 transition-opacity duration-300 typing:opacity-0">
+          <PillButton onClick={next} icon="↻" hint="Restart with new text (Tab)">
+            New test
+          </PillButton>
+          <PillButton onClick={retry} icon="⟲" hint="Retry the same text (Shift+Tab)">
+            Retry
+          </PillButton>
+          <span className="hidden text-xs text-fg-muted sm:inline">{label}</span>
+        </div>
+
+        <p id="test-rules" className="sr-only">
+          {label}
+        </p>
+        <p
+          role="status"
+          className={cx(
+            "-my-3 h-5 text-center text-sm text-warning transition-opacity",
+            notice ? "opacity-100" : "opacity-0",
+          )}
+        >
+          {notice}
+        </p>
+
+        <div data-enter className="hidden justify-center md:flex">
+          <GridBoard
+            mode={boardMode}
+            layout={preferences.keyboardLayout}
+            nextChar={snapshot.status === "finished" ? null : (nextChar ?? null)}
+            keyStats={boardMode === "HEAT" ? sessionKeyStats(session) : undefined}
+            showNumberRow={
+              built.setup.numbers || built.setup.mode === "code" || built.setup.mode === "custom"
+            }
+            numpad={display.layout === "numpad"}
+            fingerColors={look.fingerColors}
+            motion={motion?.key ?? null}
           />
         </div>
-        {previewActive ? (
-          <div className="pointer-events-none absolute inset-x-0 -bottom-12 flex items-center justify-center gap-3 text-sm text-fg-muted">
-            Memorise the text · hidden in{" "}
-            <span className="font-semibold text-fg tabular-nums">{previewLeft}s</span>
-            <Button
-              variant="secondary"
-              className="pointer-events-auto h-8 text-xs"
-              onClick={() => {
-                setRecallKey(key);
-                input.current?.focus();
-              }}
-            >
-              Start now
-            </Button>
-          </div>
-        ) : (
-          !focused && (
-            <p className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm text-fg-muted">
-              Click here or start typing to focus
-            </p>
-          )
-        )}
+
+        <p className="hidden text-center text-xs text-fg-muted transition-opacity md:block typing:opacity-0">
+          <kbd className="rounded border border-border px-1 font-mono">tab</kbd> new test ·{" "}
+          <kbd className="rounded border border-border px-1 font-mono">shift</kbd>+
+          <kbd className="rounded border border-border px-1 font-mono">tab</kbd> retry ·{" "}
+          <kbd className="rounded border border-border px-1 font-mono">esc</kbd> settings
+        </p>
       </div>
-
-      <p id="test-rules" className="sr-only">
-        {label}
-      </p>
-      <p
-        role="status"
-        className={cx(
-          "h-5 text-center text-sm text-warning transition-opacity",
-          notice ? "opacity-100" : "opacity-0",
-        )}
-      >
-        {notice}
-      </p>
-
-      <div className="hidden justify-center md:flex">
-        <GridBoard
-          mode={boardMode}
-          layout={preferences.keyboardLayout}
-          nextChar={snapshot.status === "finished" ? null : (nextChar ?? null)}
-          keyStats={boardMode === "HEAT" ? sessionKeyStats(session) : undefined}
-          showNumberRow={
-            built.setup.numbers || built.setup.mode === "code" || built.setup.mode === "custom"
-          }
-          numpad={display.layout === "numpad"}
-        />
-      </div>
-
-      <p className="hidden text-center text-xs text-fg-muted transition-opacity md:block typing:opacity-0">
-        <kbd className="rounded border border-border px-1 font-mono">tab</kbd> new test ·{" "}
-        <kbd className="rounded border border-border px-1 font-mono">shift</kbd>+
-        <kbd className="rounded border border-border px-1 font-mono">tab</kbd> retry ·{" "}
-        <kbd className="rounded border border-border px-1 font-mono">esc</kbd> settings
-      </p>
 
       <QuickSettings
-        open={settingsOpen}
+        tab={settingsTab}
+        onTabChange={setSettingsTab}
         onClose={() => {
-          setSettingsOpen(false);
+          setSettingsTab(null);
           input.current?.focus();
         }}
         preferences={preferences}
         update={update}
         signedIn={isAuthenticated}
       />
-    </div>
+    </TypingStage>
+  );
+}
+
+const TEXT_WIDTH_CLASS = { narrow: "max-w-2xl", normal: "max-w-4xl", wide: "max-w-none" } as const;
+
+function IconButton({
+  label,
+  onClick,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+      className="flex size-9 items-center justify-center rounded-full bg-surface text-fg-muted shadow-sm ring-1 ring-border/60 transition-[color,transform] duration-300 ease-[cubic-bezier(.34,1.56,.64,1)] hover:scale-110 hover:text-accent motion-reduce:transition-none"
+    >
+      <svg aria-hidden="true" viewBox="0 0 24 24" className="size-[18px] fill-current">
+        {children}
+      </svg>
+    </button>
+  );
+}
+
+/** The visible words are the button's name (voice control users say what they see). */
+function PillButton({
+  icon,
+  hint,
+  onClick,
+  children,
+}: {
+  icon: string;
+  hint: string;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      title={hint}
+      onClick={onClick}
+      className="rounded-full bg-surface px-4 py-2 text-xs font-medium text-fg-muted shadow-sm ring-1 ring-border/60 transition-[color,transform] duration-300 ease-[cubic-bezier(.34,1.56,.64,1)] hover:scale-105 hover:text-fg active:scale-95 motion-reduce:transition-none"
+    >
+      <span aria-hidden="true">{icon} </span>
+      {children}
+    </button>
   );
 }
 

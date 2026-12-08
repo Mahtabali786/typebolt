@@ -198,6 +198,7 @@ export function SpeedChart({ history }: { history: SpeedSample[] }) {
                 ))}
 
               <path
+                data-series=""
                 d={path("raw")}
                 fill="none"
                 strokeWidth={2}
@@ -206,6 +207,7 @@ export function SpeedChart({ history }: { history: SpeedSample[] }) {
                 className="stroke-chart-raw"
               />
               <path
+                data-series=""
                 d={path("wpm")}
                 fill="none"
                 strokeWidth={2}

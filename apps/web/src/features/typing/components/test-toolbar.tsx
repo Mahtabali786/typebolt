@@ -55,7 +55,7 @@ function Group({ label, children }: { label: string; children: ReactNode }) {
     <div
       role="group"
       aria-label={label}
-      className="inline-flex flex-wrap items-center rounded-lg bg-surface-muted p-0.5"
+      className="inline-flex flex-wrap items-center gap-0.5 rounded-full bg-surface p-1 shadow-sm ring-1 ring-border/60"
     >
       {children}
     </div>
@@ -81,8 +81,12 @@ function Option({
       title={disabledReason ?? undefined}
       onClick={onClick}
       className={cx(
-        "rounded-md px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors",
-        selected ? "bg-surface text-fg shadow-sm" : "text-fg-muted hover:text-fg",
+        "rounded-full px-3 py-1.5 text-xs font-medium whitespace-nowrap",
+        // A small springy pop when chosen (pure CSS: it runs even before GSAP loads).
+        "transition-[background-color,color,transform] duration-300 ease-[cubic-bezier(.34,1.56,.64,1)] motion-reduce:transition-none",
+        selected
+          ? "scale-105 bg-accent text-accent-fg"
+          : "text-fg-muted hover:bg-surface-muted hover:text-fg",
         "disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:text-fg-muted",
       )}
     >
@@ -317,7 +321,7 @@ export function TestToolbar({ setup, onChange }: TestToolbarProps) {
               onChange={(wordSet) => {
                 onChange({ wordSet });
               }}
-              className="h-8 text-xs"
+              className="h-8 rounded-full text-xs"
             />
             {setup.wordSet === "common" && setup.language === "en" && (
               <Group label="Difficulty">
@@ -349,7 +353,7 @@ export function TestToolbar({ setup, onChange }: TestToolbarProps) {
           onChange={(challenge) => {
             onChange({ challenge });
           }}
-          className="h-8 text-xs"
+          className="h-8 rounded-full text-xs"
         />
         {setup.mode !== "code" && setup.mode !== "custom" && setup.wordSet !== "numpad" && (
           <Select
@@ -365,7 +369,7 @@ export function TestToolbar({ setup, onChange }: TestToolbarProps) {
             onChange={(language) => {
               onChange({ language });
             }}
-            className="h-8 text-xs"
+            className="h-8 rounded-full text-xs"
           />
         )}
       </div>

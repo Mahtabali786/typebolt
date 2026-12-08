@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { apiErrorSchema } from "@typinglab/shared";
+import { apiErrorSchema, DEFAULT_TYPING_DISPLAY, type UserSettings } from "@typinglab/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createApp } from "../../app.js";
@@ -147,6 +147,41 @@ describe("typing settings and preferences", () => {
         }),
       ),
     ).toEqual(["body.defaultDurationSeconds", "body.keyboardLayout"]);
+  });
+
+  it("merges display changes into the stored document and repairs bad data", async () => {
+    const { browser, username } = await signedInUser("display");
+    const read = async () =>
+      ((await (await browser.get("/users/me/settings")).json()) as { data: UserSettings }).data;
+    expect((await read()).display).toEqual(DEFAULT_TYPING_DISPLAY);
+
+    // Two partial changes, as two tabs would send them: both survive.
+    await browser.patch("/users/me/settings", { display: { theme: "ocean", fontSize: 30 } });
+    await browser.patch("/users/me/settings", { display: { motion: "calm" }, caretStyle: "OFF" });
+    const merged = await read();
+    expect(merged.caretStyle).toBe("OFF");
+    expect(merged.display).toEqual({
+      ...DEFAULT_TYPING_DISPLAY,
+      theme: "ocean",
+      fontSize: 30,
+      motion: "calm",
+    });
+
+    expect(
+      await errorPaths(
+        await browser.patch("/users/me/settings", {
+          display: { fontSize: 99, accent: "blue", glitter: true },
+        }),
+      ),
+    ).toEqual(
+      expect.arrayContaining(["body.display.fontSize", "body.display.accent", "body.display"]),
+    );
+
+    // A stored document from an older or broken version is repaired on read, never trusted.
+    await prisma.$executeRaw`
+      UPDATE user_settings SET display = '{"theme":"plaid","fontSize":28,"old":1}'::jsonb
+      WHERE user_id = (SELECT id FROM users WHERE username = ${username})`;
+    expect((await read()).display).toEqual({ ...DEFAULT_TYPING_DISPLAY, fontSize: 28 });
   });
 
   it("validates time zones and privacy toggles", async () => {

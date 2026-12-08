@@ -5,10 +5,13 @@ import { useSettings, useUpdateSettings } from "@/features/profile/api";
 import {
   useTestPreferencesStore,
   type DeviceSoundSettings,
+  type GuestTypingPatch,
   type GuestTypingSettings,
 } from "@/stores/test-preferences-store";
 
 export type TypingPreferences = GuestTypingSettings & DeviceSoundSettings;
+/** A change to some preferences; `display` may change a few of its fields. */
+export type TypingPreferencesPatch = GuestTypingPatch & Partial<DeviceSoundSettings>;
 
 /**
  * One source of typing preferences for the test screen. Signed in: account settings
@@ -17,7 +20,7 @@ export type TypingPreferences = GuestTypingSettings & DeviceSoundSettings;
  */
 export function useTypingPreferences(): {
   preferences: TypingPreferences;
-  update: (patch: Partial<TypingPreferences>) => void;
+  update: (patch: TypingPreferencesPatch) => void;
   ready: boolean;
 } {
   const { isAuthenticated, isLoading } = useAuth();
@@ -32,17 +35,18 @@ export function useTypingPreferences(): {
   const shared: GuestTypingSettings = account
     ? {
         caretStyle: account.caretStyle,
-        textSize: account.textSize,
+        smoothCaret: account.smoothCaret,
         boardMode: account.boardMode,
         keyboardLayout: account.keyboardLayout,
         stopOnError: account.stopOnError,
         quickRestart: account.quickRestart,
         hideUiWhileTyping: account.hideUiWhileTyping,
         soundOnKeypress: account.soundOnKeypress,
+        display: account.display,
       }
     : guest;
 
-  const update = (patch: Partial<TypingPreferences>) => {
+  const update = (patch: TypingPreferencesPatch) => {
     const { soundStyle, soundVolume, errorSound, ...rest } = patch;
     const devicePatch = Object.fromEntries(
       Object.entries({ soundStyle, soundVolume, errorSound }).filter(

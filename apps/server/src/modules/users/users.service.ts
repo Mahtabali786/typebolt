@@ -1,11 +1,12 @@
-import type {
-  CurrentUser,
-  PublicProfile,
-  UpdateProfileRequest,
-  UpdateUserPreferencesRequest,
-  UpdateUserSettingsRequest,
-  UserPreferences,
-  UserSettings,
+import {
+  typingDisplaySchema,
+  type CurrentUser,
+  type PublicProfile,
+  type UpdateProfileRequest,
+  type UpdateUserPreferencesRequest,
+  type UpdateUserSettingsRequest,
+  type UserPreferences,
+  type UserSettings,
 } from "@typinglab/shared";
 
 import type { AuthContext } from "../../types/auth.js";
@@ -72,7 +73,11 @@ export async function removeAvatar(auth: AuthContext): Promise<CurrentUser> {
   return getCurrentUser(auth);
 }
 
-const toSettings = (row: SettingsRow): UserSettings => row as UserSettings;
+/** The display document is JSON: parsed (and repaired) on every read, never cast. */
+const toSettings = ({ display, ...row }: SettingsRow): UserSettings => ({
+  ...(row as Omit<UserSettings, "display">),
+  display: typingDisplaySchema.parse(display),
+});
 const toPreferences = (row: PreferencesRow): UserPreferences => row as UserPreferences;
 
 export async function getSettings(auth: AuthContext): Promise<UserSettings> {
@@ -83,7 +88,10 @@ export async function updateSettings(
   auth: AuthContext,
   input: UpdateUserSettingsRequest,
 ): Promise<UserSettings> {
-  return toSettings(await usersRepository.updateSettings(auth.userId, definedOnly(input)));
+  const { display, ...fields } = input;
+  return toSettings(
+    await usersRepository.updateSettings(auth.userId, definedOnly(fields), display ?? null),
+  );
 }
 
 export async function getPreferences(auth: AuthContext): Promise<UserPreferences> {

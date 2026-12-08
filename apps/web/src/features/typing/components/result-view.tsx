@@ -1,19 +1,21 @@
 "use client";
 
 import type { KeyboardLayout, TypingResult } from "@typinglab/shared";
-import { useState } from "react";
+import { gsap } from "gsap";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 
 import type { SavingState } from "../hooks/use-result-saving";
 import { weakestKeys } from "../lib/insights";
+import type { MotionPreset } from "../lib/motion";
 import { GridBoard } from "./grid-board";
 import { ResultStatus } from "./result-status";
 import { SpeedChart } from "./speed-chart";
 
 function Stat({ label, value, tone }: { label: string; value: string; tone?: "error" }) {
   return (
-    <div className="border-s border-border ps-4">
+    <div className="rounded-2xl bg-surface px-4 py-3 shadow-sm ring-1 ring-border/50">
       <p className="text-xs text-fg-muted">{label}</p>
       <p className="mt-0.5 text-2xl font-semibold tabular-nums">
         {tone === "error" ? <span className="text-error">{value}</span> : value}
@@ -31,6 +33,46 @@ export interface ResultViewProps {
   onRetry?: () => void;
   saving: SavingState;
   nextLabel?: string;
+  /** Reveal animation (null or absent: none). */
+  motion?: MotionPreset | null;
+}
+
+const CONFETTI_COLOURS = ["#f4c0d1", "#fac775", "#9fe1cb", "#b5d4f4", "#cecbf6", "#c0dd97"];
+
+/** A short burst of confetti from an element (decorative; removed when done). */
+function celebrate(origin: HTMLElement) {
+  const pieces = Array.from({ length: 48 }, (_, index) => {
+    const piece = document.createElement("span");
+    piece.setAttribute("aria-hidden", "true");
+    piece.style.cssText = `position:absolute;left:50%;top:40%;width:8px;height:${String(
+      6 + (index % 3) * 3,
+    )}px;border-radius:2px;pointer-events:none;background:${
+      CONFETTI_COLOURS[index % CONFETTI_COLOURS.length] ?? "#fac775"
+    }`;
+    origin.appendChild(piece);
+    return piece;
+  });
+  const timeline = gsap.timeline({
+    onComplete: () => {
+      for (const piece of pieces) piece.remove();
+    },
+  });
+  pieces.forEach((piece, index) => {
+    const angle = (index / pieces.length) * Math.PI * 2;
+    const reach = 90 + ((index * 37) % 120);
+    timeline.to(
+      piece,
+      {
+        x: Math.cos(angle) * reach,
+        y: Math.sin(angle) * reach - 40,
+        rotation: (index * 47) % 360,
+        duration: 0.7,
+        ease: "power3.out",
+      },
+      0,
+    );
+    timeline.to(piece, { y: "+=120", opacity: 0, duration: 0.9, ease: "power1.in" }, 0.6);
+  });
 }
 
 /** The result of one test: headline numbers, speed over time and where the errors were. */
@@ -42,8 +84,63 @@ export function ResultView({
   onRetry,
   saving,
   nextLabel = "Next test",
+  motion = null,
 }: ResultViewProps) {
   const [copied, setCopied] = useState(false);
+  const root = useRef<HTMLElement>(null);
+  const headline = useRef<HTMLParagraphElement>(null);
+  const celebrated = useRef(false);
+
+  // The reveal: sections rise in one after another, the speed counts up, the chart draws.
+  useLayoutEffect(() => {
+    const section = root.current;
+    if (!motion || !section) return;
+    const { y, ...timing } = motion.enter;
+    const context = gsap.context(() => {
+      gsap.fromTo(
+        "[data-enter]",
+        { y, opacity: 0 },
+        { y: 0, opacity: 1, ...timing, clearProps: "transform,opacity" },
+      );
+      const counter = { value: 0 };
+      const number = headline.current;
+      if (number) {
+        gsap.to(counter, {
+          value: result.wpm,
+          duration: 1.1,
+          ease: "power3.out",
+          onUpdate: () => {
+            number.textContent = String(Math.round(counter.value));
+          },
+        });
+      }
+      for (const line of section.querySelectorAll<SVGPathElement>("path[data-series]")) {
+        const length = line.getTotalLength();
+        gsap.fromTo(
+          line,
+          { strokeDasharray: length, strokeDashoffset: length },
+          {
+            strokeDashoffset: 0,
+            duration: 1.2,
+            ease: "power2.inOut",
+            delay: 0.3,
+            clearProps: "strokeDasharray,strokeDashoffset",
+          },
+        );
+      }
+    }, section);
+    return () => {
+      context.revert();
+    };
+  }, [motion, result]);
+
+  // A new personal best gets confetti (once).
+  const isBest = saving.status === "saved" && saving.submission.personalBest.isNew;
+  useLayoutEffect(() => {
+    if (!isBest || !motion || celebrated.current || !headline.current?.parentElement) return;
+    celebrated.current = true;
+    celebrate(headline.current.parentElement);
+  }, [isBest, motion]);
   const weak = weakestKeys(result.keyStats);
   const anyErrors = weak.some((key) => key.errorRate > 0);
   const slowest = Math.max(1, ...weak.map((key) => key.averageLatencyMs));
@@ -59,15 +156,18 @@ export function ResultView({
   };
 
   return (
-    <section aria-labelledby="result-heading" className="flex flex-col gap-10">
-      <div className="flex flex-col gap-6">
+    <section ref={root} aria-labelledby="result-heading" className="flex flex-col gap-10">
+      <div data-enter className="flex flex-col gap-6">
         <p className="text-sm text-fg-muted">{label}</p>
         <div className="flex flex-wrap items-end gap-x-8 gap-y-5">
-          <div>
+          <div className="relative">
             <h2 id="result-heading" className="text-sm text-fg-muted">
               Words per minute
             </h2>
-            <p className="text-7xl leading-none font-bold tracking-tight text-accent tabular-nums sm:text-8xl">
+            <p
+              ref={headline}
+              className="text-7xl leading-none font-bold tracking-tight text-accent tabular-nums sm:text-8xl"
+            >
               {Math.round(result.wpm)}
             </p>
           </div>
@@ -119,12 +219,15 @@ export function ResultView({
         </dl>
       </div>
 
-      <div className="flex flex-col gap-4">
+      <div data-enter className="flex flex-col gap-4">
         <h3 className="text-lg font-semibold">Speed through the test</h3>
         <SpeedChart history={result.history} />
       </div>
 
-      <div className="grid items-start gap-8 border-t border-border pt-8 lg:grid-cols-[auto_1fr]">
+      <div
+        data-enter
+        className="grid items-start gap-8 border-t border-border pt-8 lg:grid-cols-[auto_1fr]"
+      >
         <div className="flex flex-col gap-2">
           <GridBoard mode="HEAT" layout={layout} keyStats={result.keyStats} />
           <p className="text-xs text-fg-muted">Dot size shows error rate</p>

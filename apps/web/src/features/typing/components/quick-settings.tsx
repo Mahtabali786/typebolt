@@ -1,32 +1,47 @@
 "use client";
 
-import {
-  KEYBOARD_LAYOUTS,
-  type BoardMode,
-  type CaretStyle,
-  type KeyboardLayout,
-  type TextSize,
-} from "@typinglab/shared";
-import { useEffect, useRef, type ReactNode } from "react";
+import { KEYBOARD_LAYOUTS, type BoardMode, type KeyboardLayout } from "@typinglab/shared";
+import { gsap } from "gsap";
+import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 
-import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Select } from "@/components/ui/select";
 import { Toggle } from "@/components/ui/toggle";
+import { cx } from "@/lib/cx";
 
-import type { TypingPreferences } from "../hooks/use-typing-preferences";
+import type { TypingPreferences, TypingPreferencesPatch } from "../hooks/use-typing-preferences";
+import { useMotion } from "../lib/motion";
 import { playKeySound, SOUND_STYLES, type SoundStyle } from "../lib/sound";
+import {
+  CaretSection,
+  FontSection,
+  LookRow as Row,
+  MotionSection,
+  StatsSection,
+  ThemeSection,
+} from "./look-settings";
 
-const CARETS: readonly { value: CaretStyle; label: string }[] = [
-  { value: "UNDERLINE", label: "Underline" },
-  { value: "BAR", label: "Bar" },
-  { value: "BLOCK", label: "Block" },
-];
-const SIZES: readonly { value: TextSize; label: string }[] = [
-  { value: "SMALL", label: "S" },
-  { value: "MEDIUM", label: "M" },
-  { value: "LARGE", label: "L" },
-];
+export const SETTINGS_TABS = [
+  "theme",
+  "font",
+  "caret",
+  "motion",
+  "display",
+  "sound",
+  "behaviour",
+] as const;
+export type SettingsTab = (typeof SETTINGS_TABS)[number];
+
+const TAB_LABEL: Record<SettingsTab, string> = {
+  theme: "Theme",
+  font: "Font",
+  caret: "Caret",
+  motion: "Motion",
+  display: "Display",
+  sound: "Sound",
+  behaviour: "Behaviour",
+};
+
 const BOARDS: readonly { value: BoardMode; label: string }[] = [
   { value: "GUIDE", label: "Guide" },
   { value: "HEAT", label: "Heat" },
@@ -47,97 +62,99 @@ const SOUND_LABEL: Record<SoundStyle, string> = {
   typewriter: "Typewriter",
 };
 
-function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-3">
-      <div>
-        <p className="text-sm font-medium">{label}</p>
-        {hint && <p className="text-xs text-fg-muted">{hint}</p>}
-      </div>
-      {children}
-    </div>
-  );
-}
-
 export interface QuickSettingsProps {
-  open: boolean;
+  /** The open tab, or null when closed. */
+  tab: SettingsTab | null;
+  onTabChange: (tab: SettingsTab) => void;
   onClose: () => void;
   preferences: TypingPreferences;
-  update: (patch: Partial<TypingPreferences>) => void;
+  update: (patch: TypingPreferencesPatch) => void;
   signedIn: boolean;
 }
 
-/** Test settings in a modal dialog (Esc). Native <dialog> provides focus trapping and Esc to close. */
+/**
+ * Test settings in a tabbed pop-up (Esc). Native <dialog> provides focus trapping and Esc
+ * to close. It sits inside the test's themed stage, so theme and font choices preview live.
+ */
 export function QuickSettings({
-  open,
+  tab,
+  onTabChange,
   onClose,
   preferences,
   update,
   signedIn,
 }: QuickSettingsProps) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const tabs = useRef<(HTMLButtonElement | null)[]>([]);
+  const motion = useMotion(preferences.display.motion);
+  const open = tab !== null;
 
   useEffect(() => {
     const element = dialog.current;
     if (!element) return;
-    if (open && !element.open) element.showModal();
+    if (open && !element.open) {
+      element.showModal();
+      if (motion) {
+        gsap.fromTo(
+          element,
+          { y: 24, scale: 0.97, opacity: 0 },
+          {
+            y: 0,
+            scale: 1,
+            opacity: 1,
+            duration: 0.45,
+            ease: motion.enter.ease,
+            clearProps: "all",
+          },
+        );
+      }
+    }
     if (!open && element.open) element.close();
-  }, [open]);
+  }, [open, motion]);
 
-  return (
-    <dialog
-      ref={dialog}
-      onClose={onClose}
-      onClick={(event) => {
-        if (event.target === dialog.current) onClose(); // click on the backdrop
-      }}
-      aria-labelledby="quick-settings-title"
-      className="m-auto w-[min(34rem,calc(100vw-2rem))] rounded-2xl border border-border bg-surface p-0 text-fg shadow-2xl backdrop:bg-black/40"
-    >
-      <div className="max-h-[80vh] overflow-y-auto px-6 py-5">
-        <div className="flex items-center justify-between">
-          <h2 id="quick-settings-title" className="text-lg font-semibold">
-            Test settings
-          </h2>
-          <Button
-            variant="ghost"
-            className="h-8 px-2"
-            onClick={onClose}
-            aria-label="Close settings"
-          >
-            Esc
-          </Button>
-        </div>
-        <p className="mt-1 text-xs text-fg-muted">
-          {signedIn
-            ? "Saved to your account and used on every device. Sound style and volume stay on this device."
-            : "Saved in this browser. Sign in to keep them on every device."}
-        </p>
+  // Switching tabs slides the new panel in.
+  useLayoutEffect(() => {
+    if (!tab || !motion || !panel.current) return;
+    gsap.fromTo(
+      panel.current,
+      { x: 14, opacity: 0 },
+      { x: 0, opacity: 1, duration: 0.3, ease: "power2.out", clearProps: "transform,opacity" },
+    );
+  }, [tab, motion]);
 
-        <div className="mt-3 divide-y divide-border">
-          <Row label="Caret">
+  const current = tab ?? "theme";
+
+  // Arrow keys move between tabs (the tab pattern of WAI-ARIA).
+  const onTabKey = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const index = SETTINGS_TABS.indexOf(current);
+    const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+    if (step === 0) return;
+    event.preventDefault();
+    const nextIndex = (index + step + SETTINGS_TABS.length) % SETTINGS_TABS.length;
+    const next = SETTINGS_TABS[nextIndex] ?? "theme";
+    onTabChange(next);
+    tabs.current[nextIndex]?.focus();
+  };
+
+  const look = {
+    caretStyle: preferences.caretStyle,
+    smoothCaret: preferences.smoothCaret,
+    display: preferences.display,
+  };
+
+  const panels: Record<SettingsTab, ReactNode> = {
+    theme: <ThemeSection value={look} update={update} />,
+    font: <FontSection value={look} update={update} />,
+    caret: <CaretSection value={look} update={update} />,
+    motion: <MotionSection value={look} update={update} />,
+    display: (
+      <>
+        <StatsSection value={look} update={update} />
+        <div className="divide-y divide-border border-t border-border">
+          <Row label="Keyboard guide" hint="Guide shows the next key and finger.">
             <SegmentedControl
-              label="Caret style"
-              options={CARETS}
-              value={preferences.caretStyle}
-              onChange={(caretStyle) => {
-                update({ caretStyle });
-              }}
-            />
-          </Row>
-          <Row label="Text size">
-            <SegmentedControl
-              label="Text size"
-              options={SIZES}
-              value={preferences.textSize}
-              onChange={(textSize) => {
-                update({ textSize });
-              }}
-            />
-          </Row>
-          <Row label="Grid Board" hint="Guide shows the next key and finger.">
-            <SegmentedControl
-              label="Grid Board mode"
+              label="Keyboard guide mode"
               options={BOARDS}
               value={preferences.boardMode}
               onChange={(boardMode) => {
@@ -158,96 +175,182 @@ export function QuickSettings({
               }}
             />
           </Row>
-          <Row label="Stop on error" hint="Wrong keys don't advance; fix each mistake to continue.">
-            <Toggle
-              label="Stop on error"
-              checked={preferences.stopOnError}
-              onChange={(stopOnError) => {
-                update({ stopOnError });
-              }}
-            />
-          </Row>
-          <Row label="Quick restart" hint="Tab starts a new test.">
-            <Toggle
-              label="Quick restart"
-              checked={preferences.quickRestart}
-              onChange={(quickRestart) => {
-                update({ quickRestart });
-              }}
-            />
-          </Row>
-          <Row label="Hide interface while typing">
-            <Toggle
-              label="Hide interface while typing"
-              checked={preferences.hideUiWhileTyping}
-              onChange={(hideUiWhileTyping) => {
-                update({ hideUiWhileTyping });
-              }}
-            />
-          </Row>
-          <Row label="Sound on keypress">
-            <Toggle
-              label="Sound on keypress"
-              checked={preferences.soundOnKeypress}
-              onChange={(soundOnKeypress) => {
-                update({ soundOnKeypress });
-              }}
-            />
-          </Row>
-          {preferences.soundOnKeypress && (
-            <>
-              <Row label="Sound">
-                <div className="flex items-center gap-2">
-                  <SegmentedControl
-                    label="Sound style"
-                    options={SOUND_STYLES.map((style) => ({
-                      value: style,
-                      label: SOUND_LABEL[style],
-                    }))}
-                    value={preferences.soundStyle}
-                    onChange={(soundStyle) => {
-                      update({ soundStyle });
-                      playKeySound(false, {
-                        style: soundStyle,
-                        volume: preferences.soundVolume,
-                        errorSound: false,
-                      });
-                    }}
-                  />
-                </div>
-              </Row>
-              <Row label="Volume">
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  aria-label="Sound volume"
-                  value={preferences.soundVolume}
-                  onChange={(event) => {
-                    update({ soundVolume: Number(event.target.value) });
+        </div>
+      </>
+    ),
+    sound: (
+      <div className="divide-y divide-border">
+        <Row label="Sound on keypress">
+          <Toggle
+            label="Sound on keypress"
+            checked={preferences.soundOnKeypress}
+            onChange={(soundOnKeypress) => {
+              update({ soundOnKeypress });
+            }}
+          />
+        </Row>
+        {preferences.soundOnKeypress && (
+          <>
+            <Row label="Sound">
+              <SegmentedControl
+                label="Sound style"
+                options={SOUND_STYLES.map((style) => ({
+                  value: style,
+                  label: SOUND_LABEL[style],
+                }))}
+                value={preferences.soundStyle}
+                onChange={(soundStyle) => {
+                  update({ soundStyle });
+                  playKeySound(false, {
+                    style: soundStyle,
+                    volume: preferences.soundVolume,
+                    errorSound: false,
+                  });
+                }}
+              />
+            </Row>
+            <Row label="Volume">
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                aria-label="Sound volume"
+                value={preferences.soundVolume}
+                onChange={(event) => {
+                  update({ soundVolume: Number(event.target.value) });
+                }}
+                onPointerUp={() => {
+                  playKeySound(false, {
+                    style: preferences.soundStyle,
+                    volume: preferences.soundVolume,
+                    errorSound: false,
+                  });
+                }}
+                className="w-40 accent-(--color-accent)"
+              />
+            </Row>
+            <Row label="Error sound" hint="A lower tone when you make a mistake.">
+              <Toggle
+                label="Error sound"
+                checked={preferences.errorSound}
+                onChange={(errorSound) => {
+                  update({ errorSound });
+                }}
+              />
+            </Row>
+          </>
+        )}
+        <p className="pt-3 text-xs text-fg-muted">Sound style and volume stay on this device.</p>
+      </div>
+    ),
+    behaviour: (
+      <div className="divide-y divide-border">
+        <Row label="Stop on error" hint="Wrong keys don't advance; fix each mistake to continue.">
+          <Toggle
+            label="Stop on error"
+            checked={preferences.stopOnError}
+            onChange={(stopOnError) => {
+              update({ stopOnError });
+            }}
+          />
+        </Row>
+        <Row label="Quick restart" hint="Tab starts a new test.">
+          <Toggle
+            label="Quick restart"
+            checked={preferences.quickRestart}
+            onChange={(quickRestart) => {
+              update({ quickRestart });
+            }}
+          />
+        </Row>
+        <Row label="Focus mode" hint="Menus and buttons fade away while you type.">
+          <Toggle
+            label="Focus mode"
+            checked={preferences.hideUiWhileTyping}
+            onChange={(hideUiWhileTyping) => {
+              update({ hideUiWhileTyping });
+            }}
+          />
+        </Row>
+      </div>
+    ),
+  };
+
+  return (
+    <dialog
+      ref={dialog}
+      onClose={onClose}
+      onClick={(event) => {
+        if (event.target === dialog.current) onClose(); // click on the backdrop
+      }}
+      aria-labelledby="quick-settings-title"
+      className="m-auto w-[min(44rem,calc(100vw-1.5rem))] rounded-3xl border-0 bg-surface p-0 text-fg shadow-2xl ring-1 ring-border backdrop:bg-black/40 backdrop:backdrop-blur-[2px]"
+    >
+      <div className="flex max-h-[85vh] flex-col">
+        <div className="px-6 pt-5">
+          <div className="flex items-center justify-between">
+            <h2 id="quick-settings-title" className="text-lg font-semibold">
+              Test settings
+            </h2>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close settings"
+              className="rounded-full px-3 py-1 text-xs text-fg-muted ring-1 ring-border hover:text-fg"
+            >
+              Esc
+            </button>
+          </div>
+          <p className="mt-1 text-xs text-fg-muted">
+            {signedIn
+              ? "Saved to your account and used on every device. Also under Settings → Typing."
+              : "Saved in this browser. Sign in to keep them on every device."}
+          </p>
+          <div
+            role="tablist"
+            aria-label="Settings sections"
+            className="-mx-1 mt-4 flex gap-1 overflow-x-auto px-1 pb-1"
+          >
+            {SETTINGS_TABS.map((name, index) => {
+              const selected = name === current;
+              return (
+                <button
+                  key={name}
+                  ref={(element) => {
+                    tabs.current[index] = element;
                   }}
-                  onPointerUp={() => {
-                    playKeySound(false, {
-                      style: preferences.soundStyle,
-                      volume: preferences.soundVolume,
-                      errorSound: false,
-                    });
+                  type="button"
+                  role="tab"
+                  id={`settings-tab-${name}`}
+                  aria-selected={selected}
+                  aria-controls="settings-panel"
+                  tabIndex={selected ? 0 : -1}
+                  onClick={() => {
+                    onTabChange(name);
                   }}
-                  className="w-40 accent-(--color-accent)"
-                />
-              </Row>
-              <Row label="Error sound" hint="A lower tone when you make a mistake.">
-                <Toggle
-                  label="Error sound"
-                  checked={preferences.errorSound}
-                  onChange={(errorSound) => {
-                    update({ errorSound });
-                  }}
-                />
-              </Row>
-            </>
-          )}
+                  onKeyDown={onTabKey}
+                  className={cx(
+                    "shrink-0 rounded-full px-3.5 py-1.5 text-xs font-medium transition-[background-color,color,transform] duration-300 ease-[cubic-bezier(.34,1.56,.64,1)] motion-reduce:transition-none",
+                    selected
+                      ? "scale-105 bg-accent text-accent-fg"
+                      : "text-fg-muted hover:bg-surface-muted hover:text-fg",
+                  )}
+                >
+                  {TAB_LABEL[name]}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <div
+          ref={panel}
+          id="settings-panel"
+          role="tabpanel"
+          aria-labelledby={`settings-tab-${current}`}
+          className="overflow-y-auto px-6 pt-3 pb-6"
+        >
+          {open && panels[current]}
         </div>
       </div>
     </dialog>
