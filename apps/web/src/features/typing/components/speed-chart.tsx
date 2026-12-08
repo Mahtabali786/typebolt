@@ -4,6 +4,7 @@ import type { SpeedSample } from "@typinglab/shared";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { niceScale, separateLabels } from "@/components/charts/scale";
+import { smoothPath } from "@/components/charts/smooth-path";
 import { cx } from "@/lib/cx";
 
 const HEIGHT = 236;
@@ -52,12 +53,7 @@ export function SpeedChart({ history }: { history: SpeedSample[] }) {
     plotHeight -
     ((Math.min(value, domain[1]) - domain[0]) / (domain[1] - domain[0])) * plotHeight;
   const path = (key: "wpm" | "raw") =>
-    history
-      .map(
-        (sample, index) =>
-          `${index === 0 ? "M" : "L"}${x(sample.second).toFixed(1)},${y(sample[key]).toFixed(1)}`,
-      )
-      .join("");
+    smoothPath(history.map((sample) => ({ x: x(sample.second), y: y(sample[key]) })));
 
   const last = history.at(-1);
   const labelY = last ? separateLabels(y(last.wpm), y(last.raw)) : null;
@@ -200,20 +196,22 @@ export function SpeedChart({ history }: { history: SpeedSample[] }) {
               <path
                 data-series=""
                 d={path("raw")}
+                pathLength={1}
                 fill="none"
                 strokeWidth={2}
                 strokeLinejoin="round"
                 strokeLinecap="round"
-                className="stroke-chart-raw"
+                className="tl-draw stroke-chart-raw"
               />
               <path
                 data-series=""
                 d={path("wpm")}
+                pathLength={1}
                 fill="none"
                 strokeWidth={2}
                 strokeLinejoin="round"
                 strokeLinecap="round"
-                className="stroke-accent"
+                className="tl-draw stroke-accent"
               />
 
               {history.map((sample) =>

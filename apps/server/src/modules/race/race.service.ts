@@ -63,8 +63,8 @@ export interface RaceTimings {
   idleLobbyMs: number;
   /** Interval of the live standings broadcast. */
   standingsIntervalMs: number;
-  /** Public rooms start by themselves this long after the second player joins. */
-  autoStartMs: number;
+  /** Joining during the countdown closes this long before the start. */
+  lateJoinCutoffMs: number;
   /** Tests only: end races after this long instead of the configured time limit. */
   raceMsOverride?: number;
 }
@@ -76,7 +76,7 @@ export const DEFAULT_TIMINGS: RaceTimings = {
   closedRetentionMs: 5 * 60_000,
   idleLobbyMs: 30 * 60_000,
   standingsIntervalMs: RACE_LIMITS.standingsIntervalMs,
-  autoStartMs: RACE_LIMITS.publicAutoStartMs,
+  lateJoinCutoffMs: RACE_LIMITS.lateJoinCutoffMs,
 };
 
 type CreateInput = z.output<typeof createRoomSchema>;
@@ -103,7 +103,7 @@ export class RaceService {
    */
   publicRooms(): PublicRoomSummary[] {
     const now = this.now();
-    return this.registry.waitingRooms().map((room) => {
+    return this.registry.waitingRooms(now).map((room) => {
       const open = room.visibility === "PUBLIC";
       const host = open ? room.players.get(room.hostId) : undefined;
       return {
@@ -115,7 +115,10 @@ export class RaceService {
         maxPlayers: room.maxPlayers,
         state: room.state,
         settings: room.settings,
-        startsInMs: room.autoStartAt === null ? null : Math.max(0, room.autoStartAt - now),
+        startsInMs:
+          room.state === "COUNTDOWN" && room.startsAt !== null
+            ? Math.max(0, room.startsAt - now)
+            : null,
       };
     });
   }
@@ -230,6 +233,7 @@ export class RaceService {
       profile,
       this.now(),
     );
+    room.lateJoinCutoffMs = this.timings.lateJoinCutoffMs;
     this.registry.add(room);
     this.seat(room, userId);
     this.prepareText(room);
@@ -278,6 +282,12 @@ export class RaceService {
     await this.leaveCurrent(userId, code);
     room.addPlayer(await this.profile(userId), this.now());
     this.seat(room, userId);
+    if (room.state === "COUNTDOWN") {
+      // Joined during the countdown: same text, same start as everyone else.
+      const state = this.publish(room);
+      await this.issueMissing(room);
+      return state;
+    }
     room.syncReadiness(this.now());
     this.maybeAutoStart(room);
     return this.publish(room);
@@ -288,7 +298,7 @@ export class RaceService {
     if (current?.visibility === "PUBLIC" && isLobbyState(current.state)) {
       return current.snapshot(this.now());
     }
-    const open = this.registry.findOpenPublic(language);
+    const open = this.registry.findOpenPublic(language, this.now());
     // Never put someone in a public room with a person either of them has blocked.
     if (open && !(await this.blockedIn(open, userId))) return this.join(userId, open.code);
     return this.create(userId, {
@@ -313,7 +323,7 @@ export class RaceService {
     }
     if (room.visibility === "PUBLIC") return this.quick(userId, room.settings.language);
     const next = room.nextCode ? this.registry.get(room.nextCode) : undefined;
-    if (next && isLobbyState(next.state) && !next.isFull()) return this.join(userId, next.code);
+    if (next?.isOpen(this.now()) && !next.isFull()) return this.join(userId, next.code);
     const settings = { ...room.settings };
     const state = await this.create(userId, {
       visibility: "PRIVATE",
@@ -459,42 +469,15 @@ export class RaceService {
     return this.publish(room);
   }
 
-  async start(userId: string): Promise<RoomState> {
-    const room = this.seatedRoom(userId);
-    if (room.hostId !== userId)
-      throw new SocketError("FORBIDDEN", "Only the host can start the race");
-    // Like a public room's timer, the host doesn't wait for everyone to be ready.
-    if (!room.canStart()) {
-      throw new SocketError("INVALID_STATE", "At least two players are needed to start");
-    }
-    await this.startCountdown(room);
-    return room.snapshot(this.now());
-  }
-
   /**
-   * Public rooms have no one in charge. Once a second player is in, a timer starts the race
-   * (`autoStartAt`); more players can join until then, and later arrivals don't move it. If
-   * everyone is ready sooner, the race starts at once. Below two players the timer stops.
+   * Public and link-only rooms start by themselves: as soon as a second player is in, the
+   * countdown begins for everyone. More players can still join during the countdown (they
+   * get the same text and start together). Matched races start when they are created.
    */
   private maybeAutoStart(room: RaceRoom): void {
-    if (room.visibility !== "PUBLIC") return;
-    if (room.state === "READY") {
-      this.startCountdown(room).catch((error: unknown) => {
-        this.fail(room, error);
-      });
-      return;
-    }
-    if (!room.canStart()) {
-      if (room.autoStartAt !== null) {
-        this.clearTimer(room, "autostart");
-        room.autoStartAt = null;
-      }
-      return;
-    }
-    if (room.autoStartAt !== null) return;
-    room.autoStartAt = this.now() + this.timings.autoStartMs;
-    this.schedule(room, "autostart", this.timings.autoStartMs, async () => {
-      if (room.canStart()) await this.startCountdown(room);
+    if (room.visibility === "MATCH" || !room.canStart()) return;
+    this.startCountdown(room).catch((error: unknown) => {
+      this.fail(room, error);
     });
   }
 
@@ -542,8 +525,6 @@ export class RaceService {
   private async startCountdown(room: RaceRoom): Promise<void> {
     const now = this.now();
     room.moveTo("COUNTDOWN", now);
-    this.clearTimer(room, "autostart");
-    room.autoStartAt = null;
     room.countdownStartedAt = now;
     room.startsAt = now + this.timings.countdownMs;
     room.endsAt =
@@ -552,43 +533,77 @@ export class RaceService {
 
     // The text everyone has been reading in the lobby, or a fresh one (matched races).
     const text = room.pendingText ?? (await this.chooseText(room));
-    const players = room.active();
-    // Each player gets their own attempt for the same text; the countdown covers issuing.
-    const issued = await Promise.all(
-      players.map((player) =>
-        issueAttempt(
-          player.userId,
-          text.setup,
-          text.seed,
-          { context: "COMPETITION", ...(text.passageId && { passageId: text.passageId }) },
-          new Date(now),
-          this.timings.countdownMs + this.timings.submissionGraceMs,
-        ),
-      ),
-    );
-    // The awaits above let other events run. If this countdown fell through (back to the
-    // lobby, perhaps already counting down again) it is no longer this call's to finish; and
-    // anyone who left meanwhile doesn't race. Their issued tests simply expire unused.
+    // The await above let other events run: this countdown may have fallen through.
     if (!this.isCountdown(room, now)) return;
-    const racing = players
-      .map((player, index) => ({ player, attempt: issued[index] }))
-      .filter(({ player }) => !player.left && room.players.get(player.userId) === player);
-    room.text = { ...text, expiresAt: issued[0]?.expiresAt ?? new Date(now).toISOString() };
-    for (const { player, attempt } of racing) {
-      if (!attempt) continue;
-      player.attemptId = attempt.attemptId;
-      player.live = new LiveTracker(text.engine, text.length, room.startsAt);
-      this.registry.trackAttempt(attempt.attemptId, room.code);
-      this.sendAssignment(room, player);
-    }
-    await raceRepository.addParticipants(
-      room.competitionId,
-      racing.map(({ player }) => player.userId),
-      room.hostId,
-    );
-    if (!this.isCountdown(room, now)) return;
-
+    room.text = {
+      ...text,
+      expiresAt: new Date(
+        now + this.timings.countdownMs + this.timings.submissionGraceMs,
+      ).toISOString(),
+    };
+    // Schedule the start first: issuing tests (also to players who join meanwhile) must
+    // never delay the moment everyone starts.
     this.schedule(room, "start", room.startsAt - this.now(), () => this.beginRace(room));
+    await this.issueMissing(room);
+  }
+
+  /**
+   * Issues the race's test to every seated player who has none yet: everyone at the start
+   * of the countdown, and anyone who joins during it. Each gets their own attempt for the
+   * same text, all expiring together.
+   */
+  private async issueMissing(room: RaceRoom): Promise<void> {
+    const text = room.text;
+    const countdownAt = room.countdownStartedAt;
+    if (!text || countdownAt === null) return;
+    for (;;) {
+      if (!this.isCountdown(room, countdownAt)) return;
+      const players = room
+        .active()
+        .filter((player) => player.attemptId === null && !room.issuing.has(player.userId));
+      if (players.length === 0) return;
+      for (const player of players) room.issuing.add(player.userId);
+      let issued: Awaited<ReturnType<typeof issueAttempt>>[];
+      try {
+        issued = await Promise.all(
+          players.map((player) =>
+            issueAttempt(
+              player.userId,
+              text.setup,
+              text.seed,
+              { context: "COMPETITION", ...(text.passageId && { passageId: text.passageId }) },
+              new Date(countdownAt),
+              this.timings.countdownMs + this.timings.submissionGraceMs,
+            ),
+          ),
+        );
+      } finally {
+        for (const player of players) room.issuing.delete(player.userId);
+      }
+      // If this countdown fell through (back to the lobby, perhaps already counting down
+      // again) it is no longer this call's to finish; and anyone who left meanwhile doesn't
+      // race. Their issued tests simply expire unused. A test that arrives just after the
+      // start still counts: that player starts a moment late.
+      const sameRace =
+        room.countdownStartedAt === countdownAt &&
+        (room.state === "COUNTDOWN" || room.state === "IN_PROGRESS");
+      if (!sameRace) return;
+      const racing = players
+        .map((player, index) => ({ player, attempt: issued[index] }))
+        .filter(({ player }) => !player.left && room.players.get(player.userId) === player);
+      for (const { player, attempt } of racing) {
+        if (!attempt) continue;
+        player.attemptId = attempt.attemptId;
+        player.live = new LiveTracker(text.engine, text.length, room.startsAt ?? this.now());
+        this.registry.trackAttempt(attempt.attemptId, room.code);
+        this.sendAssignment(room, player);
+      }
+      await raceRepository.addParticipants(
+        room.competitionId,
+        racing.map(({ player }) => player.userId),
+        room.hostId,
+      );
+    }
   }
 
   /**

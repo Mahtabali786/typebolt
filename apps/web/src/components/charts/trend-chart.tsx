@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { niceScale, separateLabels } from "./scale";
+import { smoothPath } from "./smooth-path";
 
 export interface TrendSeries<K extends string> {
   key: K;
@@ -211,17 +212,17 @@ export function TrendChart<K extends string>({
               {series.map((item) => (
                 <g key={item.key}>
                   <path
-                    d={points
-                      .map(
-                        (point, index) =>
-                          `${index === 0 ? "M" : "L"}${x(index).toFixed(1)},${y(point.values[item.key]).toFixed(1)}`,
-                      )
-                      .join("")}
+                    d={smoothPath(
+                      points.map((point, index) => ({
+                        x: x(index),
+                        y: y(point.values[item.key]),
+                      })),
+                    )}
                     fill="none"
                     strokeWidth={2}
                     strokeLinejoin="round"
                     strokeLinecap="round"
-                    className={item.stroke}
+                    className={`tl-line ${item.stroke}`}
                   />
                   {points.length === 1 && last && (
                     <circle cx={x(0)} cy={y(last.values[item.key])} r={4} className={item.fill} />

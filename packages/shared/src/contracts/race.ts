@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { RACE_STATES } from "../race/state.js";
 import { testSetupSchema } from "../text/setup.js";
+import type { RaceCharacter } from "./typing-display.js";
 import { engineEventSchema } from "./tests.js";
 import { languageCodeSchema } from "./typing.js";
 
@@ -14,8 +15,11 @@ import { languageCodeSchema } from "./typing.js";
 export const RACE_LIMITS = {
   minPlayers: 2,
   maxPlayers: 20,
-  /** Public rooms start by themselves this long after the second player joins. */
-  publicAutoStartMs: 12_000,
+  /**
+   * The countdown starts as soon as a second player is in (public and link-only rooms).
+   * Others can still join during it, until this long before the start.
+   */
+  lateJoinCutoffMs: 1500,
   /** Seats in a public room (Quick Join). */
   publicRoomSize: 20,
   /** Countdown between the start decision and the first allowed keystroke. */
@@ -144,6 +148,8 @@ export interface RacePlayer {
   outcome: "FINISHED" | "DNF" | "LEFT" | null;
   /** Ranked races, once rated: the rating after the race and the change. */
   rating: { after: number; delta: number } | null;
+  /** The character the player races as (their choice in Settings → Typing → Race). */
+  character: RaceCharacter;
 }
 
 export interface RoomState {
@@ -162,8 +168,6 @@ export interface RoomState {
   endsAt: number | null;
   /** Why the room was cancelled, when it was. */
   reason: string | null;
-  /** Public rooms: when the race starts by itself (set once two players are in). */
-  autoStartAt: number | null;
   /** After the race: the room someone opened to race again with the same settings. */
   nextCode: string | null;
   /**
@@ -274,7 +278,7 @@ export const publicRoomSummarySchema = z.object({
   maxPlayers: z.number().int(),
   state: z.enum(RACE_STATES),
   settings: raceSettingsSchema,
-  /** Milliseconds until the room starts by itself; null while it waits for a second player. */
+  /** Milliseconds until the race starts (the countdown is on); null while it waits for a second player. */
   startsInMs: z.number().int().nullable(),
 });
 export type PublicRoomSummary = z.infer<typeof publicRoomSummarySchema>;

@@ -6,11 +6,13 @@ import {
   CaretSection,
   FontSection,
   MotionSection,
+  RaceSection,
 } from "@/features/typing/components/look-settings";
 import { useTypingPreferences } from "@/features/typing/hooks/use-typing-preferences";
 
 /**
- * The race's display gear: text font and size, lines shown, caret and motion. These are the
+ * The race's display gear: text font and size, lines shown, caret, motion and
+ * your racing character. These are the
  * player's typing preferences (the same as on the typing test and in Settings → Typing), so
  * a change here follows them everywhere.
  */
@@ -75,6 +77,7 @@ export function RaceDisplaySettings() {
             <FontSection value={look} update={update} />
             <CaretSection value={look} update={update} />
             <MotionSection value={look} update={update} />
+            <RaceSection value={look} update={update} />
           </div>
         </div>
       )}

@@ -1,6 +1,6 @@
 "use client";
 
-import { graphemes, LANGUAGES, RACE_LIMITS } from "@typinglab/shared";
+import { graphemes, LANGUAGES } from "@typinglab/shared";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, type ReactNode } from "react";
@@ -12,6 +12,8 @@ import { cx } from "@/lib/cx";
 import { useAuth } from "@/features/auth/api";
 import { IssuedTestRunner } from "@/features/typing/components/issued-test-runner";
 import type { GhostCursor } from "@/features/typing/components/typing-surface";
+import { useTypingPreferences } from "@/features/typing/hooks/use-typing-preferences";
+import { useMotion } from "@/features/typing/lib/motion";
 import type { TypingSession } from "@/features/typing/lib/typing-session";
 
 import { useLiveProgress } from "../hooks/use-live-progress";
@@ -21,8 +23,6 @@ import { useServerClock } from "../hooks/use-server-clock";
 import { useServerNow } from "../hooks/use-server-now";
 import {
   countdownSeconds,
-  formatElapsed,
-  formatRaceClock,
   invitePath,
   lobbyStatus,
   racePhase,
@@ -59,41 +59,49 @@ function InviteLink({ code }: { code: string }) {
   );
 }
 
-const RACE_AUTO_START_SECONDS = RACE_LIMITS.publicAutoStartMs / 1000;
+/** How long "GO!" stays up after the start. */
+const GO_MS = 800;
 
-/** The countdown, then the elapsed race time and the time left, on the server's clock. */
-function RaceClock({
+/**
+ * The countdown, over the page: 3, 2, 1 on the server's clock, so every player sees the same
+ * number at the same moment, then "GO!" for a moment as typing opens. Nothing is shown while
+ * racing: there is no running clock.
+ */
+function CountdownOverlay({
   phase,
   startsAt,
   now,
+  animate,
 }: {
   phase: RacePhase;
   startsAt: number | null;
   now: number;
+  animate: boolean;
 }) {
-  if (phase.kind === "countdown") {
-    return (
-      <p role="timer" aria-live="assertive" className="text-center text-3xl font-bold tabular-nums">
-        {countdownSeconds(phase.remainingMs)}
-      </p>
-    );
-  }
-  if (phase.kind !== "racing") return null;
+  const go = phase.kind === "racing" && startsAt !== null && now - startsAt < GO_MS;
+  if (phase.kind !== "countdown" && !go) return null;
+  const label = phase.kind === "countdown" ? String(countdownSeconds(phase.remainingMs)) : "GO!";
   return (
-    <p
+    <div
       role="timer"
-      className="flex justify-center gap-6 text-sm text-fg-muted tabular-nums"
-      aria-label="Race timer"
+      aria-live="assertive"
+      aria-label={phase.kind === "countdown" ? `Starting in ${label}` : "Go"}
+      className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center"
     >
-      <span>
-        Race time{" "}
-        <span className="font-semibold text-fg">{formatElapsed(now - (startsAt ?? now))}</span>
+      <span
+        // A new element per number: each one pops in on its own.
+        key={label}
+        className={cx(
+          "flex size-36 items-center justify-center rounded-full font-black tracking-tight tabular-nums shadow-2xl ring-1 backdrop-blur-md",
+          go
+            ? "bg-success/90 text-5xl text-white ring-success/40"
+            : "bg-surface/85 text-7xl text-fg ring-border",
+          animate && "animate-[tl-count_0.9s_cubic-bezier(0.22,1,0.36,1)_both]",
+        )}
+      >
+        {label}
       </span>
-      <span>
-        Closes in{" "}
-        <span className="font-semibold text-fg">{formatRaceClock(phase.remainingMs)}</span>
-      </span>
-    </p>
+    </div>
   );
 }
 
@@ -105,29 +113,10 @@ function Chip({ children }: { children: ReactNode }) {
   );
 }
 
-/**
- * The race text while the room waits, blurred like an unfocused test. Clicking it marks the
- * player ready (a public room then starts at once if everyone is).
- */
-function PreviewText({
-  text,
-  ready,
-  pending,
-  onToggle,
-}: {
-  text: string | null;
-  ready: boolean;
-  pending: boolean;
-  onToggle: () => void;
-}) {
+/** The race text while the room waits, blurred like an unfocused test. */
+function PreviewText({ text }: { text: string | null }) {
   return (
-    <button
-      type="button"
-      onClick={onToggle}
-      disabled={pending}
-      aria-pressed={ready}
-      className="relative w-full rounded-(--radius-card) py-2 text-start"
-    >
+    <div className="relative w-full rounded-(--radius-card) py-2">
       <p
         aria-hidden="true"
         className="line-clamp-3 font-mono text-2xl leading-[1.75] text-fg-subtle blur-[3px] select-none"
@@ -135,20 +124,11 @@ function PreviewText({
         {text ?? "Picking the race text for everyone in the room…"}
       </p>
       <span className="absolute inset-0 flex items-center justify-center">
-        <span
-          className={cx(
-            "rounded-full border px-4 py-2 text-sm shadow-sm",
-            ready
-              ? "border-success/50 bg-surface text-success"
-              : "border-border bg-surface text-fg",
-          )}
-        >
-          {ready
-            ? "You're ready. Typing starts at GO"
-            : "Click here to get ready. Typing starts at GO"}
+        <span className="rounded-full border border-border bg-surface px-4 py-2 text-sm text-fg shadow-sm">
+          The race starts as soon as a 2nd player joins
         </span>
       </span>
-    </button>
+    </div>
   );
 }
 
@@ -168,8 +148,9 @@ export function RaceRoomView({ code }: { code: string }) {
     code,
   );
   const live = room?.state === "COUNTDOWN" || room?.state === "IN_PROGRESS";
-  // A public lobby's start timer ticks too.
-  const now = useServerNow(clock?.offsetMs, live || (room?.autoStartAt ?? null) !== null);
+  const now = useServerNow(clock?.offsetMs, live);
+  const { preferences } = useTypingPreferences();
+  const motion = useMotion(preferences.display.motion);
 
   const phase = room ? racePhase(room, now) : null;
   const [session, setSession] = useState<TypingSession | null>(null);
@@ -216,6 +197,9 @@ export function RaceRoomView({ code }: { code: string }) {
   const meInRoom = room.players.find((player) => player.username === me);
   const isHost = meInRoom?.isHost === true;
   const host = room.players.find((player) => player.isHost);
+  const countdown = (
+    <CountdownOverlay phase={phase} startsAt={room.startsAt} now={now} animate={motion !== null} />
+  );
   const language = LANGUAGES[room.settings.language].name;
   const title =
     room.visibility === "MATCH"
@@ -224,12 +208,10 @@ export function RaceRoomView({ code }: { code: string }) {
         ? `Room of ${host?.displayName ?? "…"}`
         : "Private room";
   const seated = room.players.filter((player) => player.outcome !== "LEFT").length;
-  const enough = seated >= 2;
-  const canStart = isHost && room.visibility !== "MATCH" && phase.kind === "lobby" && enough;
 
   const statusText =
     phase.kind === "lobby"
-      ? lobbyStatus(room, now, isHost)
+      ? lobbyStatus(room)
       : phase.kind === "countdown"
         ? "Get ready"
         : phase.kind === "racing"
@@ -281,18 +263,8 @@ export function RaceRoomView({ code }: { code: string }) {
           {room.visibility === "PRIVATE" && phase.kind === "lobby" && (
             <InviteLink code={room.code} />
           )}
-          {canStart && (
-            <Button
-              pending={pending === "start"}
-              onClick={() => {
-                void run("start", (actions) => actions.start());
-              }}
-            >
-              Start race
-            </Button>
-          )}
-          {room.visibility === "PUBLIC" && phase.kind === "lobby" && (
-            <Chip>Starts {RACE_AUTO_START_SECONDS} s after the 2nd player joins</Chip>
+          {phase.kind === "lobby" && room.visibility !== "MATCH" && (
+            <Chip>Starts when a 2nd player joins</Chip>
           )}
           {room.visibility === "MATCH" && <Chip>Rated</Chip>}
         </span>
@@ -310,20 +282,11 @@ export function RaceRoomView({ code }: { code: string }) {
           racing={false}
           controls={<RaceDisplaySettings />}
         />
-        <PreviewText
-          text={room.preview}
-          ready={meInRoom?.ready === true}
-          pending={pending === "ready"}
-          onToggle={() => {
-            void run("ready", (actions) => actions.ready(!meInRoom?.ready));
-          }}
-        />
+        <PreviewText text={room.preview} />
         <p className="text-center text-xs text-fg-muted">
           {room.visibility === "PUBLIC"
-            ? "Anyone can join until the race starts. If everyone is ready sooner, it starts at once."
-            : isHost
-              ? "Share the link. You can start as soon as 2 players are in."
-              : "The host starts the race."}
+            ? "Anyone can join, even during the countdown. Everyone starts together."
+            : "Share the link. The countdown starts when your friend joins; others can still join during it."}
         </p>
         {isHost && room.visibility === "PRIVATE" && (
           <details className="text-sm">
@@ -403,6 +366,7 @@ export function RaceRoomView({ code }: { code: string }) {
     return (
       <div className="flex flex-col gap-6">
         {header}
+        {countdown}
         {players}
         <p className="text-sm text-fg-muted">
           {meInRoom ? "Loading the race text…" : "This race has started without you."}
@@ -419,8 +383,8 @@ export function RaceRoomView({ code }: { code: string }) {
         header={header}
         banner={
           <div className="flex flex-col gap-4">
+            {countdown}
             {players}
-            <RaceClock phase={phase} startsAt={room.startsAt} now={now} />
             {rejected && (
               <Alert tone="error">
                 The server rejected your progress ({rejected}). This run won&apos;t be ranked.
@@ -431,6 +395,7 @@ export function RaceRoomView({ code }: { code: string }) {
         blocked={phase.kind === "countdown"}
         onSession={setSession}
         ghosts={ghosts}
+        hideClock
         label="Race"
         onNext={() => undefined}
         nextLabel="Waiting for results"

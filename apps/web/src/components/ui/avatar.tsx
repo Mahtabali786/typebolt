@@ -1,12 +1,13 @@
 import { cx } from "@/lib/cx";
 
 const SIZES = {
+  "2xs": "size-6 text-[9px]",
   xs: "size-7 text-[10px]",
   sm: "size-8 text-xs",
   md: "size-10 text-sm",
   lg: "size-20 text-xl",
 } as const;
-const PIXELS = { xs: 28, sm: 32, md: 40, lg: 80 } as const;
+const PIXELS = { "2xs": 24, xs: 28, sm: 32, md: 40, lg: 80 } as const;
 
 /** Initials from a display name: "Maya Khan" → "MK". */
 export function initials(name: string): string {
@@ -50,7 +51,9 @@ export function Avatar({
       />
     );
   }
-  // No photo: a colour of its own for each name, so players tell each other apart.
+  // No photo: a colour of its own for each name, so players tell each other apart. OKLCH
+  // keeps every hue at the same perceived lightness, so the white initials read equally
+  // well on all of them (an HSL yellow or cyan is far lighter than an HSL blue).
   const hue = nameHue(name);
   return (
     <span
@@ -60,7 +63,8 @@ export function Avatar({
         SIZES[size],
       )}
       style={{
-        backgroundImage: `linear-gradient(135deg, hsl(${String(hue)} 70% 58%), hsl(${String((hue + 40) % 360)} 65% 45%))`,
+        backgroundImage: `linear-gradient(135deg, oklch(0.62 0.15 ${String(hue)}), oklch(0.48 0.16 ${String((hue + 35) % 360)}))`,
+        textShadow: "0 1px 1px rgb(0 0 0 / 0.18)",
       }}
     >
       {initials(name)}

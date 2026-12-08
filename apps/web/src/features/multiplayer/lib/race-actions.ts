@@ -41,7 +41,6 @@ export function raceActions(socket: AppSocket) {
     leave: (): Promise<null> => settle(socket.emitWithAck("room:leave", {})),
     ready: (ready: boolean): Promise<RoomState> =>
       settle(socket.emitWithAck("room:ready", { ready })),
-    start: (): Promise<RoomState> => settle(socket.emitWithAck("room:start", {})),
     settings: (settings: Partial<RaceSettings>, maxPlayers?: number): Promise<RoomState> =>
       settle(
         socket.emitWithAck("room:settings", {

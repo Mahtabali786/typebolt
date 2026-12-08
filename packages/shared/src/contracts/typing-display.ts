@@ -38,6 +38,39 @@ export type TextWidth = (typeof TEXT_WIDTHS)[number];
 export const CARET_BLINKS = ["off", "slow", "normal", "fast"] as const;
 export type CaretBlink = (typeof CARET_BLINKS)[number];
 
+/**
+ * How the caret looks on top of its shape (bar, block, underline): a plain accent caret, a
+ * thin line, or an animated effect. Effects only paint; the caret's position never changes.
+ */
+export const CARET_EFFECTS = [
+  "classic",
+  "thin",
+  "pulse",
+  "neon",
+  "gradient",
+  "flame",
+  "blue-flame",
+  "electric",
+  "cyberpunk",
+  "comet",
+] as const;
+export type CaretEffect = (typeof CARET_EFFECTS)[number];
+
+/**
+ * Who represents the player on the race track, seen by everyone in the race: their profile
+ * picture, or an animated character in the player's own colour.
+ */
+export const RACE_CHARACTERS = ["runner", "fox", "robot", "rocket", "avatar"] as const;
+export type RaceCharacter = (typeof RACE_CHARACTERS)[number];
+
+/**
+ * How racers move on this player's screen. Smooth: a natural run cycle. Bouncy: livelier,
+ * with squash and stretch. Minimal: characters glide without a run cycle (also what reduced
+ * motion and motion "off" give).
+ */
+export const RACE_ANIMATIONS = ["smooth", "bouncy", "minimal"] as const;
+export type RaceAnimation = (typeof RACE_ANIMATIONS)[number];
+
 /** Playful: springy, bouncy. Calm: short eases. Off: no animation (also forced by reduced motion). */
 export const MOTION_LEVELS = ["playful", "calm", "off"] as const;
 export type MotionLevel = (typeof MOTION_LEVELS)[number];
@@ -73,6 +106,7 @@ const fields = {
   motion: z.enum(MOTION_LEVELS),
   /** How the caret blinks while waiting (it never blinks mid-typing). */
   caretBlink: z.enum(CARET_BLINKS),
+  caretEffect: z.enum(CARET_EFFECTS),
   /** A soft dotted pattern behind the test area. */
   backgroundPattern: z.boolean(),
   showTimer: z.boolean(),
@@ -82,6 +116,12 @@ const fields = {
   showProgress: z.boolean(),
   /** Keyboard guide keys tinted by the finger that presses them. */
   fingerColors: z.boolean(),
+  raceCharacter: z.enum(RACE_CHARACTERS),
+  raceAnimation: z.enum(RACE_ANIMATIONS),
+  /** Race track effects: the trail of distance covered, dust behind runners, speed lines. */
+  raceTrail: z.boolean(),
+  raceDust: z.boolean(),
+  raceSpeedLines: z.boolean(),
 };
 
 export type TypingDisplay = { [K in keyof typeof fields]: z.output<(typeof fields)[K]> };
@@ -96,6 +136,7 @@ export const DEFAULT_TYPING_DISPLAY: TypingDisplay = {
   textWidth: "normal",
   motion: "playful",
   caretBlink: "normal",
+  caretEffect: "classic",
   backgroundPattern: false,
   showTimer: true,
   showWpm: true,
@@ -103,6 +144,11 @@ export const DEFAULT_TYPING_DISPLAY: TypingDisplay = {
   showStreak: true,
   showProgress: true,
   fingerColors: true,
+  raceCharacter: "runner",
+  raceAnimation: "smooth",
+  raceTrail: true,
+  raceDust: true,
+  raceSpeedLines: true,
 };
 
 const d = DEFAULT_TYPING_DISPLAY;
@@ -119,6 +165,7 @@ export const typingDisplaySchema = z
     textWidth: fields.textWidth.catch(d.textWidth),
     motion: fields.motion.catch(d.motion),
     caretBlink: fields.caretBlink.catch(d.caretBlink),
+    caretEffect: fields.caretEffect.catch(d.caretEffect),
     backgroundPattern: fields.backgroundPattern.catch(d.backgroundPattern),
     showTimer: fields.showTimer.catch(d.showTimer),
     showWpm: fields.showWpm.catch(d.showWpm),
@@ -126,6 +173,11 @@ export const typingDisplaySchema = z
     showStreak: fields.showStreak.catch(d.showStreak),
     showProgress: fields.showProgress.catch(d.showProgress),
     fingerColors: fields.fingerColors.catch(d.fingerColors),
+    raceCharacter: fields.raceCharacter.catch(d.raceCharacter),
+    raceAnimation: fields.raceAnimation.catch(d.raceAnimation),
+    raceTrail: fields.raceTrail.catch(d.raceTrail),
+    raceDust: fields.raceDust.catch(d.raceDust),
+    raceSpeedLines: fields.raceSpeedLines.catch(d.raceSpeedLines),
   })
   .catch(d);
 

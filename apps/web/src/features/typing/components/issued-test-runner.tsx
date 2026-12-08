@@ -8,6 +8,7 @@ import { cx } from "@/lib/cx";
 import { useResultSaving, type SavingState } from "../hooks/use-result-saving";
 import { useTypingInput } from "../hooks/use-typing-input";
 import { useTypingPreferences } from "../hooks/use-typing-preferences";
+import { TYPING_FONT_VARIABLES } from "../lib/fonts";
 import { useMotion } from "../lib/motion";
 import { useTypingSession } from "../hooks/use-typing-session";
 import { TypingSession } from "../lib/typing-session";
@@ -37,6 +38,8 @@ export interface IssuedTestRunnerProps {
   onSession?: (session: TypingSession) => void;
   /** Other racers' positions in the text, drawn as faint cursors (races). */
   ghosts?: readonly GhostCursor[] | undefined;
+  /** No running clock (races): words completed show instead, even for a timed text. */
+  hideClock?: boolean;
 }
 
 const formatClock = (ms: number) => {
@@ -62,6 +65,7 @@ export function IssuedTestRunner({
   blocked = false,
   onSession,
   ghosts,
+  hideClock = false,
 }: IssuedTestRunnerProps) {
   const { preferences } = useTypingPreferences();
   // Races, exams and challenges keep their page's colours but use the player's text,
@@ -161,7 +165,7 @@ export function IssuedTestRunner({
       {banner}
 
       <div className="flex items-baseline gap-6 tabular-nums">
-        {timed ? (
+        {timed && !hideClock ? (
           <span className="text-3xl font-semibold text-accent" aria-label="Time remaining">
             {formatClock(snapshot.remainingMs ?? 0)}
           </span>
@@ -185,7 +189,7 @@ export function IssuedTestRunner({
               </span>
             </span>
           </>
-        ) : (
+        ) : hideClock ? null : (
           <span className="text-sm text-fg-muted">
             {Math.round(snapshot.progress * 100)}% of the time used
           </span>
@@ -193,7 +197,9 @@ export function IssuedTestRunner({
       </div>
 
       <div
-        className="relative cursor-text"
+        // The font variables live on the typing test's stage; races and exams have no stage,
+        // so without them every downloadable font fell back to the page's sans-serif.
+        className={cx("relative cursor-text", TYPING_FONT_VARIABLES)}
         onClick={() => {
           input.current?.focus();
         }}

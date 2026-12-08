@@ -1,5 +1,7 @@
 import type { Ack, RaceErrorCode, RacePlayer, RoomState } from "@typinglab/shared";
 
+import { nameHue } from "@/components/ui/avatar";
+
 /** Pure race helpers for the client: no React, no sockets. */
 
 export class RaceRequestError extends Error {
@@ -65,65 +67,40 @@ export function countdownSeconds(remainingMs: number): number {
   return Math.max(0, Math.ceil(remainingMs / 1000));
 }
 
-export const formatRaceClock = (ms: number): string => {
-  const seconds = Math.max(0, Math.ceil(ms / 1000));
-  return `${String(Math.floor(seconds / 60))}:${String(seconds % 60).padStart(2, "0")}`;
-};
-
 /**
- * What the lobby is waiting for: a second player, the public room's start timer, readiness
- * or the host. Public rooms start by themselves; the host starts a private room.
+ * What the lobby is waiting for. Rooms start by themselves: the countdown begins as soon as
+ * a second player is in, so a lobby only ever waits for that second player.
  */
-export function lobbyStatus(
-  room: Pick<RoomState, "visibility" | "players" | "autoStartAt" | "state">,
-  now: number,
-  isHost: boolean,
-): string {
+export function lobbyStatus(room: Pick<RoomState, "players">): string {
   const seated = room.players.filter((player) => player.outcome !== "LEFT").length;
-  if (seated < 2) return "Waiting for a 2nd player";
-  if (room.visibility === "PUBLIC") {
-    if (room.autoStartAt !== null) {
-      return `Starting in ${String(countdownSeconds(room.autoStartAt - now))} s`;
-    }
-    return "Starting…";
-  }
-  if (isHost)
-    return room.state === "READY" ? "Everyone is ready. Start the race" : "You can start the race";
-  return room.state === "READY"
-    ? "Everyone is ready. Waiting for the host"
-    : "Waiting for the host to start";
+  return seated < 2 ? "Waiting for a 2nd player" : "Starting…";
 }
 
-/** How many opponents show as cursors in the text: the ones closest to the player. */
-export const RACER_CURSORS = 3;
+/** A player's own colour: the same hue as their avatar, on every screen. */
+export const playerColor = (name: string, lightness = 0.62): string =>
+  `oklch(${String(lightness)} 0.16 ${String(nameHue(name))})`;
 
 /**
- * The closest opponents as cursors in the race text: their typed characters (from the
- * server's live progress) mapped onto the text. Players who left, were rejected or haven't
- * typed yet don't show.
+ * Every other active racer as a caret in the race text: their typed characters (from the
+ * server's live progress) mapped onto the text, in their own colour. Players who left or
+ * were rejected don't show; a finished racer's caret goes once they are through.
  */
 export function racerCursors(
   players: readonly RacePlayer[],
   me: string | undefined,
   textLength: number,
-): { key: string; label: string; at: number }[] {
+): { key: string; label: string; at: number; color: string }[] {
   if (textLength <= 0) return [];
-  const mine = players.find((player) => player.username === me)?.progress ?? 0;
   return players
     .filter(
       (player) =>
-        player.username !== me &&
-        player.outcome !== "LEFT" &&
-        !player.rejected &&
-        player.progress > 0 &&
-        !player.finished,
+        player.username !== me && player.outcome !== "LEFT" && !player.rejected && !player.finished,
     )
-    .sort((a, b) => Math.abs(a.progress - mine) - Math.abs(b.progress - mine))
-    .slice(0, RACER_CURSORS)
     .map((player) => ({
       key: player.username,
       label: player.displayName,
       at: Math.min(textLength - 1, Math.round(player.progress * textLength)),
+      color: playerColor(player.displayName),
     }));
 }
 

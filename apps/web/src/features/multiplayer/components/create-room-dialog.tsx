@@ -14,8 +14,6 @@ import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { cx } from "@/lib/cx";
 
-const AUTO_START_SECONDS = RACE_LIMITS.publicAutoStartMs / 1000;
-
 const WORD_OPTIONS = ["30", "50", "75", "100"].map((value) => ({
   value,
   label: `${value} words`,
@@ -221,10 +219,8 @@ export function CreateRoomDialog({
         </details>
 
         <p className="text-xs text-fg-muted">
-          {textLabel} You can start the race as soon as 2 players are in
-          {visibility === "PUBLIC"
-            ? `; otherwise it starts by itself ${String(AUTO_START_SECONDS)} s after the 2nd player joins.`
-            : "."}
+          {textLabel} The countdown starts as soon as a 2nd player joins; others can still join
+          during it.
         </p>
 
         <div className="flex justify-end gap-2">

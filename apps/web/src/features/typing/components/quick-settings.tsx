@@ -17,6 +17,7 @@ import {
   FontSection,
   LookRow as Row,
   MotionSection,
+  RaceSection,
   StatsSection,
   ThemeSection,
 } from "./look-settings";
@@ -26,6 +27,7 @@ export const SETTINGS_TABS = [
   "font",
   "caret",
   "motion",
+  "race",
   "display",
   "sound",
   "behaviour",
@@ -37,6 +39,7 @@ const TAB_LABEL: Record<SettingsTab, string> = {
   font: "Font",
   caret: "Caret",
   motion: "Motion",
+  race: "Race",
   display: "Display",
   sound: "Sound",
   behaviour: "Behaviour",
@@ -148,6 +151,7 @@ export function QuickSettings({
     font: <FontSection value={look} update={update} />,
     caret: <CaretSection value={look} update={update} />,
     motion: <MotionSection value={look} update={update} />,
+    race: <RaceSection value={look} update={update} />,
     display: (
       <>
         <StatsSection value={look} update={update} />

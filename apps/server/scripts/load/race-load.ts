@@ -170,7 +170,6 @@ interface RaceRun {
 async function runRace(
   group: Player[],
   faultsFor: (index: number) => Faults = () => ({}),
-  beforeStart?: (code: string) => Promise<void>,
 ): Promise<RaceRun> {
   const [host, ...guests] = group;
   if (!host) throw new Error("empty group");
@@ -180,22 +179,19 @@ async function runRace(
       settings: { wordCount: 10, timeLimitSeconds: 30 },
     }),
   );
-  await Promise.all(
-    guests.map(async (guest) =>
-      ok(await guest.socket.emitWithAck("room:join", { code: room.code })),
-    ),
-  );
-  await beforeStart?.(room.code);
+  // Listen before anyone joins: the countdown (and the assignments) begin with the second.
   const racers = group.map((player) => new Racer(player.http, player.username, player.socket));
   const faults = group.map((_, index) => faultsFor(index));
   // A player who quits leaves the room, so only those who stay see it finish.
   const finals = racers
     .filter((_, index) => faults[index]?.quitAt === undefined)
     .map((racer) => racer.result(room.code));
+  // The second player starts the countdown; the rest join during it.
   await Promise.all(
-    group.map(async (player) => ok(await player.socket.emitWithAck("room:ready", { ready: true }))),
+    guests.map(async (guest) =>
+      ok(await guest.socket.emitWithAck("room:join", { code: room.code })),
+    ),
   );
-  ok(await host.socket.emitWithAck("room:start", {}));
   await Promise.all(
     racers.map(async (racer, index) => {
       const own = faults[index] ?? {};
@@ -601,13 +597,11 @@ async function main(): Promise<void> {
         }),
       );
       rooms.push(room);
+      for (const player of slice)
+        racers.push(new Racer(player.http, player.username, player.socket));
+      // The second player starts the countdown; the others join during it.
       for (const guest of guests)
         ok(await guest.socket.emitWithAck("room:join", { code: room.code }));
-      for (const player of slice) {
-        racers.push(new Racer(player.http, player.username, player.socket));
-        ok(await player.socket.emitWithAck("room:ready", { ready: true }));
-      }
-      ok(await host.socket.emitWithAck("room:start", {}));
     }
     const assignments = await Promise.all(racers.map((racer) => racer.waitForAssignment()));
     const typing = racers.map((racer) => racer.race().catch((error: unknown) => String(error)));

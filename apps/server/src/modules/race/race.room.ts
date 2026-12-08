@@ -5,6 +5,7 @@ import {
   RACE_LIMITS,
   transition,
   type LiveStanding,
+  type RaceCharacter,
   type RacePlayer,
   type RaceSettings,
   type RaceState,
@@ -29,6 +30,7 @@ export interface PlayerProfile {
   username: string;
   displayName: string;
   avatarUrl: string | null;
+  character: RaceCharacter;
 }
 
 export interface PlayerResult {
@@ -84,8 +86,10 @@ export class RaceRoom {
   raceCounts = new Map<string, number>();
   unlocked = new Map<string, { code: string; name: string }[]>();
   reason: string | null = null;
-  /** Public rooms: when the race starts by itself (two or more players, ready or not). */
-  autoStartAt: number | null = null;
+  /** Joining closes this long before the start (`RaceTimings.lateJoinCutoffMs`). */
+  lateJoinCutoffMs: number = RACE_LIMITS.lateJoinCutoffMs;
+  /** Players whose test is being issued right now (late joiners during the countdown). */
+  readonly issuing = new Set<string>();
   /** After the race: the room opened to race again with the same settings. */
   nextCode: string | null = null;
   /** Last activity, for the idle-room sweep. */
@@ -146,16 +150,33 @@ export class RaceRoom {
     if (to === "FINISHED" || to === "CANCELLED") this.closedAt = now;
   }
 
+  /**
+   * Whether a player can still join: in the lobby, or during the countdown until shortly
+   * before the start (they get the same text and start with everyone). Matched races are
+   * closed to anyone else.
+   */
+  isOpen(now: number): boolean {
+    if (isLobbyState(this.state)) return true;
+    return (
+      this.visibility !== "MATCH" &&
+      this.state === "COUNTDOWN" &&
+      this.startsAt !== null &&
+      this.startsAt - now > this.lateJoinCutoffMs
+    );
+  }
+
   /** `invited`: placed by matchmaking (the only way into a MATCH room). */
   addPlayer(profile: PlayerProfile, now: number, invited = false): Player {
     if (this.visibility === "MATCH" && !invited) {
       throw new SocketError("FORBIDDEN", "This race was arranged by matchmaking");
     }
-    if (!isLobbyState(this.state)) {
+    if (!this.isOpen(now)) {
       throw new SocketError("INVALID_STATE", "This race has already started");
     }
     if (this.isFull()) throw new SocketError("ROOM_FULL", "This room is full");
     const player = this.newPlayer(profile, now);
+    // Joining during the countdown: there is no lobby left to get ready in.
+    if (this.state === "COUNTDOWN") player.ready = true;
     this.players.set(profile.userId, player);
     this.touchedAt = now;
     return player;
@@ -188,7 +209,7 @@ export class RaceRoom {
    */
   backToLobby(now: number): void {
     this.moveTo("WAITING", now);
-    this.countdownStartedAt = this.startsAt = this.endsAt = this.autoStartAt = null;
+    this.countdownStartedAt = this.startsAt = this.endsAt = null;
     this.text = null;
     for (const [userId, player] of this.players) {
       if (player.left) {
@@ -217,7 +238,7 @@ export class RaceRoom {
     return active.length >= RACE_LIMITS.minPlayers && active.every((player) => player.ready);
   }
 
-  /** Enough players to race (ready or not): the host may start, or a public timer may run. */
+  /** Enough players to race (ready or not): the countdown starts. */
   canStart(): boolean {
     return isLobbyState(this.state) && this.active().length >= RACE_LIMITS.minPlayers;
   }
@@ -306,6 +327,7 @@ export class RaceRoom {
           username: player.username,
           displayName: player.displayName,
           avatarUrl: player.avatarUrl,
+          character: player.character,
           isHost: player.userId === this.hostId,
           ready: player.ready,
           connected: player.sockets.size > 0,
@@ -343,7 +365,6 @@ export class RaceRoom {
       startsAt: this.startsAt,
       endsAt: this.endsAt,
       reason: this.reason,
-      autoStartAt: this.autoStartAt,
       nextCode: this.nextCode,
       preview: this.visibility === "MATCH" ? null : (this.pendingText?.setup.customText ?? null),
     };

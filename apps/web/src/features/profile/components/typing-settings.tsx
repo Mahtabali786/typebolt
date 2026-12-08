@@ -16,6 +16,7 @@ import {
   CaretSection,
   FontSection,
   MotionSection,
+  RaceSection,
   StatsSection,
   ThemeSection,
 } from "@/features/typing/components/look-settings";
@@ -129,6 +130,11 @@ export function TypingSettings() {
           <SettingsSection title="Motion">
             <div className="px-5 py-4">
               <MotionSection value={settings} update={save} />
+            </div>
+          </SettingsSection>
+          <SettingsSection title="Race">
+            <div className="px-5 py-4">
+              <RaceSection value={settings} update={save} />
             </div>
           </SettingsSection>
           <SettingsSection title="Live stats">

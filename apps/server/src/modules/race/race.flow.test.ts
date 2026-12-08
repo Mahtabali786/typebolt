@@ -154,9 +154,10 @@ async function submit(client: TestClient, assignment: RaceAssignment, events: En
 }
 
 /**
- * Everyone ready in a fresh private room; resolves with each player's assignment. Then a
- * minute of racing passes on the server's (shared) clock, unless `elapse` is false: races
- * started together must advance the clock once, after all have started.
+ * A fresh private room: the second player starts the countdown and the others join during
+ * it. Resolves with each player's assignment. Then a minute of racing passes on the server's
+ * (shared) clock, unless `elapse` is false: races started together must advance the clock
+ * once, after all have started.
  */
 async function startPrivateRace(names: Name[], elapse = true) {
   const [host, ...guests] = names.map(user);
@@ -167,13 +168,9 @@ async function startPrivateRace(names: Name[], elapse = true) {
       settings: { wordCount: 10, timeLimitSeconds: 60 },
     }),
   );
-  for (const guest of guests) ok(await guest.socket.emitWithAck("room:join", { code: room.code }));
-  for (const player of [host, ...guests]) {
-    ok(await player.socket.emitWithAck("room:ready", { ready: true }));
-  }
   const assignments = names.map((name) => next(user(name).socket, "race:assignment"));
   const racing = next(host.socket, "room:state", stateIs("IN_PROGRESS"));
-  ok(await host.socket.emitWithAck("room:start", {}));
+  for (const guest of guests) ok(await guest.socket.emitWithAck("room:join", { code: room.code }));
   const result = {
     code: room.code,
     competitionId: room.competitionId,
@@ -195,11 +192,11 @@ beforeAll(async () => {
   server = await startTestServer(createApp());
   sockets = createSocketServer(server.server, {
     timings: {
-      countdownMs: 300,
+      countdownMs: 600,
       submissionGraceMs: GRACE_MS,
       lobbyReconnectMs: 400,
       standingsIntervalMs: 100,
-      autoStartMs: 600,
+      lateJoinCutoffMs: 150,
       raceMsOverride: RACE_MS,
     },
     matchmaking: { tickMs: 100, timeoutMs: 1500 },
@@ -298,20 +295,14 @@ describe("a two-player race", () => {
   let race: Awaited<ReturnType<typeof startPrivateRace>>;
   let events: EngineEvent[][];
 
-  it("follows the state machine and closes the door at the countdown", async () => {
+  it("starts the countdown with the second player and closes the door at the start", async () => {
+    // Alone, the room waits; the second player starts the countdown for both.
     const room = ok(await user("host").socket.emitWithAck("room:create", {}));
-    // Not enough players ready: no start; guests can't start.
-    expect(await user("host").socket.emitWithAck("room:start", {})).toMatchObject({
-      ok: false,
-      error: { code: "INVALID_STATE" },
-    });
-    ok(await user("bob").socket.emitWithAck("room:join", { code: room.code }));
-    ok(await user("host").socket.emitWithAck("room:ready", { ready: true }));
-    ok(await user("bob").socket.emitWithAck("room:ready", { ready: true }));
-    expect(await user("bob").socket.emitWithAck("room:start", {})).toMatchObject({
-      ok: false,
-      error: { code: "FORBIDDEN" },
-    });
+    expect(room.state).toBe("WAITING");
+    const joined = ok(await user("bob").socket.emitWithAck("room:join", { code: room.code }));
+    expect(joined.state).toBe("COUNTDOWN");
+    expect(joined.startsAt).not.toBeNull();
+    expect(joined.players.map((player) => player.character)).toEqual(["runner", "runner"]);
     ok(await user("bob").socket.emitWithAck("room:leave", {}));
     ok(await user("host").socket.emitWithAck("room:leave", {}));
 
@@ -556,104 +547,69 @@ describe("reliability", () => {
     ok(await again.emitWithAck("room:leave", {}));
   });
 
-  /**
-   * Holds the countdown inside its text selection (a passage race awaits the database)
-   * until `release` is called, so a departure can land in the middle of it.
-   */
-  function holdTextSelection() {
-    let release: () => void = () => undefined;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const original = raceRepository.randomPassage.bind(raceRepository);
-    const spy = vi
-      .spyOn(raceRepository, "randomPassage")
-      .mockImplementationOnce(async (...args) => {
-        await gate;
-        return original(...args);
-      });
-    return {
-      release: () => {
-        release();
-      },
-      restore: () => {
-        spy.mockRestore();
-      },
-    };
-  }
-
-  async function passageRoom(names: Name[]) {
-    const [host, ...guests] = names.map(user);
-    if (!host) throw new Error("no host");
+  it("lets a third player join during the countdown, and races without one who leaves", async () => {
     const room = ok(
-      await host.socket.emitWithAck("room:create", {
-        maxPlayers: names.length,
-        settings: { text: "passage", timeLimitSeconds: 60 },
+      await user("eve").socket.emitWithAck("room:create", {
+        maxPlayers: 3,
+        settings: { wordCount: 10, timeLimitSeconds: 60 },
       }),
     );
-    for (const guest of guests)
-      ok(await guest.socket.emitWithAck("room:join", { code: room.code }));
-    for (const player of [host, ...guests]) {
-      ok(await player.socket.emitWithAck("room:ready", { ready: true }));
-    }
-    return room;
-  }
-
-  it("doesn't race a player who leaves while the countdown is issuing tests", async () => {
-    const room = await passageRoom(["eve", "ann", "joe"]);
-    const hold = holdTextSelection();
-    const joeAssigned = next(user("joe").socket, "race:assignment", () => true, 1500);
-    const assignments = ["eve", "ann"].map((name) =>
-      next(user(name as Name).socket, "race:assignment"),
+    const assignments = (["eve", "ann", "joe"] as const).map((name) =>
+      next(user(name).socket, "race:assignment"),
     );
     const racing = next(user("eve").socket, "room:state", stateIs("IN_PROGRESS"));
-    const started = user("eve").socket.emitWithAck("room:start", {});
+    ok(await user("ann").socket.emitWithAck("room:join", { code: room.code }));
+    // Joe arrives during the countdown: same text, same start, as everyone else.
+    const late = ok(await user("joe").socket.emitWithAck("room:join", { code: room.code }));
+    expect(late.state).toBe("COUNTDOWN");
+    const [eveTest, annTest, joeTest] = await Promise.all(assignments);
+    if (!eveTest || !annTest || !joeTest) throw new Error("missing assignments");
+    expect(joeTest.setup.customText).toBe(eveTest.setup.customText);
+    expect(joeTest.startsAt).toBe(eveTest.startsAt);
+    // ...and leaves before the start: the race goes ahead with the other two.
     ok(await user("joe").socket.emitWithAck("room:leave", {}));
-    hold.release();
-    ok(await started);
-    hold.restore();
+    const started = await racing;
+    expect(started.players.find((p) => p.username === user("joe").username)?.outcome).toBe("LEFT");
 
-    const [eveTest, annTest] = await Promise.all(assignments);
-    await expect(joeAssigned).rejects.toThrow("Timed out");
-    const participants = await prisma.competitionParticipant.findMany({
-      where: { competitionId: room.competitionId },
-      select: { user: { select: { username: true } } },
-    });
-    expect(participants.map((row) => row.user.username).sort()).toEqual(
-      [user("eve").username, user("ann").username].sort(),
-    );
-
-    // The race finishes and stores both results (no standing for the player who left).
-    await racing;
     advance(60_000);
     const finished = next(user("eve").socket, "room:state", stateIs("FINISHED"));
-    if (!eveTest || !annTest) throw new Error("missing assignments");
     expect((await submit(user("eve").http, eveTest, play(eveTest))).status).toBe(200);
     expect((await submit(user("ann").http, annTest, play(annTest))).status).toBe(200);
-    await finished;
-    expect(await resultsOf(room.competitionId)).toHaveLength(2);
+    const state = await finished;
+    const places = state.players.filter((player) => player.place !== null);
+    expect(places).toHaveLength(2);
     for (const name of ["eve", "ann"] as const) {
       ok(await user(name).socket.emitWithAck("room:leave", {}));
     }
   });
 
-  it("abandons a countdown that fell back to the lobby while issuing tests", async () => {
-    const room = await passageRoom(["eve", "ann"]);
-    const hold = holdTextSelection();
-    const eveAssigned = next(user("eve").socket, "race:assignment", () => true, 1500);
-    const started = user("eve").socket.emitWithAck("room:start", {});
+  it("closes late joining just before the start", async () => {
+    const room = ok(await user("eve").socket.emitWithAck("room:create", { maxPlayers: 3 }));
+    const racing = next(user("eve").socket, "room:state", stateIs("IN_PROGRESS"));
+    ok(await user("ann").socket.emitWithAck("room:join", { code: room.code }));
+    await racing;
+    expect(await user("joe").socket.emitWithAck("room:join", { code: room.code })).toMatchObject({
+      ok: false,
+      error: { code: "INVALID_STATE" },
+    });
+    ok(await user("eve").socket.emitWithAck("room:leave", {}));
     ok(await user("ann").socket.emitWithAck("room:leave", {}));
-    hold.release();
-    await started;
-    hold.restore();
-
-    await expect(eveAssigned).rejects.toThrow("Timed out");
-    expect(
-      await prisma.competitionParticipant.count({ where: { competitionId: room.competitionId } }),
-    ).toBe(0);
-    expect(ok(await user("eve").socket.emitWithAck("room:leave", {}))).toBeNull();
   });
 
+  it("falls back to waiting when the second player leaves during the countdown", async () => {
+    const room = ok(await user("eve").socket.emitWithAck("room:create", {}));
+    const counting = next(user("eve").socket, "room:state", stateIs("COUNTDOWN"));
+    ok(await user("ann").socket.emitWithAck("room:join", { code: room.code }));
+    await counting;
+    const waiting = next(user("eve").socket, "room:state", stateIs("WAITING"));
+    ok(await user("ann").socket.emitWithAck("room:leave", {}));
+    expect((await waiting).startsAt).toBeNull();
+    // A new second player starts a new countdown.
+    const again = ok(await user("joe").socket.emitWithAck("room:join", { code: room.code }));
+    expect(again.state).toBe("COUNTDOWN");
+    ok(await user("joe").socket.emitWithAck("room:leave", {}));
+    ok(await user("eve").socket.emitWithAck("room:leave", {}));
+  });
   it("cancels a race everyone abandons and records it", async () => {
     const race = await startPrivateRace(["eve", "ann"]);
     ok(await user("eve").socket.emitWithAck("room:leave", {}));
@@ -694,12 +650,16 @@ describe("reliability", () => {
   });
 
   it("keeps a lobby seat across a short reconnect, then frees it", async () => {
-    const room = ok(await user("bob").socket.emitWithAck("room:create", { maxPlayers: 2 }));
-    ok(await user("kim").socket.emitWithAck("room:join", { code: room.code }));
-    expect(await user("eve").socket.emitWithAck("room:join", { code: room.code })).toMatchObject({
-      ok: false,
-      error: { code: "ROOM_FULL" },
-    });
+    // A public room with one player waiting: the lobby list shows the seat.
+    const room = ok(await user("kim").socket.emitWithAck("room:quick", { language: "ur" }));
+    const seats = async () =>
+      (
+        (await (await user("ann").http.get("/races/public")).json()) as {
+          data: { code: string | null; players: number }[];
+        }
+      ).data.find((listed) => listed.code === room.code)?.players;
+    expect(await seats()).toBe(1);
+
     user("kim").socket.disconnect();
     const again = open(user("kim").http);
     const resent = next(again, "room:state", (state) => state.code === room.code);
@@ -708,11 +668,12 @@ describe("reliability", () => {
     expect(
       (await resent).players.find((player) => player.username === user("kim").username)?.connected,
     ).toBe(true);
+    expect(await seats()).toBe(1);
 
-    const released = next(user("bob").socket, "room:state", (state) => state.players.length === 1);
+    // Gone for longer than the grace period: the seat is freed (and the empty room closes).
     again.disconnect();
-    expect((await released).players[0]?.isHost).toBe(true);
-    ok(await user("bob").socket.emitWithAck("room:leave", {}));
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    expect(await seats()).toBeUndefined();
     const kim = open(user("kim").http);
     await connected(kim);
     users.set("kim", { ...user("kim"), socket: kim });
@@ -720,8 +681,6 @@ describe("reliability", () => {
 
   it("lets the host change settings one field at a time", async () => {
     const room = ok(await user("host").socket.emitWithAck("room:create", {}));
-    ok(await user("bob").socket.emitWithAck("room:join", { code: room.code }));
-    ok(await user("bob").socket.emitWithAck("room:ready", { ready: true }));
     ok(await user("host").socket.emitWithAck("room:settings", { settings: { wordCount: 10 } }));
     const updated = ok(
       await user("host").socket.emitWithAck("room:settings", {
@@ -730,48 +689,50 @@ describe("reliability", () => {
       }),
     );
     expect(updated.settings).toMatchObject({ wordCount: 10, timeLimitSeconds: 60 });
-    expect(updated.players.every((player) => !player.ready)).toBe(true);
+    expect(updated.maxPlayers).toBe(3);
+    // Once a second player is in the countdown runs: nobody changes the settings any more,
+    // and guests never could.
+    ok(await user("bob").socket.emitWithAck("room:join", { code: room.code }));
     expect(
       await user("bob").socket.emitWithAck("room:settings", { settings: { wordCount: 50 } }),
     ).toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
+    expect(
+      await user("host").socket.emitWithAck("room:settings", { settings: { wordCount: 50 } }),
+    ).toMatchObject({ ok: false, error: { code: "INVALID_STATE" } });
     ok(await user("bob").socket.emitWithAck("room:leave", {}));
     ok(await user("host").socket.emitWithAck("room:leave", {}));
   });
 });
 
 describe("public rooms and rematches", () => {
-  it("starts a public room by itself once a second player is in, and stops below two", async () => {
+  it("starts a public room when a second player joins; others join during the countdown", async () => {
     const first = ok(await user("host").socket.emitWithAck("room:quick", {}));
-    expect(first).toMatchObject({ visibility: "PUBLIC", maxPlayers: 20, autoStartAt: null });
+    expect(first).toMatchObject({ visibility: "PUBLIC", maxPlayers: 20, state: "WAITING" });
     expect(first.settings.wordCount).toBe(75);
-    // A second player starts the timer; leaving below two stops it.
-    const joined = ok(await user("bob").socket.emitWithAck("room:quick", {}));
-    expect(joined.code).toBe(first.code);
-    expect(joined.autoStartAt).not.toBeNull();
-    const stopped = next(user("host").socket, "room:state", (room) => room.autoStartAt === null);
-    ok(await user("bob").socket.emitWithAck("room:leave", {}));
-    await stopped;
-
-    // Back to two: nobody readies, yet the countdown begins on the timer. A third player
-    // joining meanwhile neither resets the timer nor is left out.
-    const again = ok(await user("bob").socket.emitWithAck("room:quick", {}));
-    const third = ok(await user("eve").socket.emitWithAck("room:quick", {}));
-    expect(third.autoStartAt).toBe(again.autoStartAt);
     const listed = (
       (await (await user("ann").http.get("/races/public")).json()) as {
         data: { code: string; startsInMs: number | null }[];
       }
     ).data;
-    expect(listed.find((room) => room.code === first.code)?.startsInMs).toBeGreaterThan(0);
+    // Waiting for a second player: no start time yet.
+    expect(listed.find((room) => room.code === first.code)?.startsInMs).toBeNull();
+
     const assignments = (["host", "bob", "eve"] as const).map((name) =>
       next(user(name).socket, "race:assignment"),
     );
-    const countdown = await next(user("host").socket, "room:state", stateIs("COUNTDOWN"));
+    // The second player starts the countdown; Quick Join still finds the room during it.
+    const joined = ok(await user("bob").socket.emitWithAck("room:quick", {}));
+    expect(joined).toMatchObject({ code: first.code, state: "COUNTDOWN" });
+    const third = ok(await user("eve").socket.emitWithAck("room:quick", {}));
+    expect(third.code).toBe(first.code);
     const issued = await Promise.all(assignments);
     expect(issued).toHaveLength(3);
     // Everyone read the race's text in the lobby: it is the text they race on.
-    expect(countdown.preview).toBeTruthy();
-    for (const assignment of issued) expect(assignment.setup.customText).toBe(countdown.preview);
+    expect(joined.preview).toBeTruthy();
+    for (const assignment of issued) {
+      expect(assignment.setup.customText).toBe(joined.preview);
+      expect(assignment.startsAt).toBe(joined.startsAt);
+    }
     const stats = (
       (await (await user("ann").http.get("/races/live")).json()) as {
         data: { online: number; racing: { races: number; players: number } };
@@ -784,9 +745,8 @@ describe("public rooms and rematches", () => {
     }
   });
 
-  it("lets the host start a private room without waiting for readiness, then rematch", async () => {
+  it("lists link-only rooms without their code, then rematches", async () => {
     const room = ok(await user("host").socket.emitWithAck("room:create", {}));
-    ok(await user("bob").socket.emitWithAck("room:join", { code: room.code }));
     // Link-only rooms are listed in the lobby, but without their code or host.
     const lobby = (
       (await (await user("ann").http.get("/races/public")).json()) as {
@@ -797,18 +757,13 @@ describe("public rooms and rematches", () => {
       expect.objectContaining({ visibility: "PRIVATE", code: null, host: "" }),
     );
     expect(lobby.some((listed) => listed.code === room.code)).toBe(false);
-    // Nobody is ready: the host can still start, and a guest still can't.
-    expect(await user("bob").socket.emitWithAck("room:start", {})).toMatchObject({
-      ok: false,
-      error: { code: "FORBIDDEN" },
-    });
+    const finished = next(user("bob").socket, "room:state", stateIs("FINISHED"), 15_000);
+    ok(await user("bob").socket.emitWithAck("room:join", { code: room.code }));
     // Not over yet: no rematch.
     expect(await user("bob").socket.emitWithAck("room:rematch", {})).toMatchObject({
       ok: false,
       error: { code: "INVALID_STATE" },
     });
-    const finished = next(user("bob").socket, "room:state", stateIs("FINISHED"), 15_000);
-    ok(await user("host").socket.emitWithAck("room:start", {}));
     await finished;
     const played = (
       (await (await user("ann").http.get("/races/played")).json()) as {
@@ -818,14 +773,15 @@ describe("public rooms and rematches", () => {
     expect(played.total.today).toBeGreaterThanOrEqual(1);
     expect(played.languages.find((row) => row.language === "en")?.today).toBeGreaterThanOrEqual(1);
 
-    // Bob reopens the room; the host sees its code and follows him into the same one.
+    // Bob reopens the room; the host sees its code and follows him into the same one, which
+    // starts counting down with the two of them.
     const offered = next(user("host").socket, "room:state", (state) => state.nextCode !== null);
     const rematch = ok(await user("bob").socket.emitWithAck("room:rematch", {}));
     expect(rematch).toMatchObject({ visibility: "PRIVATE", state: "WAITING" });
     expect(rematch.settings).toEqual(room.settings);
     expect((await offered).nextCode).toBe(rematch.code);
     const joined = ok(await user("host").socket.emitWithAck("room:rematch", {}));
-    expect(joined.code).toBe(rematch.code);
+    expect(joined).toMatchObject({ code: rematch.code, state: "COUNTDOWN" });
     expect(joined.players.map((player) => player.username).sort()).toEqual(
       [user("host").username, user("bob").username].sort(),
     );
@@ -833,7 +789,6 @@ describe("public rooms and rematches", () => {
     ok(await user("bob").socket.emitWithAck("room:leave", {}));
   });
 });
-
 describe("matchmaking", () => {
   it("matches two searching players into one closed race, once", async () => {
     const host = user("host");

@@ -1,14 +1,18 @@
 "use client";
 
-import type { RacePlayer } from "@typinglab/shared";
-import type { ReactNode } from "react";
+import type { RacePlayer, TypingDisplay } from "@typinglab/shared";
+import type { CSSProperties, ReactNode } from "react";
 
 import { Avatar } from "@/components/ui/avatar";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { useTypingPreferences } from "@/features/typing/hooks/use-typing-preferences";
+import { useMotion } from "@/features/typing/lib/motion";
 import { cx } from "@/lib/cx";
 
-import { ordinal } from "../lib/race";
+import { ordinal, playerColor } from "../lib/race";
+import { useRacerGlide } from "../lib/racer-glide";
 import { useRacerCursors, useTrackMode, useWideScreen, type TrackMode } from "../lib/view-prefs";
+import { RaceCharacterFigure, type CharacterPose } from "./race-character";
 
 const MODES: readonly { value: TrackMode; label: string }[] = [
   { value: "auto", label: "Auto" },
@@ -18,73 +22,163 @@ const MODES: readonly { value: TrackMode; label: string }[] = [
 /** Auto shows lanes up to this many racers on a wide screen, and one shared bar beyond it. */
 const AUTO_LANES_MAX = 8;
 
-/** Where a racer's marker sits on the track: 0 at the start line, 1 at the flag. */
-const offset = (progress: number) =>
-  `calc(${String(Math.min(1, Math.max(0, progress)) * 100)}% - ${String(progress * 1.75)}rem)`;
+const clamp = (progress: number) => Math.min(1, Math.max(0, progress));
+
+/**
+ * A marker's travel along its track, in the track's own width (container query units), from
+ * the start line to the flag. `--p` (0–1) is driven every frame by `useRacerGlide`.
+ */
+const travel = (marker: string) => `translateX(calc(var(--p) * (100cqw - ${marker})))`;
+
+const FINISH_CHIP: Record<number, string> = {
+  1: "bg-gold text-gold-ink",
+  2: "bg-silver text-silver-ink",
+  3: "bg-bronze text-bronze-ink",
+};
+
+/** How the track draws racers on this screen (the viewer's own settings). */
+interface TrackLook {
+  display: TypingDisplay;
+  /** Motion off or reduced motion: still poses, positions set without gliding. */
+  still: boolean;
+}
 
 function Flag() {
   return (
     <span
       aria-hidden="true"
-      className="absolute inset-y-0 end-0 w-4 rounded-e-full opacity-60"
+      className="absolute inset-y-0 end-0 w-5 rounded-e-xl opacity-40"
       style={{
         backgroundImage: "repeating-conic-gradient(var(--tl-fg) 0% 25%, transparent 0% 50%)",
-        backgroundSize: "8px 8px",
+        backgroundSize: "7px 7px",
       }}
     />
   );
 }
 
-function Lane({ player, me, racing }: { player: RacePlayer; me: boolean; racing: boolean }) {
+function poseOf(player: RacePlayer, racing: boolean): CharacterPose {
+  if (player.finished) return player.place === 1 ? "win" : "idle";
+  if (racing && player.outcome !== "LEFT" && player.progress > 0 && player.progress < 1) {
+    return "run";
+  }
+  return "idle";
+}
+
+function Lane({
+  player,
+  me,
+  racing,
+  look,
+}: {
+  player: RacePlayer;
+  me: boolean;
+  racing: boolean;
+  look: TrackLook;
+}) {
   const left = player.outcome === "LEFT";
+  const percent = Math.round(clamp(player.progress) * 100);
+  const glide = useRacerGlide<HTMLDivElement>(clamp(player.progress), racing, look.still);
+  const { display } = look;
+  // Your own character follows your settings at once; others race as they chose.
+  const character = me ? display.raceCharacter : player.character;
+  const color = playerColor(player.displayName);
   return (
     <li
       className={cx(
-        "grid grid-cols-[2rem_minmax(0,9rem)_1fr_4.5rem] items-center gap-3 py-1",
+        "grid grid-cols-[1.75rem_minmax(0,8.5rem)_1fr_4.5rem] items-center gap-3 rounded-xl px-2 py-1 sm:grid-cols-[2rem_minmax(0,10rem)_1fr_5rem]",
+        me && "bg-accent-soft/70",
         left && "opacity-50",
       )}
     >
-      <span className="text-center text-sm font-semibold tabular-nums">
+      <span
+        className={cx(
+          "text-center text-sm font-bold tabular-nums",
+          me ? "text-accent" : "text-fg-muted",
+        )}
+      >
         {racing && player.position ? ordinal(player.position) : "–"}
       </span>
-      <span className="flex min-w-0 items-center gap-1.5 text-sm">
-        <span className={cx("truncate", me ? "font-semibold text-accent" : "font-medium")}>
-          {me ? "You" : player.displayName}
-        </span>
-        {!player.connected && !left && (
-          <span className="shrink-0 text-xs text-warning" title="Reconnecting">
-            ●
+      <span className="flex min-w-0 items-center gap-2 leading-tight">
+        <span className="size-2.5 shrink-0 rounded-full" style={{ background: color }} />
+        <span className="flex min-w-0 flex-col">
+          <span className="flex min-w-0 items-center gap-1.5 text-sm">
+            <span className={cx("truncate", me ? "font-semibold text-accent" : "font-medium")}>
+              {me ? "You" : player.displayName}
+            </span>
+            {!player.connected && !left && (
+              <span
+                className="size-1.5 shrink-0 animate-pulse rounded-full bg-warning"
+                title="Reconnecting"
+              />
+            )}
           </span>
-        )}
+          <span className="text-[11px] text-fg-muted tabular-nums">
+            {left
+              ? "Left the race"
+              : player.finished
+                ? player.place
+                  ? `Finished ${ordinal(player.place)}`
+                  : "Finished"
+                : racing
+                  ? `${String(percent)}%`
+                  : "In the room"}
+          </span>
+        </span>
       </span>
       <div
+        ref={glide}
         role="progressbar"
         aria-label={`${player.displayName}'s progress`}
         aria-valuemin={0}
         aria-valuemax={100}
-        aria-valuenow={Math.round(player.progress * 100)}
-        className={cx(
-          "relative h-7 rounded-full border bg-surface-muted",
-          me ? "border-accent/50" : "border-border",
-        )}
+        aria-valuenow={percent}
+        className="@container relative h-12 rounded-xl bg-surface-muted ring-1 ring-border ring-inset"
+        style={{ "--p": clamp(player.progress) } as CSSProperties}
       >
+        {/* The running surface: a lane line near the bottom, where the feet land. */}
         <span
           aria-hidden="true"
-          className="absolute inset-x-4 top-1/2 border-t border-dashed border-fg-subtle/40"
+          className="absolute inset-x-5 bottom-[0.45rem] border-t border-dashed border-fg-subtle/30"
         />
         <Flag />
-        <span
-          className="absolute top-0 transition-[left] duration-500 ease-out"
-          style={{ left: offset(player.progress) }}
-        >
+        {display.raceTrail && (
           <span
-            className={cx(
-              "block size-7 overflow-hidden rounded-full ring-2",
-              player.finished ? "ring-success" : me ? "ring-accent" : "ring-surface",
-            )}
-          >
-            <Avatar name={player.displayName} url={player.avatarUrl} size="xs" />
-          </span>
+            aria-hidden="true"
+            className="absolute inset-y-1.5 start-1 origin-left rounded-lg"
+            style={{
+              width: "calc(100% - 0.5rem)",
+              transform: "scaleX(var(--p))",
+              background: `linear-gradient(to right, transparent, color-mix(in srgb, ${color} ${me ? "32%" : "22%"}, transparent))`,
+            }}
+          />
+        )}
+        <span
+          className="absolute start-1 bottom-0.5 will-change-transform"
+          style={{ transform: travel("3rem") }}
+        >
+          <RaceCharacterFigure
+            character={character}
+            name={player.displayName}
+            avatarUrl={player.avatarUrl}
+            pose={poseOf(player, racing)}
+            wpm={player.wpm}
+            animation={look.still ? "minimal" : display.raceAnimation}
+            dust={display.raceDust}
+            speedLines={display.raceSpeedLines}
+            size={2.75}
+            className={cx(left && "grayscale")}
+          />
+          {player.finished && (
+            <span
+              className={cx(
+                "absolute -end-1 -top-0.5 flex size-4 items-center justify-center rounded-full text-[9px] font-bold ring-2 ring-surface",
+                (player.place === null ? undefined : FINISH_CHIP[player.place]) ??
+                  "bg-success text-white",
+              )}
+            >
+              {player.place ?? "✓"}
+            </span>
+          )}
         </span>
       </div>
       <span className="text-end text-xs text-fg-muted tabular-nums">
@@ -92,11 +186,12 @@ function Lane({ player, me, racing }: { player: RacePlayer; me: boolean; racing:
           <span className="text-warning">Unverified</span>
         ) : left ? (
           "Left"
-        ) : !racing && player.ready ? (
-          <span className="font-medium text-success">Ready</span>
         ) : (
           <>
-            <span className="text-lg font-semibold text-fg">{player.wpm}</span> wpm
+            <span className={cx("text-lg font-bold", me ? "text-accent" : "text-fg")}>
+              {player.wpm}
+            </span>{" "}
+            wpm
           </>
         )}
       </span>
@@ -104,53 +199,87 @@ function Lane({ player, me, racing }: { player: RacePlayer; me: boolean; racing:
   );
 }
 
-/** Many racers: one shared track with everyone's marker, and the leaders listed below. */
+/** One racer on the shared track for crowds. */
+function CompactMarker({
+  player,
+  me,
+  racing,
+  look,
+}: {
+  player: RacePlayer;
+  me: boolean;
+  racing: boolean;
+  look: TrackLook;
+}) {
+  const glide = useRacerGlide<HTMLSpanElement>(clamp(player.progress), racing, look.still);
+  return (
+    <span
+      ref={glide}
+      title={`${me ? "You" : player.displayName}: ${String(player.wpm)} wpm`}
+      className={cx("@container absolute inset-x-1 bottom-0.5", me && "z-10")}
+      style={{ "--p": clamp(player.progress) } as CSSProperties}
+    >
+      <span className="block w-fit will-change-transform" style={{ transform: travel("2rem") }}>
+        <RaceCharacterFigure
+          character={me ? look.display.raceCharacter : player.character}
+          name={player.displayName}
+          avatarUrl={player.avatarUrl}
+          pose={poseOf(player, racing)}
+          wpm={player.wpm}
+          animation={look.still ? "minimal" : look.display.raceAnimation}
+          size={me ? 2 : 1.75}
+          className={cx(me && "drop-shadow-[0_0_6px_var(--tl-accent)]")}
+        />
+      </span>
+    </span>
+  );
+}
+
+/** Many racers: one shared track with everyone's character, and the leaders listed below. */
 function CompactTrack({
   players,
   me,
   racing,
+  look,
 }: {
   players: RacePlayer[];
   me: string | undefined;
   racing: boolean;
+  look: TrackLook;
 }) {
   const mine = players.find((player) => player.username === me);
   const leaders = players.filter((player) => player.outcome !== "LEFT").slice(0, 3);
   return (
     <div className="flex flex-col gap-2">
       <div
-        className="relative h-8 rounded-full border border-border bg-surface-muted"
+        className="relative h-12 rounded-xl bg-surface-muted ring-1 ring-border ring-inset"
         aria-hidden="true"
       >
+        <span className="absolute inset-x-5 bottom-[0.45rem] border-t border-dashed border-fg-subtle/30" />
         <Flag />
         {players.map((player) => (
-          <span
+          <CompactMarker
             key={player.username}
-            title={`${player.displayName}: ${String(player.wpm)} wpm`}
-            className={cx(
-              "absolute top-1/2 size-3 -translate-y-1/2 rounded-full transition-[left] duration-500",
-              player.username === me ? "z-10 size-4 bg-accent ring-2 ring-surface" : "bg-fg-subtle",
-              player.finished && player.username !== me && "bg-success",
-            )}
-            style={{
-              left: `calc(${String(player.progress * 100)}% - ${String(player.progress)}rem)`,
-            }}
+            player={player}
+            me={player.username === me}
+            racing={racing}
+            look={look}
           />
         ))}
       </div>
-      <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-muted tabular-nums">
+      <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-fg-muted tabular-nums">
         {mine && (
-          <span>
-            You{" "}
+          <span className="flex items-center gap-1.5">
             <span className="font-semibold text-accent">
-              {racing && mine.position ? ordinal(mine.position) : "–"}
-            </span>{" "}
+              You {racing && mine.position ? ordinal(mine.position) : "–"}
+            </span>
             · <span className="font-semibold text-fg">{mine.wpm}</span> wpm
           </span>
         )}
         {racing &&
           leaders.map((player) => (
-            <span key={player.username}>
+            <span key={player.username} className="flex items-center gap-1.5">
+              <Avatar name={player.displayName} url={player.avatarUrl} size="2xs" />
               {player.position ? ordinal(player.position) : "–"} {player.displayName}{" "}
               <span className="font-semibold text-fg">{player.wpm}</span>
             </span>
@@ -171,12 +300,16 @@ interface RaceTrackProps {
 
 /**
  * Everyone's progress towards the flag: a lane per racer, or one shared track for a crowd.
- * Progress, speed and position all come from the server's replay of each racer's keystrokes.
+ * Progress, speed and position all come from the server's replay of each racer's keystrokes;
+ * between its updates each racer glides at their measured speed.
  */
 export function RaceTrack({ players, me, racing, controls }: RaceTrackProps) {
   const [mode, choose] = useTrackMode();
   const [cursors, setCursors] = useRacerCursors();
   const wide = useWideScreen();
+  const { preferences } = useTypingPreferences();
+  const motion = useMotion(preferences.display.motion);
+  const look: TrackLook = { display: preferences.display, still: motion === null };
   const ordered = racing
     ? [...players].sort(
         (a, b) => (a.position ?? Number.MAX_SAFE_INTEGER) - (b.position ?? Number.MAX_SAFE_INTEGER),
@@ -189,7 +322,7 @@ export function RaceTrack({ players, me, racing, controls }: RaceTrackProps) {
         <button
           type="button"
           aria-pressed={cursors === "on"}
-          title="Shows the closest racers as cursors in the text"
+          title="Shows every racer as a caret in the text"
           onClick={() => {
             setCursors(cursors === "on" ? "off" : "on");
           }}
@@ -200,25 +333,26 @@ export function RaceTrack({ players, me, racing, controls }: RaceTrackProps) {
               : "border-border text-fg-muted hover:text-fg",
           )}
         >
-          Cursors
+          Racer carets
         </button>
         <span className="text-xs text-fg-subtle">lanes</span>
         <SegmentedControl label="Track layout" options={MODES} value={mode} onChange={choose} />
         {controls}
       </div>
       {lanes ? (
-        <ol className="flex flex-col">
+        <ol className="flex flex-col gap-0.5">
           {ordered.map((player) => (
             <Lane
               key={player.username}
               player={player}
               me={player.username === me}
               racing={racing}
+              look={look}
             />
           ))}
         </ol>
       ) : (
-        <CompactTrack players={ordered} me={me} racing={racing} />
+        <CompactTrack players={ordered} me={me} racing={racing} look={look} />
       )}
     </section>
   );

@@ -25,9 +25,22 @@
   --tl-warning: #d98a1c;
   /* Second chart series (raw speed); validated against the accent for CVD and contrast. */
   --tl-chart-raw: #0e9f8e;
+  /*
+   * Race medals: the podium, places in the ranking, the track and the finish celebration.
+   * Each medal is a fill with its own ink for the place number written on it.
+   */
+  --tl-gold: #e3aa14;
+  --tl-gold-ink: #4d3800;
+  --tl-silver: #a9b2be;
+  --tl-silver-ink: #28303b;
+  --tl-bronze: #c97a3d;
+  --tl-bronze-ink: #3f1f06;
 }
 
 .dark {
+  --tl-gold: #f2c443;
+  --tl-silver: #c2cad5;
+  --tl-bronze: #dc8f53;
   --tl-bg: #0c0c10;
   --tl-surface: #141418;
   --tl-surface-muted: #1b1b21;
@@ -170,6 +183,817 @@
   }
 }
 
+/*
+ * Caret effects (Settings → Typing → Caret). TypingSurface positions and blinks the caret;
+ * these rules only paint it. Moving parts are ::before/::after animating transform and
+ * opacity, and they stop with motion off ([data-still]) or a reduced-motion request.
+ * Outside @layer on purpose: these win over the caret's utility classes.
+ */
+.tl-caret {
+  background: var(--tl-accent);
+}
+.tl-caret::before,
+.tl-caret::after {
+  position: absolute;
+  pointer-events: none;
+}
+.tl-caret[data-fx="thin"] {
+  opacity: 0.9;
+}
+
+.tl-caret[data-fx="pulse"]::after {
+  content: "";
+  inset: -1px -3px;
+  border-radius: 999px;
+  background: var(--tl-accent);
+  filter: blur(3px);
+  animation: tl-fx-breathe 1.2s ease-in-out infinite;
+}
+
+.tl-caret[data-fx="neon"] {
+  background: color-mix(in srgb, var(--tl-accent) 35%, #fff);
+  box-shadow:
+    0 0 2px #fff,
+    0 0 6px var(--tl-accent),
+    0 0 14px var(--tl-accent);
+}
+.tl-caret[data-fx="neon"]::after {
+  content: "";
+  inset: -5px -7px;
+  border-radius: 999px;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--tl-accent) 45%, transparent),
+    transparent
+  );
+  animation: tl-fx-flicker 3.2s linear infinite;
+}
+
+.tl-caret[data-fx="gradient"] {
+  background: transparent;
+  box-shadow: 0 0 10px color-mix(in srgb, #ec4899 40%, transparent);
+}
+.tl-caret[data-fx="gradient"]::before {
+  content: "";
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(135deg, #22d3ee, var(--tl-accent), #ec4899, #22d3ee);
+  background-size: 300% 300%;
+  animation: tl-fx-shift 2.4s linear infinite;
+}
+
+.tl-caret[data-fx="flame"] {
+  --fx-core: #fff4b8;
+  --fx-mid: #ff9f1c;
+  --fx-edge: #e63900;
+}
+.tl-caret[data-fx="blue-flame"] {
+  --fx-core: #e6fbff;
+  --fx-mid: #38bdf8;
+  --fx-edge: #1d4ed8;
+}
+.tl-caret:is([data-fx="flame"], [data-fx="blue-flame"]) {
+  background: linear-gradient(to top, var(--fx-edge), var(--fx-mid) 55%, var(--fx-core));
+  box-shadow:
+    0 0 5px var(--fx-mid),
+    0 0 14px color-mix(in srgb, var(--fx-edge) 55%, transparent);
+}
+/* Two tongues of flame rising from the caret, flickering out of step. */
+.tl-caret:is([data-fx="flame"], [data-fx="blue-flame"])::before,
+.tl-caret:is([data-fx="flame"], [data-fx="blue-flame"])::after {
+  content: "";
+  left: 50%;
+  transform-origin: 50% 100%;
+  border-radius: 50% 50% 45% 45% / 65% 65% 35% 35%;
+}
+.tl-caret:is([data-fx="flame"], [data-fx="blue-flame"])::before {
+  bottom: calc(100% - 0.12em);
+  width: 0.42em;
+  height: 0.58em;
+  margin-left: -0.21em;
+  background: radial-gradient(
+    ellipse at 50% 80%,
+    var(--fx-core) 0 20%,
+    var(--fx-mid) 45%,
+    color-mix(in srgb, var(--fx-edge) 70%, transparent) 66%,
+    transparent 72%
+  );
+  animation: tl-fx-flame 0.55s ease-in-out infinite alternate;
+}
+.tl-caret:is([data-fx="flame"], [data-fx="blue-flame"])::after {
+  bottom: calc(100% - 0.08em);
+  width: 0.24em;
+  height: 0.38em;
+  margin-left: -0.12em;
+  background: radial-gradient(ellipse at 50% 85%, #fff 0 25%, var(--fx-core) 50%, transparent 72%);
+  animation: tl-fx-flame 0.37s ease-in-out infinite alternate-reverse;
+}
+/* An underline is short: smaller flames along it. */
+.tl-caret[data-shape="UNDERLINE"]:is([data-fx="flame"], [data-fx="blue-flame"])::before {
+  height: 0.36em;
+}
+.tl-caret[data-shape="UNDERLINE"]:is([data-fx="flame"], [data-fx="blue-flame"])::after {
+  height: 0.24em;
+}
+
+.tl-caret[data-fx="electric"] {
+  background: #e0f2fe;
+  box-shadow:
+    0 0 3px #7dd3fc,
+    0 0 10px #38bdf8,
+    0 0 18px rgb(56 189 248 / 0.5);
+}
+/* A bolt that strikes along the caret now and then, and sparks around it. */
+.tl-caret[data-fx="electric"]::before {
+  content: "";
+  top: -12%;
+  bottom: -12%;
+  left: 50%;
+  width: 0.5em;
+  margin-left: -0.25em;
+  background: #7dd3fc;
+  clip-path: polygon(58% 0, 18% 50%, 46% 50%, 28% 100%, 84% 40%, 54% 40%, 74% 0);
+  opacity: 0;
+  animation: tl-fx-zap 1.3s linear infinite;
+}
+.tl-caret[data-fx="electric"]::after {
+  content: "";
+  inset: -6px -9px;
+  background: radial-gradient(circle, #e0f2fe 0 1px, transparent 1.6px) 0 0 / 7px 9px;
+  mask: radial-gradient(closest-side, #000, transparent);
+  opacity: 0;
+  animation: tl-fx-sparks 0.9s linear infinite;
+}
+
+.tl-caret[data-fx="cyberpunk"] {
+  background: #ff2a6d;
+  box-shadow:
+    -2px 0 0 #00e5ff,
+    2px 0 0 #fcee0a,
+    0 0 12px rgb(255 42 109 / 0.45);
+}
+/* Glitch: a slice of the caret jumps sideways in split colours. */
+.tl-caret[data-fx="cyberpunk"]::before {
+  content: "";
+  inset: 0 -3px;
+  background: linear-gradient(90deg, #00e5ff 0 50%, #ff2a6d 50%);
+  opacity: 0;
+  animation: tl-fx-glitch 2.2s linear infinite;
+}
+
+.tl-caret[data-fx="comet"] {
+  box-shadow: 0 0 8px var(--tl-accent);
+}
+/* A tail over the letters just typed. */
+.tl-caret[data-fx="comet"]::before {
+  content: "";
+  top: 30%;
+  bottom: 30%;
+  right: 100%;
+  width: 1.6em;
+  border-radius: 999px 0 0 999px;
+  background: linear-gradient(
+    to left,
+    color-mix(in srgb, var(--tl-accent) 50%, transparent),
+    transparent
+  );
+}
+.tl-caret[data-fx="comet"]:is([data-shape="UNDERLINE"], [data-shape="BLOCK"])::before {
+  top: 0;
+  bottom: 0;
+}
+[dir="rtl"] .tl-caret[data-fx="comet"]::before {
+  right: auto;
+  left: 100%;
+  border-radius: 0 999px 999px 0;
+  background: linear-gradient(
+    to right,
+    color-mix(in srgb, var(--tl-accent) 50%, transparent),
+    transparent
+  );
+}
+
+.tl-caret[data-still]::before,
+.tl-caret[data-still]::after {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tl-caret::before,
+  .tl-caret::after {
+    animation: none !important;
+  }
+}
+
+@keyframes tl-fx-breathe {
+  0%,
+  100% {
+    opacity: 0.15;
+    transform: scale(0.8);
+  }
+  50% {
+    opacity: 0.55;
+    transform: scale(1.25);
+  }
+}
+@keyframes tl-fx-flicker {
+  0%,
+  18%,
+  22%,
+  61%,
+  65%,
+  100% {
+    opacity: 1;
+  }
+  20%,
+  63% {
+    opacity: 0.35;
+  }
+}
+@keyframes tl-fx-shift {
+  to {
+    background-position: 300% 300%;
+  }
+}
+@keyframes tl-fx-flame {
+  0% {
+    opacity: 0.85;
+    transform: scale(0.92, 0.85) skewX(-5deg);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.05, 1.08) skewX(3deg);
+  }
+  100% {
+    opacity: 0.9;
+    transform: scale(0.97, 1.15) skewX(6deg);
+  }
+}
+@keyframes tl-fx-zap {
+  0%,
+  7%,
+  15%,
+  45%,
+  53%,
+  70%,
+  76%,
+  100% {
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+  49% {
+    opacity: 0.9;
+    transform: scaleX(-1) translateY(6%);
+  }
+  73% {
+    opacity: 1;
+    transform: scaleX(1) translateY(-4%);
+  }
+}
+@keyframes tl-fx-sparks {
+  0%,
+  100% {
+    opacity: 0;
+    transform: translate(0, 0);
+  }
+  30% {
+    opacity: 0.85;
+    transform: translate(1px, -2px);
+  }
+  60% {
+    opacity: 0.4;
+    transform: translate(-2px, 1px);
+  }
+}
+@keyframes tl-fx-glitch {
+  0%,
+  9%,
+  17%,
+  57%,
+  61%,
+  100% {
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+    clip-path: inset(10% 0 70% 0);
+    transform: translateX(-2px);
+  }
+  13% {
+    opacity: 1;
+    clip-path: inset(60% 0 20% 0);
+    transform: translateX(3px);
+  }
+  59% {
+    opacity: 1;
+    clip-path: inset(40% 0 40% 0);
+    transform: translateX(2px);
+  }
+}
+
+/* Race finish: medals and badges land, the podium rises, the "finished" ring draws. */
+@keyframes tl-medal-drop {
+  0% {
+    opacity: 0;
+    transform: translateY(-28px) scale(0.6) rotate(-14deg);
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(4px) scale(1.06) rotate(4deg);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes tl-medal-swing {
+  0% {
+    opacity: 0;
+    transform: rotate(-38deg);
+  }
+  45% {
+    opacity: 1;
+    transform: rotate(16deg);
+  }
+  70% {
+    transform: rotate(-7deg);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes tl-medal-flip {
+  0% {
+    opacity: 0;
+    transform: perspective(400px) rotateY(-90deg) scale(0.8);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes tl-shine {
+  0% {
+    transform: translateX(-120%) skewX(-20deg);
+  }
+  100% {
+    transform: translateX(220%) skewX(-20deg);
+  }
+}
+@keyframes tl-rise {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: none;
+  }
+}
+/* Race countdown: each number lands big and settles, then fades as the next one comes. */
+@keyframes tl-count {
+  0% {
+    opacity: 0;
+    transform: scale(1.6);
+  }
+  25% {
+    opacity: 1;
+    transform: scale(0.96);
+  }
+  40% {
+    transform: scale(1);
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.35;
+    transform: scale(0.92);
+  }
+}
+@keyframes tl-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes tl-draw {
+  from {
+    stroke-dashoffset: var(--tl-draw-length, 1);
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+/*
+ * Race characters (race-character.tsx). One stride lasts --cycle (set from the racer's wpm);
+ * the far limbs run half a stride behind the near ones. Poses: idle (breathing), run, win.
+ * Animation style: smooth, bouncy (more lift, squash and stretch) or minimal (no cycle).
+ */
+.rc svg * {
+  transform-box: view-box;
+}
+.rc .rc-thigh,
+.rc .rc-shin,
+.rc .rc-arm,
+.rc .rc-fore,
+.rc .rc-paw,
+.rc .rc-lean,
+.rc .rc-tilt,
+.rc .rc-head {
+  transition: transform 0.25s ease-out;
+}
+.rc .rc-thigh.rc-a {
+  transform: rotate(-8deg);
+}
+.rc .rc-thigh.rc-b {
+  transform: rotate(8deg);
+}
+.rc .rc-shin {
+  transform: rotate(4deg);
+}
+.rc .rc-arm.rc-a {
+  transform: rotate(12deg);
+}
+.rc .rc-arm.rc-b {
+  transform: rotate(-12deg);
+}
+.rc .rc-fore {
+  transform: rotate(-35deg);
+}
+.rc[data-pose="idle"] .rc-bob {
+  animation: rc-breathe 2.6s ease-in-out infinite;
+}
+.rc[data-pose="run"] .rc-bob {
+  animation: rc-bob var(--cycle) ease-in-out infinite;
+}
+.rc[data-pose="run"][data-anim="bouncy"] .rc-bob {
+  animation-name: rc-bounce;
+}
+.rc[data-pose="run"] .rc-lean {
+  transform: rotate(7deg);
+}
+.rc[data-pose="run"] .rc-thigh {
+  animation: rc-thigh var(--cycle) ease-in-out infinite;
+}
+.rc[data-pose="run"] .rc-shin {
+  animation: rc-shin var(--cycle) linear infinite;
+}
+.rc[data-pose="run"] .rc-arm {
+  animation: rc-arm var(--cycle) ease-in-out infinite;
+}
+.rc[data-pose="run"] .rc-fore {
+  animation: rc-fore var(--cycle) ease-in-out infinite;
+}
+.rc[data-pose="run"] .rc-paw {
+  animation: rc-paw var(--cycle) ease-in-out infinite;
+}
+.rc[data-pose="run"] .rc-paw.rc-back {
+  animation-delay: calc(var(--cycle) * -0.35);
+}
+.rc[data-pose="run"] .rc-tail {
+  animation: rc-tail var(--cycle) ease-in-out infinite;
+}
+.rc[data-pose="run"] .rc-gallop {
+  animation: rc-gallop var(--cycle) ease-in-out infinite;
+}
+.rc[data-pose="run"] .rc-b {
+  animation-delay: calc(var(--cycle) * -0.5);
+}
+.rc[data-pose="run"] .rc-paw.rc-back.rc-b {
+  animation-delay: calc(var(--cycle) * -0.85);
+}
+.rc[data-pose="run"] .rc-tilt {
+  transform: rotate(9deg);
+}
+.rc[data-pose="run"] .rc-wheel {
+  animation: rc-spin calc(var(--cycle) * 0.6) linear infinite;
+}
+.rc .rc-blink {
+  animation: rc-blink 1.4s steps(1) infinite;
+}
+.rc .rc-eye {
+  animation: rc-eye 4s ease-in-out infinite;
+}
+.rc .rc-flame {
+  transform: scaleX(0.55);
+  animation: rc-flame 0.18s ease-in-out infinite alternate;
+}
+.rc[data-pose="run"] .rc-flame {
+  transform: scaleX(1.35);
+  animation-name: rc-flame-boost;
+}
+.rc[data-pose="idle"] .rc-float,
+.rc[data-pose="run"] .rc-float {
+  animation: rc-float 1.6s ease-in-out infinite;
+}
+.rc[data-pose="win"] .rc-bob {
+  animation: rc-hop 0.62s cubic-bezier(0.3, 0, 0.4, 1) 3;
+}
+.rc[data-pose="win"] .rc-arm.rc-a,
+.rc[data-pose="win"] .rc-arm.rc-b {
+  transform: rotate(-150deg);
+}
+.rc[data-pose="win"] .rc-fore {
+  transform: rotate(-10deg);
+}
+.rc[data-pose="win"] .rc-head {
+  transform: rotate(-12deg);
+}
+
+/* Dust kicked up behind the feet, and streaks behind a fast racer. */
+.rc-dust {
+  position: absolute;
+  left: 8%;
+  bottom: 2%;
+  width: 40%;
+  height: 30%;
+  pointer-events: none;
+}
+.rc-dust span {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--tl-fg-subtle) 55%, transparent);
+  opacity: 0;
+  animation: rc-dust calc(var(--cycle) * 1.5) ease-out infinite;
+}
+.rc-dust span:nth-child(2) {
+  animation-delay: calc(var(--cycle) * -0.5);
+}
+.rc-dust span:nth-child(3) {
+  animation-delay: calc(var(--cycle) * -1);
+}
+.rc-speed {
+  position: absolute;
+  inset: 22% 70% 30% -55%;
+  pointer-events: none;
+}
+.rc-speed span {
+  position: absolute;
+  right: 0;
+  height: 2px;
+  width: 70%;
+  border-radius: 999px;
+  background: linear-gradient(to left, var(--c-main), transparent);
+  opacity: 0;
+  animation: rc-streak 0.55s linear infinite;
+}
+.rc-speed span:nth-child(1) {
+  top: 10%;
+}
+.rc-speed span:nth-child(2) {
+  top: 45%;
+  width: 95%;
+  animation-delay: -0.2s;
+}
+.rc-speed span:nth-child(3) {
+  top: 80%;
+  animation-delay: -0.38s;
+}
+
+/* Minimal style, motion off and reduced motion: characters glide in a still pose. */
+.rc[data-anim="minimal"] *,
+.rc[data-anim="minimal"] {
+  animation: none !important;
+}
+.rc[data-anim="minimal"] .rc-dust,
+.rc[data-anim="minimal"] .rc-speed {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rc *,
+  .rc {
+    animation: none !important;
+  }
+  .rc-dust,
+  .rc-speed {
+    display: none;
+  }
+}
+
+@keyframes rc-breathe {
+  0%,
+  100% {
+    transform: scaleY(1);
+  }
+  50% {
+    transform: scaleY(1.025);
+  }
+}
+@keyframes rc-bob {
+  0%,
+  50%,
+  100% {
+    transform: translateY(0);
+  }
+  25%,
+  75% {
+    transform: translateY(-1.6px);
+  }
+}
+@keyframes rc-bounce {
+  0%,
+  50%,
+  100% {
+    transform: translateY(0) scale(1.06, 0.92);
+  }
+  25%,
+  75% {
+    transform: translateY(-4px) scale(0.95, 1.06);
+  }
+}
+@keyframes rc-thigh {
+  0%,
+  100% {
+    transform: rotate(-38deg);
+  }
+  50% {
+    transform: rotate(32deg);
+  }
+}
+@keyframes rc-shin {
+  0%,
+  100% {
+    transform: rotate(8deg);
+  }
+  35% {
+    transform: rotate(14deg);
+  }
+  62% {
+    transform: rotate(98deg);
+  }
+  85% {
+    transform: rotate(42deg);
+  }
+}
+@keyframes rc-arm {
+  0%,
+  100% {
+    transform: rotate(42deg);
+  }
+  50% {
+    transform: rotate(-52deg);
+  }
+}
+@keyframes rc-fore {
+  0%,
+  100% {
+    transform: rotate(-55deg);
+  }
+  50% {
+    transform: rotate(-100deg);
+  }
+}
+@keyframes rc-paw {
+  0%,
+  100% {
+    transform: rotate(-42deg);
+  }
+  50% {
+    transform: rotate(38deg);
+  }
+}
+@keyframes rc-gallop {
+  0%,
+  100% {
+    transform: rotate(-4deg) translateY(0);
+  }
+  50% {
+    transform: rotate(5deg) translateY(-1.5px);
+  }
+}
+@keyframes rc-tail {
+  0%,
+  100% {
+    transform: rotate(-8deg);
+  }
+  50% {
+    transform: rotate(10deg);
+  }
+}
+@keyframes rc-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes rc-blink {
+  0%,
+  60% {
+    opacity: 1;
+  }
+  61%,
+  100% {
+    opacity: 0.25;
+  }
+}
+@keyframes rc-eye {
+  0%,
+  92%,
+  100% {
+    transform: scaleY(1);
+  }
+  95% {
+    transform: scaleY(0.1);
+  }
+}
+@keyframes rc-flame {
+  from {
+    transform: scaleX(0.45) scaleY(0.9);
+  }
+  to {
+    transform: scaleX(0.6) scaleY(1);
+  }
+}
+@keyframes rc-flame-boost {
+  from {
+    transform: scaleX(1.15) scaleY(0.92);
+  }
+  to {
+    transform: scaleX(1.5) scaleY(1.05);
+  }
+}
+@keyframes rc-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-1.8px);
+  }
+}
+@keyframes rc-hop {
+  0%,
+  100% {
+    transform: translateY(0) scale(1.05, 0.94);
+  }
+  45% {
+    transform: translateY(-9px) scale(0.96, 1.05);
+  }
+}
+@keyframes rc-dust {
+  0% {
+    opacity: 0.7;
+    transform: translate(0, 0) scale(0.5);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-1.4rem, -0.5rem) scale(1.6);
+  }
+}
+@keyframes rc-streak {
+  0% {
+    opacity: 0;
+    transform: translateX(30%);
+  }
+  30% {
+    opacity: 0.7;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-60%);
+  }
+}
+
+/*
+ * Chart lines: drawn in once (with pathLength="1" on the path) and, where the browser can
+ * animate `d`, eased to new data instead of jumping.
+ */
+.tl-draw {
+  stroke-dasharray: 1;
+  animation: tl-draw 0.9s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+.tl-line {
+  transition: d 0.45s cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .tl-draw {
+    animation: none;
+  }
+  .tl-line {
+    transition: none;
+  }
+}
+
+[data-celebrate][data-still],
+[data-celebrate][data-still] * {
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-celebrate] *,
+  [data-celebrate] {
+    animation: none !important;
+  }
+}
+
 @theme inline {
   --color-bg: var(--tl-bg);
   --color-surface: var(--tl-surface);
@@ -185,6 +1009,12 @@
   --color-error: var(--tl-error);
   --color-warning: var(--tl-warning);
   --color-chart-raw: var(--tl-chart-raw);
+  --color-gold: var(--tl-gold);
+  --color-gold-ink: var(--tl-gold-ink);
+  --color-silver: var(--tl-silver);
+  --color-silver-ink: var(--tl-silver-ink);
+  --color-bronze: var(--tl-bronze);
+  --color-bronze-ink: var(--tl-bronze-ink);
 
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-jetbrains-mono), ui-monospace, monospace;

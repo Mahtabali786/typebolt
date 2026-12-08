@@ -9,6 +9,7 @@ const profile = (name: string): PlayerProfile => ({
   username: name,
   displayName: name,
   avatarUrl: null,
+  character: "runner",
 });
 
 const room = (maxPlayers = 3) =>
@@ -57,14 +58,27 @@ describe("RaceRoom", () => {
     expect(r.canStart()).toBe(false);
   });
 
-  it("clears a public start timer when the countdown falls back to the lobby", () => {
+  it("takes late joiners during the countdown until shortly before the start", () => {
     const r = room();
     r.addPlayer(profile("bob"), 1);
-    r.autoStartAt = 5;
     r.moveTo("COUNTDOWN", 2);
+    r.startsAt = 2 + 5000;
+    // Joining during the countdown seats the player ready, with the others.
+    expect(r.addPlayer(profile("eve"), 3).ready).toBe(true);
+    expect(r.isOpen(2 + 5000 - r.lateJoinCutoffMs)).toBe(false);
+    expect(() => r.addPlayer(profile("joe"), 2 + 5000 - r.lateJoinCutoffMs)).toThrow(
+      /already started/,
+    );
+  });
+
+  it("forgets the countdown when it falls back to the lobby", () => {
+    const r = room();
+    r.addPlayer(profile("bob"), 1);
+    r.moveTo("COUNTDOWN", 2);
+    r.startsAt = 5002;
     r.removePlayer("id-bob", 3);
     r.backToLobby(3);
-    expect(r.snapshot(3)).toMatchObject({ state: "WAITING", autoStartAt: null, nextCode: null });
+    expect(r.snapshot(3)).toMatchObject({ state: "WAITING", startsAt: null, nextCode: null });
   });
 
   it("rejects invalid transitions", () => {

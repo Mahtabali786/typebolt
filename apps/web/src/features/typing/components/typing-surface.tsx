@@ -8,7 +8,7 @@ import type {
   TypingDisplay,
 } from "@typinglab/shared";
 import { gsap } from "gsap";
-import { useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { cx } from "@/lib/cx";
 
@@ -42,7 +42,7 @@ const WINDOW_STEP = 40;
 
 export type SurfaceLook = Pick<
   TypingDisplay,
-  "font" | "fontSize" | "lineHeight" | "visibleLines" | "caretBlink"
+  "font" | "fontSize" | "lineHeight" | "visibleLines" | "caretBlink" | "caretEffect"
 >;
 
 export interface TypingSurfaceProps {
@@ -67,6 +67,8 @@ export interface GhostCursor {
   label: string;
   /** Characters typed, counted like `typedCharCount`: each word plus its separator. */
   at: number;
+  /** The racer's own colour (CSS), so each caret matches their avatar and track. */
+  color?: string | undefined;
 }
 
 interface CaretBox {
@@ -76,18 +78,47 @@ interface CaretBox {
   height: number;
 }
 
+/**
+ * An element's layout box inside `root`, in root's own coordinates.
+ *
+ * `offsetLeft`/`offsetTop` are measured from the element's `offsetParent`, and a transformed
+ * ancestor (a word shaking after a mistake, a letter popping) becomes that offset parent.
+ * Reading the offsets alone then placed the caret relative to the word instead of the text,
+ * at the top-left of the text, usually scrolled out of view: the caret "disappeared". Summing
+ * the offsets up the chain to `root` gives the untransformed layout position in every case.
+ */
+export function layoutBox(target: HTMLElement, root: HTMLElement): CaretBox | null {
+  let x = 0;
+  let y = 0;
+  let node: Element | null = target;
+  while (node && node !== root) {
+    if (!(node instanceof HTMLElement)) return null;
+    x += node.offsetLeft;
+    y += node.offsetTop;
+    node = node.offsetParent;
+  }
+  // Not inside root (or not rendered): there is no position to show.
+  if (node !== root) return null;
+  return { x, y, width: target.offsetWidth, height: target.offsetHeight };
+}
+
 /** Where the caret goes for a style, from the box of the character it sits on. */
-function caretBox(style: CaretStyle, target: HTMLElement, fontPx: number, rtl: boolean): CaretBox {
-  const x = target.offsetLeft;
-  const y = target.offsetTop;
-  const width = target.offsetWidth;
-  const height = target.offsetHeight;
+function caretBox(
+  style: CaretStyle,
+  char: CaretBox,
+  fontPx: number,
+  rtl: boolean,
+  thin: boolean,
+): CaretBox {
+  const { x, y, width, height } = char;
   if (style === "UNDERLINE") {
-    const thickness = Math.max(2, Math.round(fontPx * 0.1));
+    const thickness = thin ? 1 : Math.max(2, Math.round(fontPx * 0.1));
     return { x, y: y + height - thickness, width, height: thickness };
   }
   if (style === "BLOCK") return { x, y, width, height };
-  const bar = Math.max(2, Math.round(fontPx * 0.09));
+  const bar = thin
+    ? Math.max(1, Math.round(fontPx * 0.05))
+    : Math.max(2, Math.round(fontPx * 0.09));
   const tall = height * 0.86;
   return {
     // On the logical start side of the character (right side for right-to-left text).
@@ -146,6 +177,34 @@ export function TypingSurface({
     return starts;
   }, [snapshot.words]);
   const ghostRefs = useRef(new Map<string, HTMLDivElement>());
+  /** Where each racer caret was last placed, to glide along a line but jump between lines. */
+  const ghostPlaced = useRef(new Map<string, { y: number; at: number }>());
+
+  // The text reflows without a keystroke when the box resizes (window, phone rotation, a
+  // scrollbar appearing) or a web font finishes loading. Each reflow moves every character,
+  // so the caret, the racer cursors and the line scroll are placed again, without gliding.
+  const [layoutVersion, setLayoutVersion] = useState(0);
+  const snapNext = useRef(false);
+  useEffect(() => {
+    const element = inner.current;
+    if (!element) return;
+    let width = element.offsetWidth;
+    const relayout = () => {
+      snapNext.current = true;
+      setLayoutVersion((version) => version + 1);
+    };
+    const observer = new ResizeObserver(() => {
+      if (element.offsetWidth === width) return;
+      width = element.offsetWidth;
+      relayout();
+    });
+    observer.observe(element);
+    document.fonts.addEventListener("loadingdone", relayout);
+    return () => {
+      observer.disconnect();
+      document.fonts.removeEventListener("loadingdone", relayout);
+    };
+  }, []);
 
   // Racer cursors: placed on the character each one will type next; hidden when that
   // character is outside the rendered window.
@@ -156,15 +215,22 @@ export function TypingSurface({
       const element = ghostRefs.current.get(ghost.key);
       if (!element) continue;
       const target = root.querySelector<HTMLElement>(`[data-at="${String(ghost.at)}"]`);
-      if (!target) {
+      const box = target ? layoutBox(target, root) : null;
+      if (!box) {
         element.style.visibility = "hidden";
+        ghostPlaced.current.delete(ghost.key);
         continue;
       }
+      // Updates arrive twice a second: glide over the same interval along a line, so the
+      // caret moves steadily like the typist; a new line (or a relayout) is a jump.
+      const previous = ghostPlaced.current.get(ghost.key);
+      const glide =
+        motion !== null && previous?.y === box.y && previous.at !== ghost.at && !snapNext.current;
+      ghostPlaced.current.set(ghost.key, { y: box.y, at: ghost.at });
+      element.style.transition = glide ? "transform 0.5s linear" : "none";
       element.style.visibility = "visible";
-      element.style.transform = `translate(${String(
-        rtl ? target.offsetLeft + target.offsetWidth : target.offsetLeft,
-      )}px, ${String(target.offsetTop)}px)`;
-      element.style.height = `${String(target.offsetHeight)}px`;
+      element.style.transform = `translate(${String(rtl ? box.x + box.width : box.x)}px, ${String(box.y)}px)`;
+      element.style.height = `${String(box.height)}px`;
     }
   });
 
@@ -173,32 +239,40 @@ export function TypingSurface({
     const element = inner.current;
     if (isCode || !element) return;
     const lineHeight = parseFloat(getComputedStyle(element).lineHeight);
-    const top = currentWord.current?.offsetTop ?? 0;
+    const word = currentWord.current;
+    const top = word ? (layoutBox(word, element)?.y ?? 0) : scroll.current.offset;
     const offset = Math.max(0, top - (look.visibleLines > 2 ? lineHeight : 0));
     const windowMoved = scroll.current.start !== start;
     scroll.current.start = start;
+    if (windowMoved) snapNext.current = true;
     if (offset === scroll.current.offset && !windowMoved) return;
     scroll.current.offset = offset;
-    // A moved window replaces the words above: jump, or the text would visibly slide.
-    if (motion && !windowMoved) gsap.to(element, { y: -offset, ...motion.line, overwrite: true });
-    else gsap.set(element, { y: -offset });
-  }, [cursor.word, start, isCode, look, snapshot.words.length, motion]);
+    // A moved window replaces the words above, and a reflow moves every line: jump,
+    // or the text would visibly slide.
+    if (motion && !snapNext.current)
+      gsap.to(element, { y: -offset, ...motion.line, overwrite: true });
+    else gsap.set(element, { y: -offset, overwrite: true });
+  }, [cursor.word, start, isCode, look, snapshot.words.length, motion, layoutVersion]);
 
   // The caret: one element that travels to the next character.
   useLayoutEffect(() => {
     const element = caret.current;
-    const target = inner.current?.querySelector<HTMLElement>("[data-caret]") ?? null;
-    if (!element) return;
-    if (!target || caretStyle === "OFF" || status === "finished") {
-      gsap.set(element, { autoAlpha: 0 });
+    const root = inner.current;
+    const target = root?.querySelector<HTMLElement>("[data-caret]") ?? null;
+    if (!element || !root) return;
+    const char = target ? layoutBox(target, root) : null;
+    if (!target || !char || caretStyle === "OFF" || status === "finished") {
+      gsap.set(element, { autoAlpha: 0, overwrite: true });
+      last.current.placed = false;
       return;
     }
     const fontPx = parseFloat(getComputedStyle(target).fontSize);
-    const box = caretBox(caretStyle, target, fontPx, rtl);
-    const glide = motion && smoothCaret && last.current.placed;
-    gsap.set(element, { autoAlpha: caretStyle === "BLOCK" ? 0.3 : 1 });
+    const box = caretBox(caretStyle, char, fontPx, rtl, look.caretEffect === "thin");
+    const glide = motion && smoothCaret && last.current.placed && !snapNext.current;
+    snapNext.current = false;
+    gsap.set(element, { autoAlpha: caretStyle === "BLOCK" ? 0.35 : 1 });
     if (glide) gsap.to(element, { ...box, ...motion.caret, overwrite: true });
-    else gsap.set(element, box);
+    else gsap.set(element, { ...box, overwrite: true });
     last.current.placed = true;
   });
 
@@ -219,6 +293,8 @@ export function TypingSurface({
             yoyo: true,
             ease: "sine.inOut",
             clearProps: "transform",
+            // A second mistake restarts the shake instead of stacking a second one on it.
+            overwrite: true,
           },
         );
       } else if (
@@ -238,6 +314,7 @@ export function TypingSurface({
             duration: motion.pop.duration,
             ease: motion.pop.ease,
             clearProps: "display,transform",
+            overwrite: true,
           },
         );
       }
@@ -283,8 +360,13 @@ export function TypingSurface({
         <div
           ref={caret}
           aria-hidden="true"
+          // The effect paints on the caret and its pseudo-elements (globals.css); blinking
+          // stays on this element's own animation, so the two never fight.
+          data-fx={look.caretEffect}
+          data-shape={caretStyle}
+          data-still={motion ? undefined : ""}
           className={cx(
-            "pointer-events-none invisible absolute top-0 left-0 bg-accent",
+            "tl-caret pointer-events-none invisible absolute top-0 left-0 z-10",
             caretStyle === "UNDERLINE" || caretStyle === "BAR"
               ? "rounded-full"
               : "rounded-[0.15em]",
@@ -303,9 +385,16 @@ export function TypingSurface({
               else ghostRefs.current.delete(ghost.key);
             }}
             aria-hidden="true"
-            className="pointer-events-none invisible absolute top-0 left-0 w-0.5 rounded-full bg-fg-subtle/70 transition-transform duration-500 ease-out"
+            className="pointer-events-none invisible absolute top-0 left-0 w-[2px] rounded-full opacity-80"
+            style={{
+              background: ghost.color ?? "var(--tl-fg-subtle)",
+              boxShadow: `0 0 6px ${ghost.color ?? "transparent"}`,
+            }}
           >
-            <span className="absolute top-full left-0 rounded bg-surface-muted px-1 font-sans text-[10px] leading-tight whitespace-nowrap text-fg-muted">
+            <span
+              className="absolute top-full left-0 mt-px rounded-sm px-1 font-sans text-[10px] leading-tight font-medium whitespace-nowrap text-white"
+              style={{ background: ghost.color ?? "var(--tl-fg-muted)" }}
+            >
               {ghost.label}
             </span>
           </div>
@@ -397,7 +486,7 @@ function Separator({
   if (kind === "\n") {
     const mark = (
       <span {...at} className="text-fg-subtle/70">
-        {preview}↵
+        {preview}â†µ
       </span>
     );
     // Code keeps real line breaks; the numpad layout shows Enter as a marker in the row.

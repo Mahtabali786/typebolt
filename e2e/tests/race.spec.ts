@@ -7,7 +7,7 @@ import { newPlayer, typeTest } from "./support";
  * build, Socket.IO and the API's race engine.
  */
 
-/** The host creates a private room and the guest joins with its code; both get ready. */
+/** The host creates a private room and the guest joins with its code: the race starts by itself. */
 async function openRace(host: Page, guest: Page): Promise<string> {
   await host.goto("/race");
   await host.getByRole("button", { name: "Create a room" }).click();
@@ -15,13 +15,8 @@ async function openRace(host: Page, guest: Page): Promise<string> {
   const code = new URL(host.url()).pathname.split("/").pop() ?? "";
 
   await guest.goto(`/race/${code}`);
-  const players = (page: Page) => page.getByRole("region", { name: "Players" });
+  const players = (page: Page) => page.getByRole("region", { name: "Racers" });
   await expect(players(host)).toContainText(await username(guest));
-
-  for (const page of [host, guest]) {
-    await page.getByRole("button", { name: "I'm ready" }).click();
-  }
-  await host.getByRole("button", { name: "Start race" }).click();
   return code;
 }
 

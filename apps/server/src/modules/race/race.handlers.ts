@@ -43,7 +43,6 @@ export function registerRaceHandlers(
   bindAcked(socket, "room:ready", setReadySchema, (input, auth) =>
     race.setReady(auth.userId, input.ready),
   );
-  bindAcked(socket, "room:start", emptySchema, (_input, auth) => race.start(auth.userId));
   bindAcked(socket, "room:settings", updateSettingsSchema, (input, auth) =>
     race.updateSettings(auth.userId, input),
   );

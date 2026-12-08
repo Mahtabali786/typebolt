@@ -5,8 +5,11 @@ import {
   TYPING_FONTS,
   TYPING_THEMES,
   type CaretBlink,
+  type CaretEffect,
   type CaretStyle,
   type MotionLevel,
+  type RaceAnimation,
+  type RaceCharacter,
   type TextWidth,
   type TypingDisplay,
 } from "@typinglab/shared";
@@ -14,6 +17,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Toggle } from "@/components/ui/toggle";
+import { useAuth } from "@/features/auth/api";
+import { RaceCharacterFigure } from "@/features/multiplayer/components/race-character";
 import { cx } from "@/lib/cx";
 
 import { TYPING_FONT_INFO } from "../lib/fonts";
@@ -349,7 +354,61 @@ function CaretSample({ style }: { style: CaretStyle }) {
   );
 }
 
+const EFFECTS: readonly { value: CaretEffect; label: string }[] = [
+  { value: "classic", label: "Classic" },
+  { value: "thin", label: "Thin" },
+  { value: "pulse", label: "Pulse" },
+  { value: "neon", label: "Neon" },
+  { value: "gradient", label: "Gradient glow" },
+  { value: "flame", label: "Flame" },
+  { value: "blue-flame", label: "Blue flame" },
+  { value: "electric", label: "Electric" },
+  { value: "cyberpunk", label: "Cyberpunk" },
+  { value: "comet", label: "Comet" },
+];
+
+/** A live sample of an effect: the same caret element and styles as the test uses. */
+function EffectSample({
+  effect,
+  shape,
+  still,
+}: {
+  effect: CaretEffect;
+  shape: CaretStyle;
+  still: boolean;
+}) {
+  const box =
+    shape === "UNDERLINE"
+      ? { left: "0.62em", bottom: "0.1em", width: "0.62em", height: effect === "thin" ? 1 : 2 }
+      : shape === "BLOCK"
+        ? { left: "0.62em", top: "0.2em", width: "0.62em", height: "1.15em", opacity: 0.35 }
+        : {
+            left: "calc(0.62em - 1px)",
+            top: "0.25em",
+            width: effect === "thin" ? 1 : 2,
+            height: "1.1em",
+          };
+  return (
+    <span
+      aria-hidden="true"
+      className="relative inline-block font-mono text-lg leading-[1.6] text-fg"
+    >
+      <span className="text-fg">a</span>
+      <span className="text-fg-subtle">bc</span>
+      <span
+        className={cx("tl-caret absolute", shape === "BLOCK" ? "rounded-[0.15em]" : "rounded-full")}
+        data-fx={effect}
+        data-shape={shape === "OFF" ? "BAR" : shape}
+        data-still={still ? "" : undefined}
+        style={box}
+      />
+    </span>
+  );
+}
+
 export function CaretSection({ value, update }: LookSectionProps) {
+  const still = useMotion(value.display.motion) === null;
+  const shape = value.caretStyle === "OFF" ? "BAR" : value.caretStyle;
   return (
     <div className="divide-y divide-border">
       <div role="radiogroup" aria-label="Caret style" className="grid grid-cols-4 gap-2 pb-3">
@@ -377,6 +436,42 @@ export function CaretSection({ value, update }: LookSectionProps) {
           );
         })}
       </div>
+      <div className="flex flex-col gap-2 py-3">
+        <p className="text-sm font-medium">Effect</p>
+        <div
+          role="radiogroup"
+          aria-label="Caret effect"
+          className="grid grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))] gap-2"
+        >
+          {EFFECTS.map((effect) => {
+            const selected = value.display.caretEffect === effect.value;
+            return (
+              <button
+                key={effect.value}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                disabled={value.caretStyle === "OFF"}
+                onClick={() => {
+                  update({ display: { caretEffect: effect.value } });
+                }}
+                className={cx(
+                  "flex flex-col items-center gap-1 rounded-xl px-1 pt-2 pb-1.5 text-[11px] transition-colors disabled:opacity-50",
+                  selected
+                    ? "bg-accent-soft ring-2 ring-accent"
+                    : "ring-1 ring-border hover:bg-surface-muted",
+                )}
+              >
+                <EffectSample effect={effect.value} shape={shape} still={still} />
+                {effect.label}
+              </button>
+            );
+          })}
+        </div>
+        {value.caretStyle === "OFF" && (
+          <p className="text-xs text-fg-muted">Pick a caret shape to use an effect.</p>
+        )}
+      </div>
       <LookRow label="Smooth caret" hint="Glides from letter to letter instead of jumping.">
         <Toggle
           label="Smooth caret"
@@ -396,6 +491,130 @@ export function CaretSection({ value, update }: LookSectionProps) {
           }}
         />
       </LookRow>
+    </div>
+  );
+}
+
+// --- Race --------------------------------------------------------------------------------------
+
+const CHARACTERS: readonly { value: RaceCharacter; label: string }[] = [
+  { value: "runner", label: "Runner" },
+  { value: "fox", label: "Fox" },
+  { value: "robot", label: "Robot" },
+  { value: "rocket", label: "Rocket" },
+  { value: "avatar", label: "Profile picture" },
+];
+const RACE_ANIMATION_OPTIONS: readonly { value: RaceAnimation; label: string }[] = [
+  { value: "smooth", label: "Smooth" },
+  { value: "bouncy", label: "Bouncy" },
+  { value: "minimal", label: "Minimal" },
+];
+
+/**
+ * Race look: the character everyone sees you race as, how racers move on your screen, and
+ * the track's effects. Previews run the real characters.
+ */
+export function RaceSection({ value, update }: LookSectionProps) {
+  const { user } = useAuth();
+  const name = user?.displayName ?? "You";
+  const avatarUrl = user?.avatarUrl ?? null;
+  const { display } = value;
+  const still = useMotion(display.motion) === null;
+  const animation = still ? "minimal" : display.raceAnimation;
+  return (
+    <div className="divide-y divide-border">
+      <div className="flex flex-col gap-2 pb-3">
+        <div>
+          <p className="text-sm font-medium">Character</p>
+          <p className="text-xs text-fg-muted">
+            Everyone in your races sees you as this, in your own colour.
+          </p>
+        </div>
+        <div
+          role="radiogroup"
+          aria-label="Race character"
+          className="grid grid-cols-[repeat(auto-fill,minmax(6rem,1fr))] gap-2"
+        >
+          {CHARACTERS.map((character) => {
+            const selected = display.raceCharacter === character.value;
+            return (
+              <button
+                key={character.value}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                onClick={() => {
+                  update({ display: { raceCharacter: character.value } });
+                }}
+                className={cx(
+                  "flex flex-col items-center gap-1 rounded-xl px-1 pt-2 pb-1.5 text-[11px] transition-colors",
+                  selected
+                    ? "bg-accent-soft ring-2 ring-accent"
+                    : "ring-1 ring-border hover:bg-surface-muted",
+                )}
+              >
+                <RaceCharacterFigure
+                  character={character.value}
+                  name={name}
+                  avatarUrl={avatarUrl}
+                  pose={selected ? "run" : "idle"}
+                  wpm={70}
+                  animation={animation}
+                  dust={display.raceDust}
+                  speedLines={display.raceSpeedLines}
+                  size={3}
+                />
+                {character.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <LookRow
+        label="Animation"
+        hint="How racers move on your screen. Minimal glides without a run cycle."
+      >
+        <SegmentedControl
+          label="Race animation"
+          options={RACE_ANIMATION_OPTIONS}
+          value={display.raceAnimation}
+          onChange={(raceAnimation) => {
+            update({ display: { raceAnimation } });
+          }}
+        />
+      </LookRow>
+      <LookRow label="Trail" hint="A soft trail over the distance each racer has covered.">
+        <Toggle
+          label="Trail"
+          checked={display.raceTrail}
+          onChange={(raceTrail) => {
+            update({ display: { raceTrail } });
+          }}
+        />
+      </LookRow>
+      <LookRow label="Dust" hint="Little puffs behind running feet.">
+        <Toggle
+          label="Dust"
+          checked={display.raceDust}
+          onChange={(raceDust) => {
+            update({ display: { raceDust } });
+          }}
+        />
+      </LookRow>
+      <LookRow label="Speed lines" hint="Streaks behind racers going faster than 45 wpm.">
+        <Toggle
+          label="Speed lines"
+          checked={display.raceSpeedLines}
+          onChange={(raceSpeedLines) => {
+            update({ display: { raceSpeedLines } });
+          }}
+        />
+      </LookRow>
+      {still && (
+        <p className="py-3 text-xs text-fg-muted">
+          Motion is off (here or in your system settings): racers glide in a still pose.
+        </p>
+      )}
     </div>
   );
 }

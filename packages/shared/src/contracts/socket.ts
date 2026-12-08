@@ -64,7 +64,6 @@ export interface ClientToServerEvents {
   "room:leave": Acked<Record<string, never>, null>;
   "room:ready": Acked<{ ready: boolean }, RoomState>;
   /** Host only, from READY. */
-  "room:start": Acked<Record<string, never>, RoomState>;
   /** Host only, before the countdown. */
   "room:settings": Acked<{ settings: Partial<RaceSettings>; maxPlayers?: number }, RoomState>;
   /**

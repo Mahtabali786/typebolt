@@ -187,7 +187,7 @@ GET  /health
 ```
 namespace /arena  (auth required; guests allowed for unranked private rooms)
  client → server:  queue:join {mode}, queue:leave
-                   room:join {code}, room:leave, room:ready {ready}, room:settings {...}, room:chat {text}, room:start
+                   room:join {code}, room:leave, room:ready {ready}, room:settings {...}, room:chat {text}
                    race:progress {raceId, seq, keystrokes[]}   (batched every ~150ms)
                    race:finish {raceId, seq}
                    time:ping {t0}

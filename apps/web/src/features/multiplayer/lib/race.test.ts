@@ -29,7 +29,6 @@ const room = (patch: Partial<RoomState>): RoomState => ({
   startsAt: null,
   endsAt: null,
   reason: null,
-  autoStartAt: null,
   nextCode: null,
   preview: null,
   ...patch,
@@ -51,18 +50,12 @@ describe("race helpers", () => {
 
   it("says what the lobby is waiting for", () => {
     const player = { outcome: null } as RoomState["players"][number];
-    expect(lobbyStatus(room({ players: [player] }), 0, true)).toBe("Waiting for a 2nd player");
-    const two = [player, player];
-    expect(
-      lobbyStatus(room({ visibility: "PUBLIC", players: two, autoStartAt: 12_000 }), 2_500, false),
-    ).toBe("Starting in 10 s");
-    expect(lobbyStatus(room({ players: two }), 0, true)).toBe("You can start the race");
-    expect(lobbyStatus(room({ players: two, state: "READY" }), 0, false)).toBe(
-      "Everyone is ready. Waiting for the host",
-    );
+    expect(lobbyStatus(room({ players: [player] }))).toBe("Waiting for a 2nd player");
+    // A second player starts the countdown at once: the lobby is on its way out.
+    expect(lobbyStatus(room({ players: [player, player] }))).toBe("Starting…");
   });
 
-  it("shows the closest opponents as cursors in the text", () => {
+  it("shows every active opponent as a caret in the text, in their own colour", () => {
     const racer = (username: string, progress: number, extra: Partial<RacePlayer> = {}) =>
       ({
         username,
@@ -85,8 +78,11 @@ describe("race helpers", () => {
       racer("done", 1, { finished: true }),
     ];
     const cursors = racerCursors(players, "me", 100);
-    expect(cursors.map((cursor) => cursor.key)).toEqual(["near", "ahead", "mid"]);
-    expect(cursors[0]).toEqual({ key: "near", label: "NEAR", at: 45 });
+    expect(cursors.map((cursor) => cursor.key)).toEqual(["near", "far", "ahead", "mid", "idle"]);
+    expect(cursors[0]).toMatchObject({ key: "near", label: "NEAR", at: 45 });
+    // Each racer keeps one colour, and different racers get different ones.
+    expect(cursors[0]?.color).toBe(racerCursors(players, "me", 100)[0]?.color);
+    expect(new Set(cursors.map((cursor) => cursor.color)).size).toBeGreaterThan(1);
     expect(racerCursors(players, "me", 0)).toEqual([]);
   });
 

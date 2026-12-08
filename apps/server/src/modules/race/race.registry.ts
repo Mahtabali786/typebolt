@@ -63,13 +63,16 @@ export class RoomRegistry {
     return code ? this.rooms.get(code) : undefined;
   }
 
-  /** An open public room in the language with a free seat, oldest first. */
-  findOpenPublic(language: LanguageCode): RaceRoom | undefined {
+  /**
+   * An open public room in the language with a free seat, oldest first: waiting, or counting
+   * down with time left to join.
+   */
+  findOpenPublic(language: LanguageCode, now: number): RaceRoom | undefined {
     return [...this.rooms.values()]
       .filter(
         (room) =>
           room.visibility === "PUBLIC" &&
-          isLobbyState(room.state) &&
+          room.isOpen(now) &&
           room.settings.language === language &&
           !room.isFull(),
       )
@@ -82,10 +85,10 @@ export class RoomRegistry {
     );
   }
 
-  /** Public and link-only rooms still waiting for players (the lobby's "Join now" list). */
-  waitingRooms(): RaceRoom[] {
+  /** Public and link-only rooms players can still join (the lobby's "Join now" list). */
+  waitingRooms(now: number): RaceRoom[] {
     return [...this.rooms.values()]
-      .filter((room) => room.visibility !== "MATCH" && isLobbyState(room.state))
+      .filter((room) => room.visibility !== "MATCH" && room.isOpen(now))
       .sort((a, b) => a.touchedAt - b.touchedAt);
   }
 
