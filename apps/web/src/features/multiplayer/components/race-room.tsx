@@ -29,7 +29,8 @@ import {
   racerCursors,
   type RacePhase,
 } from "../lib/race";
-import { RaceResults } from "./race-results";
+import { RaceFinish } from "./race-finish";
+import { RaceDisplaySettings } from "./race-display-settings";
 import { useRacerCursors } from "../lib/view-prefs";
 import { RaceTrack } from "./race-track";
 import { RoomSettings } from "./room-settings";
@@ -303,7 +304,12 @@ export function RaceRoomView({ code }: { code: string }) {
     return (
       <div className="flex flex-col gap-6">
         {header}
-        <RaceTrack players={room.players} me={me} racing={false} />
+        <RaceTrack
+          players={room.players}
+          me={me}
+          racing={false}
+          controls={<RaceDisplaySettings />}
+        />
         <PreviewText
           text={room.preview}
           ready={meInRoom?.ready === true}
@@ -349,47 +355,50 @@ export function RaceRoomView({ code }: { code: string }) {
   }
 
   if (phase.kind === "finished") {
+    const rematch = () => {
+      void run("rematch", (actions) => actions.rematch()).then((next) => {
+        if (next) router.push(invitePath(next.code));
+      });
+    };
     return (
       <div className="flex flex-col gap-6">
         {header}
-        <h2 className="text-xl font-semibold">Results</h2>
-        <RaceResults players={room.players} me={me} />
         {room.nextCode && room.visibility === "PRIVATE" && (
           <Alert tone="info">Someone opened a rematch with the same settings. Join them!</Alert>
         )}
-        {actionError && <Alert tone="error">{actionError}</Alert>}
-        <div className="flex flex-wrap gap-3">
-          {room.visibility === "MATCH" ? (
-            <ButtonLink href="/race">Find new opponents</ButtonLink>
-          ) : (
-            <Button
-              pending={pending === "rematch"}
-              onClick={() => {
-                void run("rematch", (actions) => actions.rematch()).then((next) => {
-                  if (next) router.push(invitePath(next.code));
-                });
-              }}
-            >
-              {room.visibility === "PUBLIC"
-                ? "Next race"
-                : room.nextCode
-                  ? "Join the rematch"
-                  : "Race again"}
-            </Button>
-          )}
-          <ButtonLink href="/race" variant="secondary">
-            Lobby
-          </ButtonLink>
-          <ButtonLink href={`/race/results/${room.competitionId}`} variant="secondary">
-            Saved results
-          </ButtonLink>
-        </div>
+        <RaceFinish
+          room={room}
+          me={me}
+          title={title}
+          primary={
+            room.visibility === "MATCH"
+              ? { label: "Find new opponents", href: "/race" }
+              : {
+                  label:
+                    room.visibility === "PUBLIC"
+                      ? "Quick Join"
+                      : room.nextCode
+                        ? "Join the rematch"
+                        : "Rematch",
+                  pending: pending === "rematch",
+                  onClick: rematch,
+                }
+          }
+          error={actionError && <Alert tone="error">{actionError}</Alert>}
+        />
       </div>
     );
   }
 
   // Countdown or racing.
-  const players = <RaceTrack players={room.players} me={me} racing={phase.kind === "racing"} />;
+  const players = (
+    <RaceTrack
+      players={room.players}
+      me={me}
+      racing={phase.kind === "racing"}
+      controls={<RaceDisplaySettings />}
+    />
+  );
   if (!assignment) {
     return (
       <div className="flex flex-col gap-6">

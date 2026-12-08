@@ -123,7 +123,23 @@ export interface RacePlayer {
   /** The server rejected this player's progress as impossible or malformed. */
   rejected: boolean;
   /** Server-scored result once submitted. */
-  result: { wpm: number; accuracy: number; completed: boolean; verified: boolean } | null;
+  result: {
+    wpm: number;
+    accuracy: number;
+    completed: boolean;
+    verified: boolean;
+    /** How long the run took, from the first keystroke. */
+    durationMs: number;
+  } | null;
+  /**
+   * After the race: characters typed at each second since the start, from the server's
+   * replay (the speed chart). Null before the race has finished.
+   */
+  trace: number[] | null;
+  /** After the race: races this player has finished in total, this one included. */
+  races: number | null;
+  /** Achievements this race unlocked for the player. */
+  achievements: { code: string; name: string }[];
   place: number | null;
   outcome: "FINISHED" | "DNF" | "LEFT" | null;
   /** Ranked races, once rated: the rating after the race and the change. */

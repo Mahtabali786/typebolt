@@ -152,3 +152,45 @@ export const OUTCOME_LABELS = {
 export function formatDelta(delta: number): string {
   return `${delta > 0 ? "+" : ""}${delta.toFixed(1)}`;
 }
+
+/**
+ * Speed at each second of a race, from the server's trace of typed characters per second:
+ * words per minute over the last few seconds (a short window smooths single keystrokes).
+ */
+export function speedSeries(trace: readonly number[], windowSeconds = 3): number[] {
+  return trace.map((chars, second) => {
+    if (second === 0) return 0;
+    const span = Math.min(windowSeconds, second);
+    const before = trace[second - span] ?? 0;
+    return Math.max(0, Math.round(((chars - before) / 5) * (60 / span)));
+  });
+}
+
+export type ResultBadge = "fastest" | "most accurate";
+
+/**
+ * Badges for the results table: the fastest and the most accurate verified run. A badge
+ * goes to a single player only; ties award nobody.
+ */
+export function resultBadges(players: readonly RacePlayer[]): Map<string, ResultBadge[]> {
+  const verified = players.filter((player) => player.result?.verified === true);
+  const badges = new Map<string, ResultBadge[]>();
+  const award = (badge: ResultBadge, value: (player: RacePlayer) => number) => {
+    if (verified.length < 2) return;
+    const best = Math.max(...verified.map(value));
+    const winners = verified.filter((player) => value(player) === best);
+    const [winner] = winners;
+    if (winners.length !== 1 || !winner) return;
+    badges.set(winner.username, [...(badges.get(winner.username) ?? []), badge]);
+  };
+  award("fastest", (player) => player.result?.wpm ?? 0);
+  award("most accurate", (player) => player.result?.accuracy ?? 0);
+  return badges;
+}
+
+/** The headline for a player's finish: "You won!", "You finished 2nd", … */
+export function finishHeadline(place: number | null, racers: number): string {
+  if (place === 1) return racers > 1 ? "You won!" : "You finished";
+  if (place !== null) return `You finished ${ordinal(place)}`;
+  return "Not placed";
+}

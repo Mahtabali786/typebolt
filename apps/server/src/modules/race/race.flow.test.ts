@@ -359,12 +359,27 @@ describe("a two-player race", () => {
     const [hostAssignment, bobAssignment] = race.assignments;
     if (!hostAssignment || !bobAssignment) throw new Error("missing assignments");
     const finished = next(user("host").socket, "room:state", stateIs("FINISHED"));
+    // The results screen's last update: race counts arrive after the stored results.
+    const counted = next(user("host").socket, "room:state", (room) =>
+      room.players.some((player) => player.races !== null),
+    );
     expect((await submit(user("host").http, hostAssignment, events[0] ?? [])).status).toBe(200);
     expect((await submit(user("bob").http, bobAssignment, events[1] ?? [])).status).toBe(200);
     const state = await finished;
     const byName = new Map(state.players.map((player) => [player.username, player]));
     expect(byName.get(user("bob").username)).toMatchObject({ place: 1, outcome: "FINISHED" });
     expect(byName.get(user("host").username)?.place).toBe(2);
+    for (const player of state.players) {
+      // Each run's time, and the speed chart: typed characters per second, never decreasing.
+      expect(player.result?.durationMs).toBeGreaterThan(0);
+      expect(player.trace?.length).toBeGreaterThan(0);
+      const trace = player.trace ?? [];
+      expect(trace.every((chars, index) => index === 0 || chars >= (trace[index - 1] ?? 0))).toBe(
+        true,
+      );
+    }
+    const final = await counted;
+    for (const player of final.players) expect(player.races).toBeGreaterThanOrEqual(1);
 
     // Duplicate submission: refused, nothing stored twice (and the end timer adds nothing).
     expect((await submit(user("bob").http, bobAssignment, events[1] ?? [])).status).toBe(409);

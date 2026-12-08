@@ -148,7 +148,12 @@ export async function awardForTest(
 }
 
 /** After a race's results are stored (once per race). Never throws. */
-export async function awardForRace(competitionId: string, now = new Date()): Promise<void> {
+/** Awards race achievements; returns what each player unlocked (empty on failure). */
+export async function awardForRace(
+  competitionId: string,
+  now = new Date(),
+): Promise<Map<string, { code: string; name: string }[]>> {
+  const unlocked = new Map<string, { code: string; name: string }[]>();
   try {
     const participants = await prisma.competitionParticipant.findMany({
       where: { competitionId },
@@ -168,9 +173,11 @@ export async function awardForRace(competitionId: string, now = new Date()): Pro
         placedPlayers,
         participants: participants.length,
       });
-      await apply(participant.userId, updates, now);
+      const earned = await apply(participant.userId, updates, now);
+      if (earned.length > 0) unlocked.set(participant.userId, earned);
     }
   } catch (error) {
     logger.error("Could not award race achievements", { competitionId, error: String(error) });
   }
+  return unlocked;
 }

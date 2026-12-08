@@ -631,6 +631,7 @@ export class RaceService {
     let last = "";
     const timer = setInterval(() => {
       if (room.state !== "IN_PROGRESS") return;
+      room.sampleTraces(this.now());
       const players = room.liveStandings();
       const signature = JSON.stringify(players);
       if (signature === last) return;
@@ -688,6 +689,7 @@ export class RaceService {
       correctChars: result.correctChars,
       completed: result.completed,
       verified: result.verified,
+      durationMs: result.durationMs,
     };
     if (room.allSubmitted()) await this.finish(room);
     else this.publish(room);
@@ -696,6 +698,7 @@ export class RaceService {
   private async finish(room: RaceRoom): Promise<void> {
     if (room.state !== "IN_PROGRESS") return;
     const now = this.now();
+    room.sampleTraces(Math.min(now, room.endsAt ?? now));
     room.clearTimers();
     room.moveTo("FINISHED", now);
     // Everyone who was given the race's test (left or not); not those who left before it.
@@ -745,16 +748,23 @@ export class RaceService {
   private async afterRace(room: RaceRoom, now: number): Promise<void> {
     try {
       const changes = await rateCompetition(room.competitionId, new Date(now));
-      if (changes && changes.length > 0) {
-        for (const change of changes) {
-          room.ratings.set(change.key, { after: change.after, delta: change.delta });
-        }
-        this.publish(room);
+      for (const change of changes ?? []) {
+        room.ratings.set(change.key, { after: change.after, delta: change.delta });
       }
     } catch (error) {
       logger.error("Could not rate a race", { code: room.code, error: String(error) });
     }
-    await awardForRace(room.competitionId, new Date(now));
+    room.unlocked = await awardForRace(room.competitionId, new Date(now));
+    try {
+      const raced = [...room.players.values()].filter((player) => player.attemptId !== null);
+      room.raceCounts = await raceRepository.finishedRaceCounts(
+        raced.map((player) => player.userId),
+      );
+    } catch (error) {
+      logger.error("Could not count races", { code: room.code, error: String(error) });
+    }
+    // One update with the ratings, race counts and achievements for the results screen.
+    this.publish(room);
   }
 
   private async cancel(room: RaceRoom, reason: string): Promise<void> {

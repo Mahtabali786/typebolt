@@ -20,6 +20,13 @@ export function initials(name: string): string {
   );
 }
 
+/** A stable hue (0–359) for a name: the same person always gets the same colour. */
+export function nameHue(name: string): number {
+  let hash = 0;
+  for (const char of name) hash = (hash * 31 + (char.codePointAt(0) ?? 0)) >>> 0;
+  return hash % 360;
+}
+
 export function Avatar({
   name,
   url,
@@ -43,13 +50,18 @@ export function Avatar({
       />
     );
   }
+  // No photo: a colour of its own for each name, so players tell each other apart.
+  const hue = nameHue(name);
   return (
     <span
       aria-hidden="true"
       className={cx(
-        "inline-flex shrink-0 items-center justify-center rounded-full bg-accent-soft font-semibold text-accent",
+        "inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white",
         SIZES[size],
       )}
+      style={{
+        backgroundImage: `linear-gradient(135deg, hsl(${String(hue)} 70% 58%), hsl(${String((hue + 40) % 360)} 65% 45%))`,
+      }}
     >
       {initials(name)}
     </span>

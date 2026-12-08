@@ -1,6 +1,7 @@
 "use client";
 
 import type { RacePlayer } from "@typinglab/shared";
+import type { ReactNode } from "react";
 
 import { Avatar } from "@/components/ui/avatar";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -164,13 +165,15 @@ interface RaceTrackProps {
   me: string | undefined;
   /** During and after the race racers are ordered by live position; before it, by arrival. */
   racing: boolean;
+  /** Extra controls at the end of the control row (the display settings gear). */
+  controls?: ReactNode;
 }
 
 /**
  * Everyone's progress towards the flag: a lane per racer, or one shared track for a crowd.
  * Progress, speed and position all come from the server's replay of each racer's keystrokes.
  */
-export function RaceTrack({ players, me, racing }: RaceTrackProps) {
+export function RaceTrack({ players, me, racing, controls }: RaceTrackProps) {
   const [mode, choose] = useTrackMode();
   const [cursors, setCursors] = useRacerCursors();
   const wide = useWideScreen();
@@ -201,6 +204,7 @@ export function RaceTrack({ players, me, racing }: RaceTrackProps) {
         </button>
         <span className="text-xs text-fg-subtle">lanes</span>
         <SegmentedControl label="Track layout" options={MODES} value={mode} onChange={choose} />
+        {controls}
       </div>
       {lanes ? (
         <ol className="flex flex-col">

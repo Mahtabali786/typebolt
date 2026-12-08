@@ -11,6 +11,8 @@ export interface CompetitionResult {
   wpm: number;
   accuracy: number;
   correctChars: number;
+  /** How long the run took, from the first keystroke. */
+  durationMs: number;
   /** The text was finished before the race's time limit. */
   completed: boolean;
   verified: boolean;

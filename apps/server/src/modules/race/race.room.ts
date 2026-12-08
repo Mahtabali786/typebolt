@@ -37,6 +37,7 @@ export interface PlayerResult {
   correctChars: number;
   completed: boolean;
   verified: boolean;
+  durationMs: number;
 }
 
 export interface Player extends PlayerProfile {
@@ -51,6 +52,8 @@ export interface Player extends PlayerProfile {
   live: LiveTracker | null;
   attemptId: string | null;
   result: PlayerResult | null;
+  /** Characters typed at each second of the race (sampled from the live replay). */
+  trace: number[];
 }
 
 export interface RaceText {
@@ -77,6 +80,9 @@ export class RaceRoom {
   standings: RaceStanding[] | null = null;
   /** Ranked races, once rated: each player's rating after the race and the change. */
   ratings = new Map<string, { after: number; delta: number }>();
+  /** After the race: each player's finished races in total, and achievements unlocked. */
+  raceCounts = new Map<string, number>();
+  unlocked = new Map<string, { code: string; name: string }[]>();
   reason: string | null = null;
   /** Public rooms: when the race starts by itself (two or more players, ready or not). */
   autoStartAt: number | null = null;
@@ -113,6 +119,7 @@ export class RaceRoom {
       live: null,
       attemptId: null,
       result: null,
+      trace: [],
     };
   }
 
@@ -228,6 +235,23 @@ export class RaceRoom {
     return false;
   }
 
+  /**
+   * Records each racer's typed characters for every second up to `now` (the speed chart).
+   * Racers who completed the text stop at the second they finished.
+   */
+  sampleTraces(now: number): void {
+    if (this.startsAt === null || now < this.startsAt) return;
+    const second = Math.floor((now - this.startsAt) / 1000);
+    for (const player of this.players.values()) {
+      const live = player.live;
+      if (!live || player.left) continue;
+      const done = live.stats().finished && player.trace.length > 0;
+      if (done && player.trace.at(-1) === live.typedChars()) continue;
+      const chars = live.typedChars();
+      while (player.trace.length <= second) player.trace.push(chars);
+    }
+  }
+
   /** Everyone still racing has a result, so the race can end before the time limit. */
   allSubmitted(): boolean {
     const racing = this.active();
@@ -296,7 +320,11 @@ export class RaceRoom {
             accuracy: player.result.accuracy,
             completed: player.result.completed,
             verified: player.result.verified,
+            durationMs: player.result.durationMs,
           },
+          trace: this.state === "FINISHED" && player.trace.length > 0 ? player.trace : null,
+          races: this.raceCounts.get(player.userId) ?? null,
+          achievements: this.unlocked.get(player.userId) ?? [],
           place: standing?.place ?? null,
           outcome: standing?.outcome ?? (player.left ? "LEFT" : null),
           rating: this.ratings.get(player.userId) ?? null,

@@ -58,6 +58,21 @@ export const raceRepository = {
   },
 
   /** A random active prose passage in the language. */
+  /** Completed races each user has finished (verified or not), keyed by user id. */
+  async finishedRaceCounts(userIds: string[]): Promise<Map<string, number>> {
+    if (userIds.length === 0) return new Map();
+    const rows = await prisma.competitionParticipant.groupBy({
+      by: ["userId"],
+      where: {
+        userId: { in: userIds },
+        status: "FINISHED",
+        competition: { status: "COMPLETED" },
+      },
+      _count: { _all: true },
+    });
+    return new Map(rows.map((row) => [row.userId, row._count._all]));
+  },
+
   async randomPassage(languageCode: string, pick: (count: number) => number) {
     const where = { languageCode, kind: "PARAGRAPH" as const, isActive: true };
     const count = await prisma.typingPassage.count({ where });

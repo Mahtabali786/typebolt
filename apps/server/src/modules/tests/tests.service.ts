@@ -309,6 +309,7 @@ export async function submitTest(
       wpm: result.wpm,
       accuracy: result.accuracy,
       correctChars: result.correctChars,
+      durationMs: result.durationMs,
       completed: setup.timeLimitSeconds === 0 || result.durationMs < setup.timeLimitSeconds * 1000,
       verified,
     }).catch((error: unknown) => {

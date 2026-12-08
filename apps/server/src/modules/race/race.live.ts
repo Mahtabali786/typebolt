@@ -122,6 +122,11 @@ export class LiveTracker {
     );
   }
 
+  /** Characters typed so far (each passed word plus its separator, and the current word). */
+  typedChars(): number {
+    return typedCharCount(this.engine.snapshot(this.lastAt ?? 0));
+  }
+
   stats(): LiveStats {
     const snapshot = this.engine.snapshot(this.lastAt ?? 0);
     const started = this.received.length > 0;

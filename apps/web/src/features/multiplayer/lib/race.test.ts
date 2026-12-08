@@ -8,6 +8,9 @@ import {
   lobbyStatus,
   ordinal,
   racerCursors,
+  resultBadges,
+  speedSeries,
+  finishHeadline,
   racePhase,
   serverNow,
   unwrapAck,
@@ -85,6 +88,31 @@ describe("race helpers", () => {
     expect(cursors.map((cursor) => cursor.key)).toEqual(["near", "ahead", "mid"]);
     expect(cursors[0]).toEqual({ key: "near", label: "NEAR", at: 45 });
     expect(racerCursors(players, "me", 0)).toEqual([]);
+  });
+
+  it("turns a trace of typed characters into speed per second", () => {
+    // 5 characters a second is 60 wpm.
+    expect(speedSeries([0, 5, 10, 15, 20])).toEqual([0, 60, 60, 60, 60]);
+    expect(speedSeries([0, 10, 10, 10, 10])).toEqual([0, 120, 60, 40, 0]);
+  });
+
+  it("awards the fastest and most accurate runs, never on a tie", () => {
+    const run = (username: string, wpm: number, accuracy: number, verified = true) =>
+      ({
+        username,
+        result: { wpm, accuracy, verified, completed: true, durationMs: 1 },
+      }) as RacePlayer;
+    const badges = resultBadges([run("a", 80, 95), run("b", 70, 99), run("c", 90, 90, false)]);
+    expect(badges.get("a")).toEqual(["fastest"]);
+    expect(badges.get("b")).toEqual(["most accurate"]);
+    expect(badges.has("c")).toBe(false);
+    expect(resultBadges([run("a", 80, 95), run("b", 80, 95)]).size).toBe(0);
+  });
+
+  it("words the finish", () => {
+    expect(finishHeadline(1, 3)).toBe("You won!");
+    expect(finishHeadline(2, 3)).toBe("You finished 2nd");
+    expect(finishHeadline(null, 3)).toBe("Not placed");
   });
 
   it("applies the clock offset", () => {
