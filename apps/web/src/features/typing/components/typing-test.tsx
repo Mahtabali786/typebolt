@@ -558,9 +558,9 @@ function IconButton({
       aria-label={label}
       title={label}
       onClick={onClick}
-      className="flex size-9 items-center justify-center rounded-full bg-surface text-fg-muted shadow-sm ring-1 ring-border/60 transition-[color,transform] duration-300 ease-[cubic-bezier(.34,1.56,.64,1)] hover:scale-110 hover:text-accent motion-reduce:transition-none"
+      className="flex size-8 items-center justify-center rounded-full bg-surface text-fg-muted shadow-sm ring-1 ring-border/60 transition-[color,transform] duration-300 ease-[cubic-bezier(.34,1.56,.64,1)] hover:scale-110 hover:text-accent motion-reduce:transition-none"
     >
-      <svg aria-hidden="true" viewBox="0 0 24 24" className="size-[18px] fill-current">
+      <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4 fill-current">
         {children}
       </svg>
     </button>

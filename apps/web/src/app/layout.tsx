@@ -6,6 +6,7 @@ import { APP_NAME } from "@typinglab/shared";
 
 import { SITE_URL } from "@/lib/site";
 import { AppProviders } from "@/providers/app-providers";
+import { sessionHintScript } from "@/lib/session-hint";
 import { themeInitScript } from "@/providers/theme-sync";
 
 import "./globals.css";
@@ -47,6 +48,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+        <script dangerouslySetInnerHTML={{ __html: sessionHintScript }} />
       </head>
       <body className="min-h-dvh font-sans">
         <AppProviders>{children}</AppProviders>

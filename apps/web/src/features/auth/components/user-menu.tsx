@@ -1,17 +1,57 @@
 "use client";
 
-import { isStaff } from "@typinglab/shared";
+import { isStaff, type AuthSession } from "@typinglab/shared";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
 import { Avatar } from "@/components/ui/avatar";
 import { ButtonLink } from "@/components/ui/button";
+import { rememberSignedIn } from "@/lib/session-hint";
 
 import { useAuth, useLogout } from "../api";
 
-/** Signed-in: avatar menu. Signed-out: sign-in links. Loading: a quiet placeholder. */
+type SessionUser = NonNullable<AuthSession["user"]>;
+
+/** Signed-in: avatar menu. Signed-out: sign-in links. */
 export function UserMenu() {
   const { user, isLoading } = useAuth();
+
+  // Remember the answer, so the next page load draws the right buttons in its first paint.
+  useEffect(() => {
+    if (!isLoading) rememberSignedIn(user !== null);
+  }, [isLoading, user]);
+
+  // Before the session check answers: the sign-in buttons straight away (in the server's
+  // HTML, so they paint with the rest of the header), or, for someone who was signed in last
+  // time, the avatar's placeholder. CSS picks one from <html data-signed-in>.
+  if (isLoading) {
+    return (
+      <>
+        <span
+          className="tl-when-signed-in size-8 animate-pulse rounded-full bg-surface-muted"
+          aria-hidden="true"
+        />
+        <SignInLinks className="tl-when-signed-out" />
+      </>
+    );
+  }
+  return user ? <AccountMenu user={user} /> : <SignInLinks />;
+}
+
+function SignInLinks({ className }: { className?: string }) {
+  return (
+    <div className={`flex items-center gap-1 ${className ?? ""}`}>
+      <ButtonLink href="/login" variant="ghost" className="h-8! rounded-md! px-3!">
+        Sign in
+      </ButtonLink>
+      <ButtonLink href="/signup" className="h-8! rounded-md! px-3!">
+        Get started
+      </ButtonLink>
+    </div>
+  );
+}
+
+function AccountMenu({ user }: { user: SessionUser }) {
   const logout = useLogout();
   const [open, setOpen] = useState(false);
   const container = useRef<HTMLDivElement>(null);
@@ -34,24 +74,6 @@ export function UserMenu() {
       document.removeEventListener("keydown", close);
     };
   }, [open]);
-
-  if (isLoading)
-    return (
-      <span className="size-8 animate-pulse rounded-full bg-surface-muted" aria-hidden="true" />
-    );
-
-  if (!user) {
-    return (
-      <div className="flex items-center gap-1">
-        <ButtonLink href="/login" variant="ghost" className="h-9">
-          Sign in
-        </ButtonLink>
-        <ButtonLink href="/signup" className="h-9">
-          Get started
-        </ButtonLink>
-      </div>
-    );
-  }
 
   return (
     <div ref={container} className="relative">
@@ -106,6 +128,7 @@ export function UserMenu() {
               // Sign-out always clears local state (even if the request fails), then goes home;
               // protected pages skip their sign-in redirect while it is in progress.
               await logout.mutateAsync().catch(() => undefined);
+              rememberSignedIn(false);
               // Full load: discards every in-memory trace of the account, then shows home.
               window.location.replace("/");
             }}

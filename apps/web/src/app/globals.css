@@ -2123,3 +2123,9 @@ select:not([multiple], [size]) option {
   background-color: var(--tl-surface);
   color: var(--tl-fg);
 }
+
+/* The header's account area before the session check answers (lib/session-hint.ts). */
+html[data-signed-in] .tl-when-signed-out,
+html:not([data-signed-in]) .tl-when-signed-in {
+  display: none;
+}

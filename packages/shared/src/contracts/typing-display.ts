@@ -214,8 +214,11 @@ export type Celebration = (typeof CELEBRATIONS)[number];
 /** What a milestone plays: a celebration, or nothing. */
 export const CELEBRATION_CHOICES = [...CELEBRATIONS, "off"] as const;
 export type CelebrationChoice = (typeof CELEBRATION_CHOICES)[number];
-/** The first defaults celebrated all three milestones; now only two, far enough apart. */
-const ALL_THREE_MILESTONES = "electric-spark,golden-explosion,fireworks";
+/** Earlier defaults (all three milestones, then two): saved copies move to the current one. */
+const OLD_DEFAULT_MILESTONES = new Set([
+  "electric-spark,golden-explosion,fireworks",
+  "golden-explosion,off,fireworks",
+]);
 export const CELEBRATION_INTENSITIES = ["low", "medium", "high"] as const;
 export type CelebrationIntensity = (typeof CELEBRATION_INTENSITIES)[number];
 
@@ -224,7 +227,7 @@ export type CelebrationIntensity = (typeof CELEBRATION_INTENSITIES)[number];
  * off).
  */
 export const DEFAULT_CELEBRATE_EFFECTS: [CelebrationChoice, CelebrationChoice, CelebrationChoice] =
-  ["golden-explosion", "off", "fireworks"];
+  ["electric-spark", "off", "off"];
 
 /**
  * Default speeds (WPM) at which the caret effect reaches levels 2, 3 and 4. The same speeds
@@ -463,7 +466,7 @@ const fields = {
   celebrate: z.boolean(),
   celebrateEffects: z.preprocess(
     (value) =>
-      Array.isArray(value) && value.join(",") === ALL_THREE_MILESTONES
+      Array.isArray(value) && OLD_DEFAULT_MILESTONES.has(value.join(","))
         ? DEFAULT_CELEBRATE_EFFECTS
         : value,
     z.tuple([
