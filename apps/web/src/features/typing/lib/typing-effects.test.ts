@@ -32,7 +32,7 @@ describe("typing effects", () => {
     const display = DEFAULT_TYPING_DISPLAY;
     expect(effectMode(display, false)).toBe("full");
     expect(effectMode(display, true)).toBe("gentle");
-    expect(effectMode({ ...display, gentleEffects: true }, false)).toBe("gentle");
+    expect(effectMode({ ...display, reducedMotion: true }, false)).toBe("gentle");
     expect(effectMode({ ...display, motion: "off" }, false)).toBe("off");
     expect(effectMode({ ...display, typingEffects: false }, false)).toBe("off");
   });

@@ -12,6 +12,8 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Select } from "@/components/ui/select";
 import { usePreferencesStore, type Theme } from "@/stores/preferences-store";
 
+import { ExperienceSettings } from "@/features/appearance/components/experience-settings";
+
 import { usePreferences, useUpdatePreferences } from "../api";
 import { AutoSavePage } from "./auto-save-page";
 import { SettingRow, SettingsSection } from "./settings-ui";
@@ -42,69 +44,75 @@ export function AppearanceSettings() {
 
   return (
     <AutoSavePage<UserPreferences, UpdateUserPreferencesRequest>
-      title="Appearance"
-      description="Theme, language and the time zone used for streaks and daily goals."
+      title="Appearance & experience"
+      description="Theme, background, effects and motion across the whole site, plus language and time zone."
       query={usePreferences()}
       mutation={useUpdatePreferences()}
     >
       {(preferences, save) => (
-        <SettingsSection title="Display">
-          <SettingRow label="Theme" description="Also applies on this device immediately.">
-            <SegmentedControl
-              label="Theme"
-              options={THEMES}
-              value={preferences.theme}
-              onChange={(theme) => {
-                setLocalTheme(toLocalTheme(theme));
-                save({ theme });
-              }}
-            />
-          </SettingRow>
-          <SettingRow
-            label="Interface language"
-            description="Translations are on the way; your choice is saved."
-          >
-            <Select
-              aria-label="Interface language"
-              value={preferences.locale}
-              options={LOCALES}
-              onChange={(locale) => {
-                save({ locale });
-              }}
-            />
-          </SettingRow>
-          <SettingRow
-            label="Time zone"
-            description="Decides when your day — and your streak — rolls over."
-          >
-            <div className="flex flex-wrap items-center gap-2">
-              <Select
-                aria-label="Time zone"
-                className="max-w-64"
-                value={preferences.timeZone}
-                options={
-                  timeZones.some((zone) => zone.value === preferences.timeZone)
-                    ? timeZones
-                    : [{ value: preferences.timeZone, label: preferences.timeZone }, ...timeZones]
-                }
-                onChange={(timeZone) => {
-                  save({ timeZone });
+        <>
+          <ExperienceSettings />
+          <SettingsSection title="Display">
+            <SettingRow
+              label="Light or dark"
+              description="For the TypingLab theme; the others choose for themselves. Applies on this device immediately."
+            >
+              <SegmentedControl
+                label="Theme"
+                options={THEMES}
+                value={preferences.theme}
+                onChange={(theme) => {
+                  setLocalTheme(toLocalTheme(theme));
+                  save({ theme });
                 }}
               />
-              {deviceZone !== preferences.timeZone && (
-                <Button
-                  variant="ghost"
-                  className="h-9"
-                  onClick={() => {
-                    save({ timeZone: deviceZone });
+            </SettingRow>
+            <SettingRow
+              label="Interface language"
+              description="Translations are on the way; your choice is saved."
+            >
+              <Select
+                aria-label="Interface language"
+                value={preferences.locale}
+                options={LOCALES}
+                onChange={(locale) => {
+                  save({ locale });
+                }}
+              />
+            </SettingRow>
+            <SettingRow
+              label="Time zone"
+              description="Decides when your day — and your streak — rolls over."
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <Select
+                  aria-label="Time zone"
+                  className="max-w-64"
+                  value={preferences.timeZone}
+                  options={
+                    timeZones.some((zone) => zone.value === preferences.timeZone)
+                      ? timeZones
+                      : [{ value: preferences.timeZone, label: preferences.timeZone }, ...timeZones]
+                  }
+                  onChange={(timeZone) => {
+                    save({ timeZone });
                   }}
-                >
-                  Use {deviceZone}
-                </Button>
-              )}
-            </div>
-          </SettingRow>
-        </SettingsSection>
+                />
+                {deviceZone !== preferences.timeZone && (
+                  <Button
+                    variant="ghost"
+                    className="h-9"
+                    onClick={() => {
+                      save({ timeZone: deviceZone });
+                    }}
+                  >
+                    Use {deviceZone}
+                  </Button>
+                )}
+              </div>
+            </SettingRow>
+          </SettingsSection>
+        </>
       )}
     </AutoSavePage>
   );

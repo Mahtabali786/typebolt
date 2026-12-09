@@ -1,9 +1,10 @@
-import type { BoardMode, KeyboardLayout, KeyStat } from "@typinglab/shared";
+import type { BoardMode, KeyboardLayout, KeyStat, TypingDisplay } from "@typinglab/shared";
 import { gsap } from "gsap";
-import { useLayoutEffect, useRef, type CSSProperties } from "react";
+import { memo, useLayoutEffect, useRef, type CSSProperties } from "react";
 
 import { cx } from "@/lib/cx";
 
+import { KeyPress } from "./key-press";
 import {
   fingerAt,
   FINGERS,
@@ -17,8 +18,14 @@ import {
   type KeyLocation,
 } from "../lib/keyboard-layouts";
 
-/** Row indent in key widths, giving the staggered look of a real keyboard. */
-const ROW_OFFSET = [0, 0.5, 0.75, 1.25];
+/**
+ * Whether the on-screen keys go down with the real ones: with motion on (`moving`) and the
+ * setting not off. (Drawn hands were removed: they cost every keystroke a full repaint.)
+ */
+export function keyPressOf(display: Pick<TypingDisplay, "handAnimation">, moving: boolean) {
+  return moving && display.handAnimation !== "off";
+}
+
 const FINGER_LABEL = ["pinky", "ring", "middle", "index", "index", "middle", "ring", "pinky"];
 
 /**
@@ -103,12 +110,13 @@ export interface GridBoardProps {
   nextChar?: string | null | undefined;
   /** Per-character statistics (heat mode). */
   keyStats?: Record<string, KeyStat> | undefined;
-  showNumberRow?: boolean;
   numpad?: boolean;
   /** Tint each key by the finger that presses it. */
   fingerColors?: boolean;
   /** Lift the next key (null or absent: no animation). */
   motion?: BoardMotion | null;
+  /** The on-screen keys go down with the real ones. */
+  keyPress?: boolean;
   className?: string;
 }
 
@@ -116,21 +124,50 @@ export interface GridBoardProps {
  * The Grid Board: an on-screen keyboard that guides the next key, or maps where errors
  * happen. Purely presentational; it receives the next character and statistics as props.
  */
-export function GridBoard({
+/**
+ * Memoised: the test re-renders every timer tick, and the keyboard only needs to when the
+ * next key, the mode or the look changes.
+ */
+export const GridBoard = memo(function GridBoard({
   mode,
   layout,
   nextChar,
   keyStats,
-  showNumberRow = false,
   numpad = false,
   fingerColors = false,
   motion = null,
+  keyPress = false,
   className,
 }: GridBoardProps) {
   const board = useRef<HTMLDivElement>(null);
   const lifted = useRef<Element | null>(null);
 
-  // The next key lifts; the one before settles back with a small press.
+  const target: KeyLocation | null =
+    mode !== "OFF" && !numpad && nextChar ? locateKey(nextChar, layout) : null;
+  const showTarget = mode !== "HEAT" && target !== null;
+  const shiftKey = showTarget && target.shift ? shiftSide(target.finger) : null;
+  // The keys to light, as ids: changed on the board's elements directly, so a keystroke
+  // re-renders none of the ~60 keycaps (they're drawn once, below, and kept).
+  const targetIds = showTarget
+    ? [target.row === 4 ? "space" : `${String(target.row)}:${String(target.column)}`]
+        .concat(shiftKey ? [`shift-${shiftKey}`] : [])
+        .join(" ")
+    : "";
+  useLayoutEffect(() => {
+    const element = board.current;
+    if (!element) return;
+    const wanted = new Set(targetIds ? targetIds.split(" ") : []);
+    for (const key of element.querySelectorAll<HTMLElement>("[data-target]")) {
+      if (!wanted.has(key.dataset.key ?? "")) delete key.dataset.target;
+    }
+    for (const id of wanted) {
+      const key = element.querySelector<HTMLElement>(`[data-key="${id}"]`);
+      if (key) key.dataset.target = "";
+    }
+    // Also when the keys are drawn anew (another layout, mode or colouring).
+  }, [targetIds, layout, mode, numpad, fingerColors]);
+
+  // The next key rises a touch; the one before settles back.
   useLayoutEffect(() => {
     const next = board.current?.querySelector("[data-target]") ?? null;
     if (next === lifted.current) return;
@@ -147,9 +184,10 @@ export function GridBoard({
       });
     }
     if (next) {
+      // A real key doesn't jump out of the board: the next one rises only slightly.
       gsap.to(next, {
-        y: motion.y,
-        scale: motion.scale,
+        y: motion.y * 0.4,
+        scale: 1,
         duration: motion.duration,
         ease: motion.ease,
         overwrite: true,
@@ -160,16 +198,14 @@ export function GridBoard({
   if (mode === "OFF") return null;
   if (numpad) return <NumpadBoard mode={mode} nextChar={nextChar ?? null} className={className} />;
 
-  const target: KeyLocation | null = nextChar ? locateKey(nextChar, layout) : null;
   const heat = mode === "HEAT" && keyStats ? heatByKey(keyStats, layout) : null;
-  const showTarget = mode !== "HEAT" && target !== null;
-  const shiftKey = showTarget && target.shift ? shiftSide(target.finger) : null;
-  const rows = LAYOUT_ROWS[layout].base;
+  const pressing = keyPress && mode !== "HEAT";
+  const tintable = fingerColors && mode !== "HEAT";
 
   return (
     <div
       className={cx(
-        "flex flex-col items-center gap-3 [--key:2.25rem] max-sm:[--key:1.6rem]",
+        "flex flex-col items-center gap-3 [--u:1.6rem] sm:[--u:2.05rem] lg:[--u:2.3rem]",
         className,
       )}
     >
@@ -183,76 +219,10 @@ export function GridBoard({
               : "Keyboard"
         }
         ref={board}
-        className="inline-flex flex-col gap-1.5 rounded-2xl bg-surface p-3 shadow-sm ring-1 ring-border/50"
+        className="kb-case relative"
       >
-        {rows.map((row, rowIndex) => {
-          if (rowIndex === 0 && !showNumberRow) return null;
-          return (
-            <div
-              key={row}
-              className="flex gap-1.5"
-              style={{
-                paddingInlineStart: `calc(${String(ROW_OFFSET[rowIndex] ?? 0)} * var(--key))`,
-              }}
-            >
-              {rowIndex === 3 && mode === "GUIDE" && <ShiftKey active={shiftKey === "left"} />}
-              {Array.from(row).map((char, column) => {
-                const isTarget = showTarget && target.row === rowIndex && target.column === column;
-                const isHome = HOME_KEYS.some(
-                  (key) => key.row === rowIndex && key.column === column,
-                );
-                const keyHeat = heat?.get(`${String(rowIndex)}:${String(column)}`);
-                const tinted = fingerColors && !isTarget && mode !== "HEAT";
-                return (
-                  <span
-                    key={`${char}-${String(column)}`}
-                    data-target={isTarget ? "" : undefined}
-                    style={tinted ? fingerStyle(fingerAt({ row: rowIndex, column })) : undefined}
-                    title={
-                      keyHeat
-                        ? `${char}: ${(keyHeat.rate * 100).toFixed(1)}% errors · ${Math.round(keyHeat.latency)} ms`
-                        : undefined
-                    }
-                    className={cx(
-                      "relative flex size-(--key) items-center justify-center rounded-lg font-mono text-xs transition-colors",
-                      isTarget
-                        ? "z-10 bg-accent text-accent-fg shadow-md"
-                        : tinted
-                          ? ""
-                          : "bg-surface-muted text-fg-muted",
-                    )}
-                  >
-                    <span className={cx(isHome && "underline decoration-2 underline-offset-4")}>
-                      {char}
-                    </span>
-                    <HeatDot heat={keyHeat} />
-                  </span>
-                );
-              })}
-              {rowIndex === 3 && mode === "GUIDE" && <ShiftKey active={shiftKey === "right"} />}
-            </div>
-          );
-        })}
-        <div className="flex justify-center">
-          <span
-            data-target={showTarget && target.row === 4 ? "" : undefined}
-            style={
-              fingerColors && !(showTarget && target.row === 4) && mode !== "HEAT"
-                ? fingerStyle("thumb")
-                : undefined
-            }
-            className={cx(
-              "flex h-(--key) w-[calc(6*var(--key))] items-center justify-center rounded-lg font-mono text-[10px]",
-              showTarget && target.row === 4
-                ? "bg-accent text-accent-fg shadow-md"
-                : !fingerColors || mode === "HEAT"
-                  ? "bg-surface-muted text-fg-muted"
-                  : "",
-            )}
-          >
-            space
-          </span>
-        </div>
+        <KeyPlate layout={layout} heat={heat} tintable={tintable} />
+        {pressing && <KeyPress board={board} layout={layout} />}
       </div>
 
       {mode === "GUIDE" && (
@@ -291,20 +261,56 @@ export function GridBoard({
       )}
     </div>
   );
-}
+});
 
-function ShiftKey({ active }: { active: boolean }) {
+/**
+ * One keycap: a sculpted cap on its own shadow (`.kb-key` in appearance.css). Widths are in
+ * keyboard units (1u is a letter key). The legend sits on the cap's top surface. Memoised:
+ * a keystroke re-renders only the keys whose state changes (the old and new target).
+ */
+const Keycap = memo(function Keycap({
+  id,
+  width = 1,
+  mod = false,
+  target = false,
+  tint = null,
+  homing = false,
+  title,
+  heat,
+  children,
+}: {
+  id: string;
+  width?: number;
+  mod?: boolean;
+  target?: boolean;
+  tint?: Finger | null;
+  homing?: boolean;
+  title?: string | undefined;
+  heat?: KeyHeat | undefined;
+  /** The legend: plain text, so memoisation holds. */
+  children: string;
+}) {
   return (
     <span
-      className={cx(
-        "flex h-(--key) w-[calc(1.6*var(--key))] items-center justify-center rounded-md font-mono text-[10px]",
-        active ? "bg-accent text-accent-fg" : "bg-surface-muted text-fg-muted",
-      )}
+      data-key={id}
+      data-target={target ? "" : undefined}
+      data-mod={mod ? "" : undefined}
+      title={title}
+      className="kb-key"
+      style={
+        {
+          "--w": width,
+          ...(tint && { "--tint": FINGER_TINT[tint] }),
+        } as CSSProperties
+      }
     >
-      shift
+      <span className={cx("kb-legend", homing && "kb-homing")}>
+        {children}
+        <HeatDot heat={heat} />
+      </span>
     </span>
   );
-}
+});
 
 function NumpadBoard({
   mode,
@@ -354,3 +360,97 @@ function NumpadBoard({
     </div>
   );
 }
+
+/**
+ * The keys themselves, drawn once per layout (and heatmap): the next-key highlight is set on
+ * their elements directly, so typing never re-renders them.
+ */
+const KeyPlate = memo(function KeyPlate({
+  layout,
+  heat,
+  tintable,
+}: {
+  layout: KeyboardLayout;
+  heat: Map<string, KeyHeat> | null;
+  tintable: boolean;
+}) {
+  const rows = LAYOUT_ROWS[layout].base;
+  const charKey = (char: string, rowIndex: number, column: number, width = 1) => {
+    const isHome = HOME_KEYS.some((key) => key.row === rowIndex && key.column === column);
+    const keyHeat = heat?.get(`${String(rowIndex)}:${String(column)}`);
+    return (
+      <Keycap
+        key={`${char}-${String(column)}`}
+        id={`${String(rowIndex)}:${String(column)}`}
+        width={width}
+        tint={tintable ? fingerAt({ row: rowIndex, column }) : null}
+        homing={isHome}
+        title={
+          keyHeat
+            ? `${char}: ${(keyHeat.rate * 100).toFixed(1)}% errors · ${String(Math.round(keyHeat.latency))} ms`
+            : undefined
+        }
+        heat={keyHeat}
+      >
+        {char}
+      </Keycap>
+    );
+  };
+
+  return (
+    <div className="kb-plate">
+      {/* Number row and Backspace */}
+      <div className="kb-row">
+        {Array.from(rows[0]).map((char, column) => charKey(char, 0, column))}
+        <Keycap id="backspace" width={2} mod>
+          backspace
+        </Keycap>
+      </div>
+      {/* Tab and the top row; its last key (backslash) is a wide one */}
+      <div className="kb-row">
+        <Keycap id="tab" width={1.5} mod>
+          tab
+        </Keycap>
+        {Array.from(rows[1]).map((char, column, all) =>
+          charKey(char, 1, column, column === all.length - 1 ? 1.5 : 1),
+        )}
+      </div>
+      {/* Caps Lock, the home row and Enter */}
+      <div className="kb-row">
+        <Keycap id="caps" width={1.75} mod>
+          caps lock
+        </Keycap>
+        {Array.from(rows[2]).map((char, column) => charKey(char, 2, column))}
+        <Keycap id="enter" width={2.25} mod>
+          enter
+        </Keycap>
+      </div>
+      {/* The Shifts around the bottom row */}
+      <div className="kb-row">
+        <Keycap id="shift-left" width={2.25} mod>
+          shift
+        </Keycap>
+        {Array.from(rows[3]).map((char, column) => charKey(char, 3, column))}
+        <Keycap id="shift-right" width={2.75} mod>
+          shift
+        </Keycap>
+      </div>
+      {/* The modifier row and the space bar */}
+      <div className="kb-row">
+        {["ctrl", "win", "alt"].map((label) => (
+          <Keycap key={label} id={`left-${label}`} width={1.25} mod>
+            {label}
+          </Keycap>
+        ))}
+        <Keycap id="space" width={6.25} tint={tintable ? "thumb" : null}>
+          {""}
+        </Keycap>
+        {["alt", "fn", "menu", "ctrl"].map((label) => (
+          <Keycap key={label} id={`right-${label}`} width={1.25} mod>
+            {label}
+          </Keycap>
+        ))}
+      </div>
+    </div>
+  );
+});

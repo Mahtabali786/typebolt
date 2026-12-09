@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 
-import { apiErrorSchema, DEFAULT_TYPING_DISPLAY, type UserSettings } from "@typinglab/shared";
+import {
+  apiErrorSchema,
+  DEFAULT_TYPING_DISPLAY,
+  MOTION_PRESET_SETTINGS,
+  type UserSettings,
+} from "@typinglab/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createApp } from "../../app.js";
@@ -160,8 +165,10 @@ describe("typing settings and preferences", () => {
     await browser.patch("/users/me/settings", { display: { motion: "calm" }, caretStyle: "OFF" });
     const merged = await read();
     expect(merged.caretStyle).toBe("OFF");
+    // No animation choices were saved, so they follow the chosen preset (Calm).
     expect(merged.display).toEqual({
       ...DEFAULT_TYPING_DISPLAY,
+      ...MOTION_PRESET_SETTINGS.calm.custom,
       theme: "ocean",
       fontSize: 30,
       motion: "calm",

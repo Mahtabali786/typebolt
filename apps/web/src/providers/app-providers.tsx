@@ -5,6 +5,9 @@ import { useState, type ReactNode } from "react";
 
 import { createQueryClient } from "@/lib/query-client";
 
+import { AppearanceLayer } from "@/features/appearance/components/appearance-layer";
+import { AppearanceSync } from "@/features/appearance/components/appearance-sync";
+
 import { AuthProvider } from "./auth-provider";
 import { ThemeSync } from "./theme-sync";
 
@@ -15,7 +18,12 @@ export function AppProviders({ children }: { children: ReactNode }) {
   return (
     <QueryClientProvider client={queryClient}>
       <ThemeSync />
-      <AuthProvider>{children}</AuthProvider>
+      <AuthProvider>
+        {/* Site-wide theme, background and effects (Settings → Appearance). */}
+        <AppearanceSync />
+        <AppearanceLayer />
+        {children}
+      </AuthProvider>
     </QueryClientProvider>
   );
 }

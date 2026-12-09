@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   DEFAULT_TYPING_DISPLAY,
+  MOTION_PRESET_SETTINGS,
   typingDisplayPatchSchema,
   typingDisplaySchema,
 } from "./typing-display.js";
@@ -24,10 +25,25 @@ describe("typing display settings", () => {
     });
     expect(parsed).toEqual({
       ...DEFAULT_TYPING_DISPLAY,
+      ...MOTION_PRESET_SETTINGS.calm.custom,
       theme: "ocean",
       accent: "#1F7FD1",
       motion: "calm",
     });
+  });
+
+  it("gives animation choices saved before they existed from the chosen motion preset", () => {
+    // A Calm player from before the motion customisation keeps a calm test...
+    expect(typingDisplaySchema.parse({ motion: "calm" })).toMatchObject(
+      MOTION_PRESET_SETTINGS.calm.custom,
+    );
+    // ...while choices already saved are kept as they are.
+    expect(
+      typingDisplaySchema.parse({ motion: "calm", correctAnimation: "pop" }).correctAnimation,
+    ).toBe("pop");
+    // Playful, the default preset, matches the defaults.
+    expect(DEFAULT_TYPING_DISPLAY).toMatchObject(MOTION_PRESET_SETTINGS.playful.custom);
+    expect(DEFAULT_TYPING_DISPLAY).toMatchObject(MOTION_PRESET_SETTINGS.playful.effects);
   });
 
   it("drops unknown stored fields", () => {

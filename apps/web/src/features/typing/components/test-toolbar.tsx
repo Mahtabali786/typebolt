@@ -19,7 +19,7 @@ import {
   type TestSetup,
   type WordSet,
 } from "@typinglab/shared";
-import { useState, type ReactNode } from "react";
+import { memo, useState, type ReactNode } from "react";
 
 import { Select } from "@/components/ui/select";
 import { cx } from "@/lib/cx";
@@ -149,7 +149,7 @@ export interface TestToolbarProps {
  * Test configuration. Every choice maps to a field of the shared TestSetup; combinations
  * the rules do not allow are disabled with the reason (see `unavailableReason`).
  */
-export function TestToolbar({ setup, onChange }: TestToolbarProps) {
+export const TestToolbar = memo(function TestToolbar({ setup, onChange }: TestToolbarProps) {
   const [customLength, setCustomLength] = useState(false);
   const generated = setup.mode === "time" || setup.mode === "words";
   const isPresetTime = (TIME_OPTIONS_SECONDS as readonly number[]).includes(setup.seconds);
@@ -398,4 +398,4 @@ export function TestToolbar({ setup, onChange }: TestToolbarProps) {
       </p>
     </div>
   );
-}
+});

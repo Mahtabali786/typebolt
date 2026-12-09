@@ -1,8 +1,10 @@
+import { SiteHeader } from "@/components/site-header";
+import { TestAmbient } from "@/features/appearance/components/test-ambient";
+import { JsonLd } from "@/features/seo/components/json-ld";
+import { TYPING_TEST } from "@/features/seo/landing-pages";
+import { breadcrumbs, landingMetadata } from "@/features/seo/metadata";
+import { TypingTestClient } from "@/features/typing/components/typing-test-client";
 import { absoluteUrl, SITE_NAME } from "@/lib/site";
-import { LandingPageView } from "@/features/seo/components/landing-page";
-import { TEST_VARIANTS, TYPING_TEST } from "@/features/seo/landing-pages";
-import { landingMetadata } from "@/features/seo/metadata";
-import Link from "next/link";
 
 export const metadata = landingMetadata(TYPING_TEST);
 
@@ -18,23 +20,28 @@ const application = {
   offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
 };
 
-/** The main typing test: the visitor's last setup, plus the guide to every other test. */
+/**
+ * The main typing test, and nothing else: the visitor's last setup on the page's own quiet
+ * background, in the test's theme, with a fullscreen mode that drops the header too.
+ */
 export default function TypingTestPage() {
   return (
-    <LandingPageView page={TYPING_TEST} structuredData={application}>
-      <section>
-        <h2 className="text-xl font-semibold tracking-tight">All typing tests</h2>
-        <ul className="mt-3 grid gap-2 sm:grid-cols-2">
-          {TEST_VARIANTS.map((variant) => (
-            <li key={variant.path}>
-              <Link href={variant.path} className="text-accent hover:underline">
-                {variant.heading}
-              </Link>
-              <span className="block text-sm text-fg-muted">{variant.intro.split(". ")[0]}.</span>
-            </li>
-          ))}
-        </ul>
-      </section>
-    </LandingPageView>
+    <div className="flex min-h-dvh flex-col overflow-x-clip">
+      <div className="tt-chrome">
+        <SiteHeader />
+      </div>
+      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center px-4 py-8 sm:px-8 sm:py-12">
+        <h1 className="sr-only">{TYPING_TEST.heading}</h1>
+        <TestAmbient />
+        <TypingTestClient page />
+      </main>
+      <JsonLd
+        data={breadcrumbs([
+          { name: "Home", path: "/" },
+          { name: TYPING_TEST.heading, path: TYPING_TEST.path },
+        ])}
+      />
+      <JsonLd data={application} />
+    </div>
   );
 }

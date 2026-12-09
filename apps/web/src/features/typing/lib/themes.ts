@@ -57,6 +57,16 @@ export const TYPING_THEME_INFO: Record<
   },
 };
 
+/** Whether each test theme is light or dark (decides the page's light/dark on the test page). */
+export const TYPING_THEME_SCHEME: Record<Exclude<TypingTheme, "app">, "light" | "dark"> = {
+  ocean: "light",
+  sunset: "light",
+  forest: "light",
+  mono: "light",
+  night: "dark",
+  contrast: "dark",
+};
+
 /** Readable text on a solid accent: dark on light accents, white on dark ones. */
 function textOn(hex: string): string {
   const value = Number.parseInt(hex.slice(1), 16);

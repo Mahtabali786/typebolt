@@ -10,7 +10,8 @@ import {
 
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Select } from "@/components/ui/select";
-import { Toggle } from "@/components/ui/toggle";
+import { SoundSettingsPanel } from "@/features/typing/components/sound-settings";
+import { useTestPreferencesStore } from "@/stores/test-preferences-store";
 
 import { useSettings, useUpdateSettings } from "../api";
 import { AutoSavePage } from "./auto-save-page";
@@ -36,46 +37,69 @@ export function KeyboardSettings() {
   return (
     <AutoSavePage<UserSettings, UpdateUserSettingsRequest>
       title="Keyboard"
-      description="Your physical layout and the on-screen Grid Board."
+      description="Your physical layout, the on-screen Grid Board and keyboard sounds."
       query={useSettings()}
       mutation={useUpdateSettings()}
     >
       {(settings, save) => (
-        <SettingsSection title="Keyboard">
-          <SettingRow
-            label="Layout"
-            description="Labels the Grid Board; scoring works with any layout."
-          >
-            <Select
-              aria-label="Keyboard layout"
-              value={settings.keyboardLayout}
-              options={LAYOUTS}
-              onChange={(keyboardLayout) => {
-                save({ keyboardLayout });
-              }}
-            />
-          </SettingRow>
-          <SettingRow label="Grid Board mode" description="Shown below the test.">
-            <SegmentedControl
-              label="Grid Board mode"
-              options={BOARD_MODES}
-              value={settings.boardMode}
-              onChange={(boardMode) => {
-                save({ boardMode });
-              }}
-            />
-          </SettingRow>
-          <SettingRow label="Sound on keypress">
-            <Toggle
-              label="Sound on keypress"
-              checked={settings.soundOnKeypress}
-              onChange={(soundOnKeypress) => {
-                save({ soundOnKeypress });
-              }}
-            />
-          </SettingRow>
-        </SettingsSection>
+        <>
+          <SettingsSection title="Keyboard">
+            <SettingRow
+              label="Layout"
+              description="Labels the Grid Board; scoring works with any layout."
+            >
+              <Select
+                aria-label="Keyboard layout"
+                value={settings.keyboardLayout}
+                options={LAYOUTS}
+                onChange={(keyboardLayout) => {
+                  save({ keyboardLayout });
+                }}
+              />
+            </SettingRow>
+            <SettingRow label="Grid Board mode" description="Shown below the test.">
+              <SegmentedControl
+                label="Grid Board mode"
+                options={BOARD_MODES}
+                value={settings.boardMode}
+                onChange={(boardMode) => {
+                  save({ boardMode });
+                }}
+              />
+            </SettingRow>
+          </SettingsSection>
+          <SoundSection
+            enabled={settings.soundOnKeypress}
+            onEnabled={(soundOnKeypress) => {
+              save({ soundOnKeypress });
+            }}
+          />
+        </>
       )}
     </AutoSavePage>
+  );
+}
+
+/** Keyboard sounds: on or off with the account, the sounds themselves on this device. */
+function SoundSection({
+  enabled,
+  onEnabled,
+}: {
+  enabled: boolean;
+  onEnabled: (enabled: boolean) => void;
+}) {
+  const sound = useTestPreferencesStore((state) => state.device.sound);
+  const setDevice = useTestPreferencesStore((state) => state.setDevice);
+  return (
+    <SettingsSection title="Sound">
+      <SoundSettingsPanel
+        enabled={enabled}
+        onEnabled={onEnabled}
+        sound={sound}
+        update={(patch) => {
+          setDevice({ sound: patch });
+        }}
+      />
+    </SettingsSection>
   );
 }

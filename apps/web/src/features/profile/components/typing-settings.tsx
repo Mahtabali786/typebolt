@@ -15,7 +15,6 @@ import { Toggle } from "@/components/ui/toggle";
 import {
   CaretSection,
   FontSection,
-  MotionSection,
   RaceSection,
   StatsSection,
   ThemeSection,
@@ -24,7 +23,7 @@ import {
 import { useSettings, useUpdateSettings } from "../api";
 import { AutoSavePage } from "./auto-save-page";
 import { SettingRow, SettingsSection } from "./settings-ui";
-import { EffectsSection } from "@/features/typing/components/effects-settings";
+import { MotionSection } from "@/features/typing/components/motion-settings";
 
 const MODES: readonly { value: TestMode; label: string }[] = [
   { value: "TIME", label: "Time" },
@@ -102,7 +101,7 @@ export function TypingSettings() {
             </SettingRow>
             <SettingRow
               label="Focus mode"
-              description="Menus and buttons fade away while you type."
+              description="Everything but the text and live stats fades out while you type. Move the mouse to bring it back."
             >
               <Toggle
                 label="Focus mode"
@@ -131,11 +130,6 @@ export function TypingSettings() {
           <SettingsSection title="Motion">
             <div className="px-5 py-4">
               <MotionSection value={settings} update={save} />
-            </div>
-          </SettingsSection>
-          <SettingsSection title="Typing effects">
-            <div className="px-5 py-4">
-              <EffectsSection value={settings} update={save} />
             </div>
           </SettingsSection>
           <SettingsSection title="Race">

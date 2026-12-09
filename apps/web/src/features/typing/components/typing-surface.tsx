@@ -9,12 +9,26 @@ import type {
   TypingDisplay,
 } from "@typinglab/shared";
 import { gsap } from "gsap";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useImperativeHandle,
+  type ReactNode,
+  type Ref,
+  type RefObject,
+} from "react";
 
 import { cx } from "@/lib/cx";
+import { useAppearanceStore } from "@/stores/appearance-store";
 
-import { TYPING_FONT_INFO } from "../lib/fonts";
+import { CaretGlide } from "../lib/caret-glide";
+import { typingTextStyle } from "../lib/fonts";
 import { useReducedMotion, type MotionPreset } from "../lib/motion";
+import { animateCorrect, animateIncorrect, animateWord, errorFeedback } from "../lib/char-motion";
 import { EffectsEngine, effectMode, playRivalChar, playTypedChar } from "../lib/typing-effects";
 
 const STATE_CLASS: Record<CharState, string> = {
@@ -39,13 +53,18 @@ const BLIND_CLASS: Record<CharState, string> = {
 const BLINK_SECONDS = { off: 0, slow: 1.6, normal: 1.1, fast: 0.7 } as const;
 
 /** Words rendered at once: enough for the visible lines plus room to scroll. */
-const WINDOW = 160;
+// Words in the DOM at once: 20 behind the cursor, at least 40 ahead (more than the most lines
+// shown). Fewer elements make every keystroke's style, layout and render cheaper.
+const WINDOW = 100;
 const WINDOW_STEP = 40;
 
 export type SurfaceLook = Pick<
   TypingDisplay,
   | "font"
   | "fontSize"
+  | "fontWeight"
+  | "letterSpacing"
+  | "wordSpacing"
   | "lineHeight"
   | "visibleLines"
   | "caretBlink"
@@ -58,8 +77,14 @@ export type SurfaceLook = Pick<
   | "typingEffectIntensity"
   | "particleDensity"
   | "keystrokeEffect"
-  | "gentleEffects"
+  | "reducedMotion"
+  | "particleEffects"
   | "rivalEffects"
+  | "correctAnimation"
+  | "incorrectAnimation"
+  | "wordAnimation"
+  | "caretMotion"
+  | "errorFeedback"
 >;
 
 /** Most racer-caret steps that play effects at once (updates come twice a second). */
@@ -79,6 +104,18 @@ export interface TypingSurfaceProps {
   composition: string | null;
   /** Other racers in the same text (races only). */
   ghosts?: readonly GhostCursor[] | undefined;
+  /**
+   * Typing effects on the characters (races only): drawing them cost every keystroke a
+   * canvas repaint, too much for the typing test and exams.
+   */
+  effects?: boolean;
+  /** Receives the fast keystroke path (see `patch`), for a parent rendering off the keystroke. */
+  fast?: Ref<FastText | null> | undefined;
+}
+
+/** Shows a keystroke on the page directly, if it can; false means "render it". */
+export interface FastText {
+  patch: (previous: EngineSnapshot, next: EngineSnapshot) => boolean;
 }
 
 /** Another typist's position in the same text (a race opponent), drawn as a faint cursor. */
@@ -167,15 +204,40 @@ export function TypingSurface({
   motion,
   composition,
   ghosts,
+  fast,
+  effects: effectsOn = false,
 }: TypingSurfaceProps) {
   const inner = useRef<HTMLDivElement>(null);
   const caret = useRef<HTMLDivElement>(null);
+  const glider = useRef<CaretGlide | null>(null);
+  /** The caret's last top, to glide along a line and jump to a new one. */
+  const caretLine = useRef(Number.NaN);
   const currentWord = useRef<HTMLSpanElement>(null);
+  // One Map for the component's life (render-time cache of word elements; see below).
+  const [wordElements] = useState(() => new Map<number, { deps: unknown[]; element: ReactNode }>());
   const scroll = useRef({ offset: 0, start: 0 });
-  const last = useRef<{ target: HTMLElement | null; errors: number; placed: boolean }>({
+  const surface = useRef<HTMLDivElement>(null);
+  // Typing ambience (Settings → Appearance): the current line lit, a trail under what's
+  // typed on it, and light around the page that follows the speed.
+  const ambience = useAppearanceStore((state) => state.appearance.typingAmbience);
+  const activeLine = useRef<HTMLDivElement>(null);
+  const trail = useRef<HTMLDivElement>(null);
+  const lineOn = ambience.includes("active-line");
+  const trailOn = ambience.includes("progress-trail");
+  const speedLightOn = ambience.includes("speed-lighting");
+  const last = useRef<{
+    target: HTMLElement | null;
+    errors: number;
+    placed: boolean;
+    /** The word being typed and its element, to acknowledge it once it's done. */
+    word: number;
+    wordElement: HTMLElement | null;
+  }>({
     target: null,
     errors: 0,
     placed: false,
+    word: 0,
+    wordElement: null,
   });
   const { cursor, status } = snapshot;
   const isCode = display.layout === "code";
@@ -187,7 +249,14 @@ export function TypingSurface({
   const effects = useRef<EffectsEngine | null>(null);
   const typedCount = useRef(0);
   const reducedMotion = useReducedMotion();
-  const fxMode = display.blind ? "off" : effectMode(look, reducedMotion);
+  // Light mode: no particle effects (their canvas is the costliest thing a keystroke draws).
+  const light = useAppearanceStore((state) => state.lowPower);
+  const fxMode = !effectsOn || display.blind || light ? "off" : effectMode(look, reducedMotion);
+  // "Particle effects" off: effects play without their particles.
+  const fxSettings = useMemo(
+    () => (look.particleEffects ? look : { ...look, particleDensity: 0 }),
+    [look],
+  );
   useEffect(() => {
     const element = canvas.current;
     if (!element || fxMode === "off") return;
@@ -278,7 +347,7 @@ export function TypingSurface({
         for (let at = from; at < ghost.at; at++) {
           const typed = root.querySelector<HTMLElement>(`[data-at="${String(at)}"]`);
           if (typed?.dataset.state) {
-            playRivalChar(engine, typed, ghost.effect, at, ghost.color, look, fxMode);
+            playRivalChar(engine, typed, ghost.effect, at, ghost.color, fxSettings, fxMode);
           }
         }
       }
@@ -310,29 +379,128 @@ export function TypingSurface({
     else gsap.set(element, { y: -offset, overwrite: true });
   }, [cursor.word, start, isCode, look, snapshot.words.length, motion, layoutVersion]);
 
-  // The caret: one element that travels to the next character.
-  useLayoutEffect(() => {
+  // The lit line and the trail follow the caret's line; they never touch the text's layout.
+  function placeAmbience(char: CaretBox, root: HTMLElement) {
+    const line = activeLine.current;
+    const under = trail.current;
+    if (!line && !under) return;
+    const lineHeight = parseFloat(getComputedStyle(root).lineHeight) || char.height * 1.6;
+    const top = char.y + char.height / 2 - lineHeight / 2;
+    const ease = motion ? { duration: motion.caret.duration * 1.5, ease: "power2.out" } : null;
+    if (line) {
+      const to = { y: top, height: lineHeight, autoAlpha: 1, overwrite: true };
+      if (ease) gsap.to(line, { ...to, ...ease });
+      else gsap.set(line, to);
+    }
+    if (under) {
+      // From the line's start to the caret (the right edge for right-to-left text).
+      const width = root.offsetWidth;
+      const left = rtl ? char.x + char.width : 0;
+      const length = rtl ? width - left : char.x;
+      const to = {
+        x: left,
+        y: char.y + char.height + 2,
+        width: Math.max(0, length),
+        autoAlpha: 1,
+        overwrite: true,
+      };
+      if (ease) gsap.to(under, { ...to, ...ease });
+      else gsap.set(under, to);
+    }
+  }
+
+  // The caret: one element that travels to the next character. Placed after each render,
+  // and straight after a fast keystroke (below), which doesn't wait for one.
+  const placeCaret = () => {
     const element = caret.current;
     const root = inner.current;
     const target = root?.querySelector<HTMLElement>("[data-caret]") ?? null;
     if (!element || !root) return;
     const char = target ? layoutBox(target, root) : null;
     if (!target || !char || caretStyle === "OFF" || status === "finished") {
+      glider.current?.stop();
       gsap.set(element, { autoAlpha: 0, overwrite: true });
       last.current.placed = false;
       return;
     }
     const fontPx = parseFloat(getComputedStyle(target).fontSize);
     const box = caretBox(caretStyle, char, fontPx, rtl, look.caretEffect === "thin");
-    const glide = motion && smoothCaret && last.current.placed && !snapNext.current;
+    placeAmbience(char, root);
+    // Blink and static caret animations jump; smooth and pulse glide.
+    const caretGlides = look.caretMotion === "smooth" || look.caretMotion === "pulse";
+    const glide = motion && smoothCaret && caretGlides && last.current.placed && !snapNext.current;
     snapNext.current = false;
     gsap.set(element, { autoAlpha: caretStyle === "BLOCK" ? 0.35 : 1 });
-    if (glide) gsap.to(element, { ...box, ...motion.caret, overwrite: true });
-    else gsap.set(element, { ...box, overwrite: true });
+    // Along a line the caret springs and keeps its speed from key to key, so fast typing
+    // flows; a new line is a jump. Stepped (retro) presets keep their pixel-like tween.
+    glider.current ??= new CaretGlide(element);
+    const sameLine = Math.abs(caretLine.current - box.y) < 1;
+    caretLine.current = box.y;
+    if (glide && motion.caret.ease.startsWith("steps")) {
+      glider.current.stop();
+      gsap.to(element, { ...box, ...motion.caret, overwrite: true });
+    } else if (glide && sameLine) glider.current.to(box, motion.caret.duration);
+    else glider.current.jump(box);
     last.current.placed = true;
-  });
+  };
+  useLayoutEffect(placeCaret);
 
-  // Keystroke feedback: a correct character pops, a mistake shakes the word.
+  // The fast path (like a plain DOM typing test): a keystroke that only changes letters of
+  // the current word recolours them and moves the caret right here, so the browser paints
+  // it at once; React renders the same state just after (TestText). Anything else returns
+  // false and renders as usual.
+  const patch = (previous: EngineSnapshot, next: EngineSnapshot): boolean => {
+    if (isCode || display.reverse || display.blind || hideUntyped || composition) return false;
+    if (next.status !== "running" || previous.status !== "running") return false;
+    const index = next.cursor.word;
+    if (previous.cursor.word !== index || previous.words.length !== next.words.length) return false;
+    const before = previous.words[index];
+    const after = next.words[index];
+    if (!before || !after || before.committed || after.committed) return false;
+    const length = after.chars.length;
+    if (before.chars.length !== length) return false;
+    if (previous.cursor.char >= length || next.cursor.char >= length) return false;
+    for (let at = 0; at < next.words.length; at++) {
+      if (at !== index && previous.words[at] !== next.words[at]) return false;
+    }
+    const word = currentWord.current;
+    if (word?.children.length !== length) return false;
+    for (let at = 0; at < length; at++) {
+      const state = after.chars[at]?.state;
+      if (!state || state === before.chars[at]?.state) continue;
+      const span = word.children[at] as HTMLElement;
+      span.dataset.state = state;
+      span.className = STATE_CLASS[state];
+    }
+    word.children[previous.cursor.char]?.removeAttribute("data-caret");
+    word.children[next.cursor.char]?.setAttribute("data-caret", "");
+    placeCaret();
+    return true;
+  };
+  useImperativeHandle(fast, () => ({ patch }));
+  useEffect(
+    () => () => {
+      glider.current?.stop();
+    },
+    [],
+  );
+
+  // Speed-reactive light: the live speed, as a 0–1 variable the page's light reads.
+  useEffect(() => {
+    if (!speedLightOn) return;
+    const level = status === "running" ? Math.min(1, snapshot.live.wpm / 120) : 0;
+    document.documentElement.style.setProperty("--fx-speed-light", level.toFixed(2));
+  }, [speedLightOn, status, snapshot.live.wpm]);
+  useEffect(
+    () => () => {
+      document.documentElement.style.setProperty("--fx-speed-light", "0");
+    },
+    [],
+  );
+
+  // Keystroke feedback (Settings → Motion): how a correct character lands, how a mistake
+  // reacts, and a finished word. Typing effects (Settings → Effects) queue for the next
+  // frame: nothing here waits on them.
   useLayoutEffect(() => {
     const previous = last.current;
     const target = inner.current?.querySelector<HTMLElement>("[data-caret]") ?? null;
@@ -344,62 +512,126 @@ export function TypingSurface({
       typed.isConnected &&
       typed.dataset.state === "correct" &&
       errors === previous.errors;
-    if (motion && status !== "idle") {
-      if (errors > previous.errors && motion.shake && currentWord.current) {
-        gsap.fromTo(
-          currentWord.current,
-          { x: 0 },
-          {
-            x: motion.shake.x,
-            duration: motion.shake.duration / 4,
-            repeat: 3,
-            yoyo: true,
-            ease: "sine.inOut",
-            clearProps: "transform",
-            // A second mistake restarts the shake instead of stacking a second one on it.
-            overwrite: true,
-          },
-        );
-      } else if (typedCorrectly && motion.pop && look.keystrokeEffect === "pop") {
-        // Characters are inline; transforms need a box, so give it one for the pop.
-        gsap.fromTo(
-          typed,
-          { display: "inline-block", y: motion.pop.y, scale: motion.pop.scale },
-          {
-            y: 0,
-            scale: 1,
-            duration: motion.pop.duration,
-            ease: motion.pop.ease,
-            clearProps: "display,transform",
-            overwrite: true,
-          },
-        );
+    const engine = effects.current;
+    if (motion && status !== "idle" && !display.blind) {
+      const em = parseFloat(getComputedStyle(inner.current ?? document.body).fontSize) || 24;
+      if (errors > previous.errors) {
+        // The mistyped character: where the caret was, or an extra one just before it.
+        const before = target?.previousElementSibling;
+        const wrong =
+          typed?.isConnected && typed.dataset.state === "incorrect"
+            ? typed
+            : before instanceof HTMLElement && before.dataset.state
+              ? before
+              : null;
+        if (wrong) animateIncorrect(wrong, look.incorrectAnimation, motion, em);
+        errorFeedback(look.errorFeedback, currentWord.current, surface.current, motion);
+      } else if (typedCorrectly) {
+        animateCorrect(typed, look.correctAnimation, motion, {
+          em,
+          effectsFade: engine !== null && fxMode === "full",
+        });
+      }
+      // A word finished without mistakes, as the next one starts (not in code: its words
+      // are inline and can't be moved as one).
+      const finished = snapshot.words[previous.word];
+      if (
+        !isCode &&
+        cursor.word === previous.word + 1 &&
+        finished?.committed &&
+        finished.correct &&
+        previous.wordElement?.isConnected
+      ) {
+        animateWord(previous.wordElement, look.wordAnimation, motion, em);
       }
     }
-    // Typing effects queue for the next frame: nothing here waits on them.
-    const engine = effects.current;
     if (engine && typedCorrectly && status !== "idle") {
       playTypedChar(typed, {
         engine,
         mode: fxMode,
-        settings: look,
+        settings: fxSettings,
         index: typedCount.current++,
         toward: target,
       });
     }
-    last.current = { ...last.current, target, errors };
-  }, [snapshot, motion, status, fxMode, look]);
+    last.current = {
+      ...last.current,
+      target,
+      errors,
+      word: cursor.word,
+      wordElement: currentWord.current,
+    };
+  }, [snapshot, motion, status, fxMode, look, fxSettings, cursor.word, isCode, display.blind]);
 
-  const stateClass = (state: CharState) => {
-    if (hideUntyped && (state === "untyped" || state === "missed")) return "text-transparent";
-    return (display.blind ? BLIND_CLASS : STATE_CLASS)[state];
-  };
-  const blink = status === "idle" ? BLINK_SECONDS[look.caretBlink] : 0;
+  // The caret while waiting: it blinks (smooth and blink), pulses, or stays still.
+  const blink =
+    status !== "idle" || look.caretMotion === "static" || look.caretMotion === "pulse"
+      ? 0
+      : BLINK_SECONDS[
+          look.caretMotion === "blink" && look.caretBlink === "off" ? "normal" : look.caretBlink
+        ];
+  const caretAnimation =
+    look.caretMotion === "pulse" && motion
+      ? "tl-caret-pulse 1.6s ease-in-out infinite"
+      : blink > 0
+        ? `tl-caret-blink ${String(blink)}s step-end infinite`
+        : undefined;
+
+  // The words, rebuilt only when what's typed changes (clock ticks keep `words` and `cursor`).
+  // Each word is memoised: a keystroke re-renders the word being typed (and the one the
+  // caret left), not every word on screen. Unchanged words keep their objects between
+  // snapshots (typing-session), so the comparison is by identity.
+  // A keystroke changes one or two words: the others reuse their element from the last
+  // render, so React skips them without even comparing props.
+  const cache = wordElements;
+  const wordNodes = words.map((word, offset) => {
+    const index = start + offset;
+    const isCurrent = index === cursor.word && status !== "finished";
+    const deps = [
+      word,
+      isCurrent,
+      isCurrent ? cursor.char : -1,
+      index === snapshot.words.length - 1,
+      isCurrent ? (composition ?? "") : "",
+      hideUntyped,
+      ghosts ? (wordStarts[index] ?? 0) : null,
+      isCode,
+      display.reverse,
+      display.blind,
+      display.layout,
+    ];
+    const cached = cache.get(index);
+    if (cached?.deps.every((value, at) => value === deps[at])) return cached.element;
+    const element = (
+      <Word
+        key={index}
+        word={word}
+        current={isCurrent}
+        currentRef={currentWord}
+        caretChar={isCurrent ? cursor.char : -1}
+        isLast={index === snapshot.words.length - 1}
+        composition={isCurrent ? (composition ?? "") : ""}
+        hideUntyped={hideUntyped}
+        wordStart={ghosts ? (wordStarts[index] ?? 0) : null}
+        isCode={isCode}
+        reverse={display.reverse}
+        blind={display.blind}
+        layout={display.layout}
+      />
+    );
+    cache.set(index, { deps, element });
+    return element;
+  });
+  if (cache.size > WINDOW * 2) {
+    for (const index of cache.keys())
+      if (index < start || index >= start + WINDOW) cache.delete(index);
+  }
 
   return (
     <div className="relative">
       {/* data-status and data-current let end-to-end tests type word by word, like a person. */}
       <div
+        ref={surface}
         data-testid="typing-surface"
         data-status={status}
         dir={display.direction}
@@ -407,15 +639,12 @@ export function TypingSurface({
         // Code scrolls: keyboard users must be able to reach it to scroll it (WCAG 2.1.1).
         {...(isCode && { tabIndex: 0, role: "region", "aria-label": "Code to type" })}
         className={cx(
-          "relative select-none",
+          "relative rounded-lg select-none",
           isCode ? "max-h-[60vh] overflow-y-auto" : "overflow-hidden",
         )}
         style={{
           // Code keeps its columns: a proportional font choice falls back to monospace there.
-          fontFamily:
-            TYPING_FONT_INFO[
-              isCode && !TYPING_FONT_INFO[look.font].mono ? "jetbrains-mono" : look.font
-            ].family,
+          ...typingTextStyle(look, isCode),
           // Never wider than the screen allows on phones.
           fontSize: `clamp(15px, 5.2vw, ${String(look.fontSize)}px)`,
           lineHeight: look.lineHeight,
@@ -424,8 +653,15 @@ export function TypingSurface({
       >
         <div
           ref={inner}
-          className={cx("relative", isCode ? "whitespace-pre [tab-size:4]" : "break-words")}
+          // Its own stacking context: the lit line can sit behind the text.
+          className={cx("relative isolate", isCode ? "whitespace-pre [tab-size:4]" : "break-words")}
         >
+          {lineOn && !isCode && status !== "finished" && (
+            <div ref={activeLine} aria-hidden="true" className="tl-active-line invisible" />
+          )}
+          {trailOn && !isCode && status !== "finished" && (
+            <div ref={trail} aria-hidden="true" className="tl-progress-trail invisible" />
+          )}
           <div
             ref={caret}
             aria-hidden="true"
@@ -440,11 +676,7 @@ export function TypingSurface({
                 ? "rounded-full"
                 : "rounded-[0.15em]",
             )}
-            style={
-              blink > 0
-                ? { animation: `tl-caret-blink ${String(blink)}s step-end infinite` }
-                : undefined
-            }
+            style={caretAnimation ? { animation: caretAnimation } : undefined}
           />
           {ghosts?.map((ghost) => (
             <div
@@ -468,70 +700,7 @@ export function TypingSurface({
               </span>
             </div>
           ))}
-          {words.map((word, offset_) => {
-            const index = start + offset_;
-            const isCurrent = index === cursor.word && status !== "finished";
-            const typingOrder = word.chars;
-            const shown = display.reverse ? [...typingOrder].reverse() : typingOrder;
-            const caretAt =
-              isCurrent && cursor.char < typingOrder.length
-                ? display.reverse
-                  ? typingOrder.length - 1 - cursor.char
-                  : cursor.char
-                : -1;
-            const caretOnSeparator = isCurrent && cursor.char >= typingOrder.length;
-            const isLast = index === snapshot.words.length - 1;
-            const committedWrong = word.committed && !word.correct && !display.blind;
-
-            const preview: ReactNode =
-              composition && isCurrent ? (
-                <span className="text-fg-muted underline">{composition}</span>
-              ) : null;
-
-            return (
-              <span key={index}>
-                {isCode && word.indent && <span aria-hidden="true">{word.indent}</span>}
-                <span
-                  ref={isCurrent ? currentWord : undefined}
-                  data-current={isCurrent ? "" : undefined}
-                  className={cx(
-                    "rounded-[0.2em]",
-                    !isCode && "inline-block",
-                    committedWrong &&
-                      "underline decoration-error/70 decoration-wavy decoration-1 underline-offset-[0.35em]",
-                  )}
-                >
-                  {shown.map((char, position) => (
-                    <span
-                      key={position}
-                      data-at={
-                        ghosts
-                          ? (wordStarts[index] ?? 0) +
-                            (display.reverse ? typingOrder.length - 1 - position : position)
-                          : undefined
-                      }
-                      data-state={char.state}
-                      data-caret={position === caretAt ? "" : undefined}
-                      className={stateClass(char.state)}
-                    >
-                      {position === caretAt && preview}
-                      {char.char}
-                    </span>
-                  ))}
-                </span>
-                {!isLast && (
-                  <Separator
-                    at={ghosts ? (wordStarts[index] ?? 0) + typingOrder.length : undefined}
-                    kind={word.separator}
-                    layout={display.layout}
-                    caret={caretOnSeparator}
-                    preview={caretOnSeparator ? preview : null}
-                  />
-                )}
-                {isLast && caretOnSeparator && <span data-caret="">{preview}&nbsp;</span>}
-              </span>
-            );
-          })}
+          {wordNodes}
         </div>
       </div>
       {fxMode !== "off" && (
@@ -545,6 +714,100 @@ export function TypingSurface({
     </div>
   );
 }
+
+interface WordProps {
+  word: EngineSnapshot["words"][number];
+  current: boolean;
+  currentRef: RefObject<HTMLSpanElement | null>;
+  /** The caret's position in this word (typing order), or -1 when it's elsewhere. */
+  caretChar: number;
+  isLast: boolean;
+  /** IME text being composed, on the current word only. */
+  composition: string;
+  /** The word's first typed-character index, when racer cursors need `data-at`. */
+  wordStart: number | null;
+  isCode: boolean;
+  reverse: boolean;
+  blind: boolean;
+  /** Untyped characters are invisible (memory challenges). */
+  hideUntyped: boolean;
+  layout: TestDisplay["layout"];
+}
+
+const Word = memo(function Word({
+  word,
+  current,
+  currentRef,
+  caretChar,
+  isLast,
+  composition,
+  wordStart,
+  isCode,
+  reverse,
+  blind,
+  hideUntyped,
+  layout,
+}: WordProps) {
+  const stateClass = (state: CharState) => {
+    if (hideUntyped && (state === "untyped" || state === "missed")) return "text-transparent";
+    return (blind ? BLIND_CLASS : STATE_CLASS)[state];
+  };
+  const typingOrder = word.chars;
+  const shown = reverse ? [...typingOrder].reverse() : typingOrder;
+  const caretAt =
+    caretChar >= 0 && caretChar < typingOrder.length
+      ? reverse
+        ? typingOrder.length - 1 - caretChar
+        : caretChar
+      : -1;
+  const caretOnSeparator = current && caretChar >= typingOrder.length;
+  const committedWrong = word.committed && !word.correct && !blind;
+  const preview: ReactNode =
+    composition && current ? <span className="text-fg-muted underline">{composition}</span> : null;
+
+  return (
+    <span>
+      {isCode && word.indent && <span aria-hidden="true">{word.indent}</span>}
+      <span
+        ref={current ? currentRef : undefined}
+        data-current={current ? "" : undefined}
+        className={cx(
+          "rounded-[0.2em]",
+          !isCode && "inline-block",
+          committedWrong &&
+            "underline decoration-error/70 decoration-wavy decoration-1 underline-offset-[0.35em]",
+        )}
+      >
+        {shown.map((char, position) => (
+          <span
+            key={position}
+            data-at={
+              wordStart === null
+                ? undefined
+                : wordStart + (reverse ? typingOrder.length - 1 - position : position)
+            }
+            data-state={char.state}
+            data-caret={position === caretAt ? "" : undefined}
+            className={stateClass(char.state)}
+          >
+            {position === caretAt && preview}
+            {char.char}
+          </span>
+        ))}
+      </span>
+      {!isLast && (
+        <Separator
+          at={wordStart === null ? undefined : wordStart + typingOrder.length}
+          kind={word.separator}
+          layout={layout}
+          caret={caretOnSeparator}
+          preview={caretOnSeparator ? preview : null}
+        />
+      )}
+      {isLast && caretOnSeparator && <span data-caret="">{preview}&nbsp;</span>}
+    </span>
+  );
+});
 
 function Separator({
   at: position,

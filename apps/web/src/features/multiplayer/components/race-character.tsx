@@ -237,7 +237,8 @@ export function RaceCharacterFigure({
   const style = {
     "--c-main": `oklch(0.64 0.16 ${String(hue)})`,
     "--c-dark": `oklch(0.42 0.12 ${String(hue)})`,
-    "--cycle": `${strideSeconds(wpm).toFixed(2)}s`,
+    // Sprint: a quicker stride than the speed alone gives.
+    "--cycle": `${(strideSeconds(wpm) * (animation === "sprint" ? 0.72 : 1)).toFixed(2)}s`,
     width: `${String(size)}rem`,
     height: `${String(size)}rem`,
   } as CSSProperties;

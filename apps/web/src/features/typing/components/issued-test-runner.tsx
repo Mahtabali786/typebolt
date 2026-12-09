@@ -7,12 +7,13 @@ import { cx } from "@/lib/cx";
 
 import { useResultSaving, type SavingState } from "../hooks/use-result-saving";
 import { useTypingInput } from "../hooks/use-typing-input";
+import { BackgroundEffect } from "./background-effect";
 import { useTypingPreferences } from "../hooks/use-typing-preferences";
 import { TYPING_FONT_VARIABLES } from "../lib/fonts";
 import { useMotion } from "../lib/motion";
 import { useTypingSession } from "../hooks/use-typing-session";
 import { TypingSession } from "../lib/typing-session";
-import { GridBoard } from "./grid-board";
+import { GridBoard, keyPressOf } from "./grid-board";
 import { ResultView } from "./result-view";
 import { TypingSurface, type GhostCursor } from "./typing-surface";
 
@@ -70,7 +71,7 @@ export function IssuedTestRunner({
   const { preferences } = useTypingPreferences();
   // Races, exams and challenges keep their page's colours but use the player's text,
   // caret and motion settings.
-  const motion = useMotion(preferences.display.motion);
+  const motion = useMotion(preferences.display);
   const input = useRef<HTMLTextAreaElement>(null);
   const [composition, setComposition] = useState<string | null>(null);
   const [focused, setFocused] = useState(false);
@@ -143,6 +144,7 @@ export function IssuedTestRunner({
             onNext={onNext}
             nextLabel={nextLabel}
             saving={saving}
+            particles={preferences.display.particleEffects}
           />
         )}
       </div>
@@ -199,12 +201,19 @@ export function IssuedTestRunner({
       <div
         // The font variables live on the typing test's stage; races and exams have no stage,
         // so without them every downloadable font fell back to the page's sans-serif.
-        className={cx("relative cursor-text", TYPING_FONT_VARIABLES)}
+        className={cx("relative isolate cursor-text rounded-2xl", TYPING_FONT_VARIABLES)}
         onClick={() => {
           input.current?.focus();
         }}
       >
+        <BackgroundEffect
+          effect={preferences.display.backgroundEffect}
+          motion={preferences.display.motion}
+          still={motion === null}
+          particles={preferences.display.particleEffects}
+        />
         <textarea
+          data-typing-input
           ref={input}
           aria-label={inputLabel}
           autoFocus
@@ -231,6 +240,7 @@ export function IssuedTestRunner({
             motion={motion}
             composition={composition}
             ghosts={ghosts}
+            effects={ghosts !== undefined}
           />
         </div>
         {!focused && (
@@ -250,22 +260,24 @@ export function IssuedTestRunner({
         {notice}
       </p>
 
-      <div className="hidden justify-center md:flex">
-        <GridBoard
-          mode={preferences.boardMode}
-          layout={preferences.keyboardLayout}
-          nextChar={finished ? null : nextChar}
-          keyStats={
-            preferences.boardMode === "HEAT" && session.engine.status !== "idle"
-              ? session.liveKeyStats()
-              : undefined
-          }
-          showNumberRow
-          numpad={numpad}
-          fingerColors={preferences.display.fingerColors}
-          motion={motion?.key ?? null}
-        />
-      </div>
+      {preferences.display.showKeyboard && (
+        <div className="hidden justify-center md:flex">
+          <GridBoard
+            mode={preferences.boardMode}
+            layout={preferences.keyboardLayout}
+            nextChar={finished ? null : nextChar}
+            keyStats={
+              preferences.boardMode === "HEAT" && session.engine.status !== "idle"
+                ? session.liveKeyStats()
+                : undefined
+            }
+            numpad={numpad}
+            fingerColors={preferences.display.fingerColors}
+            motion={motion?.key ?? null}
+            keyPress={keyPressOf(preferences.display, motion !== null)}
+          />
+        </div>
+      )}
     </div>
   );
 }

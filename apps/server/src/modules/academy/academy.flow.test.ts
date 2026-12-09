@@ -68,7 +68,13 @@ async function submit(
   seed: number,
   options: { step?: number; typoEvery?: number } = {},
 ) {
-  // Backdated so the simulated typing fits inside the time since issue.
+  // Backdated so the simulated typing fits inside the time since issue, then put back: the
+  // daily exam limit counts sittings started since UTC midnight, and a sitting left 20
+  // minutes in the past would count as yesterday's in the first 20 minutes of a day.
+  const { startedAt: issuedAt } = await prisma.typingAttempt.findUniqueOrThrow({
+    where: { id: attemptId },
+    select: { startedAt: true },
+  });
   await prisma.typingAttempt.update({
     where: { id: attemptId },
     data: { startedAt: new Date(Date.now() - 20 * 60_000) },
@@ -77,7 +83,9 @@ async function submit(
     events: play(setup, seed, options),
     flags: [],
   });
-  return read(response, submittedTestSchema);
+  const submitted = await read(response, submittedTestSchema);
+  await prisma.typingAttempt.update({ where: { id: attemptId }, data: { startedAt: issuedAt } });
+  return submitted;
 }
 
 const slug = (name: string) => `${name}-${run}`;

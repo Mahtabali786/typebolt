@@ -12,6 +12,12 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@fontsource/commit-mono": "^5.3.1",
+    "@fontsource/monaspace-argon": "^5.3.1",
+    "@fontsource/monaspace-krypton": "^5.3.1",
+    "@fontsource/monaspace-neon": "^5.3.1",
+    "@fontsource/monaspace-radon": "^5.3.1",
+    "@fontsource/monaspace-xenon": "^5.3.1",
     "@tanstack/react-query": "^5.108.6",
     "@typinglab/shared": "*",
     "gsap": "^3.15.1",

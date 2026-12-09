@@ -61,9 +61,11 @@
  * Typing test themes (Settings → Typing → Theme). Each overrides the design tokens inside
  * the test's stage only; components keep using the semantic names, so everything in the
  * stage (text, caret, stats, keyboard guide, results) follows the theme. "app" sets nothing
- * and follows the site's light or dark theme.
+ * and follows the site's light or dark theme. On the typing test page the theme is also set on
+ * <html> (`:root[...]`, which outranks the site themes), so the whole page matches the test.
  */
-[data-typing-theme="ocean"] {
+[data-typing-theme="ocean"],
+:root[data-typing-theme="ocean"] {
   --tl-bg: #e8f2fa;
   --tl-surface: #ffffff;
   --tl-surface-muted: #d9e9f5;
@@ -79,7 +81,8 @@
   --tl-warning: #b86e00;
   --tl-chart-raw: #0e9f8e;
 }
-[data-typing-theme="sunset"] {
+[data-typing-theme="sunset"],
+:root[data-typing-theme="sunset"] {
   --tl-bg: #fdf0e6;
   --tl-surface: #fffaf5;
   --tl-surface-muted: #f9e2d2;
@@ -95,7 +98,8 @@
   --tl-warning: #a86200;
   --tl-chart-raw: #7c4dbd;
 }
-[data-typing-theme="forest"] {
+[data-typing-theme="forest"],
+:root[data-typing-theme="forest"] {
   --tl-bg: #ebf3e4;
   --tl-surface: #fbfdf8;
   --tl-surface-muted: #dcead0;
@@ -111,7 +115,8 @@
   --tl-warning: #9a6200;
   --tl-chart-raw: #1f6f9a;
 }
-[data-typing-theme="mono"] {
+[data-typing-theme="mono"],
+:root[data-typing-theme="mono"] {
   --tl-bg: #f1efe8;
   --tl-surface: #ffffff;
   --tl-surface-muted: #e6e4dc;
@@ -127,7 +132,8 @@
   --tl-warning: #8a5a00;
   --tl-chart-raw: #6b6a64;
 }
-[data-typing-theme="night"] {
+[data-typing-theme="night"],
+:root[data-typing-theme="night"] {
   color-scheme: dark;
   --tl-bg: #14131f;
   --tl-surface: #1d1b2c;
@@ -144,7 +150,8 @@
   --tl-warning: #f0b44c;
   --tl-chart-raw: #4fc3d1;
 }
-[data-typing-theme="contrast"] {
+[data-typing-theme="contrast"],
+:root[data-typing-theme="contrast"] {
   color-scheme: dark;
   --tl-bg: #000000;
   --tl-surface: #0a0a0a;
@@ -199,6 +206,21 @@
 }
 .tl-caret[data-fx="thin"] {
   opacity: 0.9;
+}
+
+/* Soft glow: a diffused halo, no flicker. */
+.tl-caret[data-fx="soft-glow"] {
+  box-shadow: 0 0 10px color-mix(in srgb, var(--tl-accent) 55%, transparent);
+}
+.tl-caret[data-fx="soft-glow"]::after {
+  content: "";
+  inset: -8px -10px;
+  border-radius: 999px;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--tl-accent) 22%, transparent),
+    transparent
+  );
 }
 
 .tl-caret[data-fx="pulse"]::after {
@@ -1034,5 +1056,137 @@
 
   :focus-visible {
     @apply outline-2 outline-offset-2 outline-accent;
+  }
+
+  /*
+   * Scrollbars everywhere: thin, light and in the theme's own muted ink, on a clear track.
+   * Chromium and Safari take the ::-webkit-scrollbar rules (which allow a narrower bar than
+   * scrollbar-width: thin); Firefox, which has no such selector, the standard properties.
+   */
+  :root {
+    --scrollbar-thumb: color-mix(in oklab, var(--color-fg-muted) 32%, transparent);
+    --scrollbar-thumb-hover: color-mix(in oklab, var(--color-fg-muted) 55%, transparent);
+  }
+
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--scrollbar-thumb-hover);
+  }
+  ::-webkit-scrollbar-button {
+    display: none;
+  }
+
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--scrollbar-thumb) transparent;
+    }
+  }
+}
+
+/* Caret pulse (Settings → Motion → Caret): a gentle breathing instead of a blink. */
+@keyframes tl-caret-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+/* Sprint (race movement): racers lean further into the run. */
+.rc[data-pose="run"][data-anim="sprint"] .rc-lean {
+  transform: rotate(13deg);
+}
+
+/*
+ * Background effects behind a test (background-effect.tsx): rising particles, an ambient
+ * glow, Cyber's scan lines. Transform and opacity only; still with motion off or reduced.
+ */
+.tl-bg {
+  container-type: size;
+}
+.tl-bg-dot {
+  position: absolute;
+  top: 100%;
+  border-radius: 9999px;
+  background: var(--tl-accent);
+  opacity: 0;
+  animation: tl-bg-rise var(--d) linear infinite;
+  animation-delay: var(--delay);
+  will-change: transform, opacity;
+}
+.tl-bg-glow {
+  position: absolute;
+  width: 60%;
+  aspect-ratio: 1;
+  border-radius: 9999px;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--tl-accent) 14%, transparent),
+    transparent
+  );
+  animation: tl-bg-drift 14s ease-in-out infinite alternate;
+}
+.tl-bg-scan {
+  position: absolute;
+  inset: -4px 0 0;
+  background: repeating-linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--tl-accent) 6%, transparent) 0 1px,
+    transparent 1px 4px
+  );
+  animation: tl-bg-scan 0.9s linear infinite;
+}
+.tl-bg[data-still] * {
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tl-bg * {
+    animation: none !important;
+  }
+  .tl-bg-dot {
+    display: none;
+  }
+}
+@keyframes tl-bg-rise {
+  0% {
+    transform: translate3d(0, 0, 0);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.35;
+  }
+  85% {
+    opacity: 0.2;
+  }
+  100% {
+    transform: translate3d(var(--drift), calc(-100cqh - 12px), 0);
+    opacity: 0;
+  }
+}
+@keyframes tl-bg-drift {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(8%, 6%, 0) scale(1.15);
+  }
+}
+@keyframes tl-bg-scan {
+  to {
+    transform: translateY(4px);
   }
 }

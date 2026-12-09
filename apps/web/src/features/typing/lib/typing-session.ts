@@ -32,6 +32,7 @@ export class TypingSession {
   private readonly listeners = new Set<() => void>();
   private timer: ReturnType<typeof setInterval> | undefined;
   private snapshotCache: EngineSnapshot;
+  private textCache: EngineSnapshot;
   private resultCache: TypingResult | null = null;
   private streakCount = 0;
   readonly flags = new Set<InputFlag>();
@@ -43,6 +44,7 @@ export class TypingSession {
     this.tickMs = options.tickMs ?? 100;
     this.topUp();
     this.snapshotCache = this.engine.snapshot(this.now());
+    this.textCache = this.snapshotCache;
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -53,6 +55,13 @@ export class TypingSession {
   };
 
   getSnapshot = (): EngineSnapshot => this.snapshotCache;
+
+  /**
+   * The snapshot as of the last keystroke or status change: the same object between clock
+   * ticks. The text, keyboard and page render from this, so the ten ticks a second re-render
+   * only what shows the clock (stats, progress), not the whole test.
+   */
+  getTextSnapshot = (): EngineSnapshot => this.textCache;
 
   get result(): TypingResult | null {
     return this.resultCache;
@@ -106,27 +115,41 @@ export class TypingSession {
   private topUp(): void {
     if (!this.moreText) return;
     for (let batch = 0; batch < 10 && this.engine.status !== "finished"; batch++) {
-      const snapshot = this.engine.snapshot(this.now());
-      if (snapshot.words.length - snapshot.cursor.word >= LOOKAHEAD_WORDS) return;
+      if (this.engine.wordsAhead >= LOOKAHEAD_WORDS) return;
       if (!this.engine.appendText(this.moreText()).accepted) return;
     }
   }
 
-  private refresh(beforeNotify?: (snapshot: EngineSnapshot) => void): void {
+  /**
+   * A new snapshot for listeners. On a clock tick nothing typed has changed, so while the
+   * test keeps its status the snapshot keeps the previous `words` and `cursor` objects: the
+   * text (memoised on them) doesn't re-render ten times a second, only the clock and stats.
+   */
+  private refresh(beforeNotify?: (snapshot: EngineSnapshot) => void, tick = false): void {
     const now = this.now();
     this.engine.tick(now);
     if (this.engine.status === "running") this.startTimer();
     else this.stopTimer();
     if (this.engine.status === "finished" && !this.resultCache)
       this.resultCache = this.engine.result();
-    this.snapshotCache = this.engine.snapshot(now);
+    const previous = this.snapshotCache;
+    const next = this.engine.snapshot(now);
+    this.snapshotCache =
+      tick && next.status === previous.status
+        ? { ...next, words: previous.words, cursor: previous.cursor }
+        : {
+            ...next,
+            words: keepUnchanged(previous.words, next.words),
+            cursor: sameCursor(previous.cursor, next.cursor),
+          };
+    if (!tick || next.status !== previous.status) this.textCache = this.snapshotCache;
     beforeNotify?.(this.snapshotCache);
     for (const listener of this.listeners) listener();
   }
 
   private startTimer(): void {
     this.timer ??= setInterval(() => {
-      this.refresh();
+      this.refresh(undefined, true);
     }, this.tickMs);
   }
 
@@ -134,4 +157,47 @@ export class TypingSession {
     if (this.timer !== undefined) clearInterval(this.timer);
     this.timer = undefined;
   }
+}
+
+type WordView = EngineSnapshot["words"][number];
+
+/**
+ * The new words, with each word that hasn't changed replaced by its previous object. A
+ * keystroke changes one word; keeping the rest identical lets the text re-render only that
+ * word instead of every word on screen.
+ */
+function keepUnchanged(previous: readonly WordView[], next: WordView[]): WordView[] {
+  if (previous === next) return next;
+  let changed = previous.length !== next.length;
+  const words = next.map((word, index) => {
+    const old = previous[index];
+    if (old && sameWord(old, word)) return old;
+    changed = true;
+    return word;
+  });
+  return changed ? words : (previous as WordView[]);
+}
+
+function sameWord(a: WordView, b: WordView): boolean {
+  if (
+    a.committed !== b.committed ||
+    a.correct !== b.correct ||
+    a.separator !== b.separator ||
+    a.indent !== b.indent ||
+    a.chars.length !== b.chars.length
+  )
+    return false;
+  for (let index = 0; index < a.chars.length; index++) {
+    const x = a.chars[index];
+    const y = b.chars[index];
+    if (x?.char !== y?.char || x?.state !== y?.state) return false;
+  }
+  return true;
+}
+
+function sameCursor(
+  a: EngineSnapshot["cursor"],
+  b: EngineSnapshot["cursor"],
+): EngineSnapshot["cursor"] {
+  return a.word === b.word && a.char === b.char ? a : b;
 }

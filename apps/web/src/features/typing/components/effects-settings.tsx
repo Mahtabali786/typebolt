@@ -9,13 +9,13 @@ import {
   type TypingDisplay,
   type TypingEffect,
 } from "@typinglab/shared";
-import { gsap } from "gsap";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { Toggle } from "@/components/ui/toggle";
 import { cx } from "@/lib/cx";
 
-import { MOTION_PRESETS, useReducedMotion } from "../lib/motion";
+import { animateCorrect } from "../lib/char-motion";
+import { useMotion, useReducedMotion } from "../lib/motion";
 import {
   EffectsEngine,
   effectDuration,
@@ -33,12 +33,19 @@ import { LookRow, SettledSlider, type LookSectionProps } from "./look-settings";
  */
 
 export const TYPING_EFFECT_INFO: Record<TypingEffect, string> = {
-  "particle-dissolve": "Particle dissolve",
+  "fade-out": "Fade out",
+  "scale-down": "Scale down",
+  "blur-away": "Blur away",
+  "slide-up": "Slide up",
+  "slide-down": "Slide down",
+  dissolve: "Dissolve",
+  "particle-dissolve": "Particle disappear",
+  "soft-pop": "Soft pop",
+  glitch: "Digital glitch",
+  "shrink-fade": "Shrink away",
   "mini-explosion": "Mini explosion",
   "smoke-fade": "Smoke fade",
-  glitch: "Glitch",
   "liquid-splash": "Liquid splash",
-  "shrink-fade": "Shrink & fade",
   "fold-collapse": "Fold & collapse",
   "fly-away": "Speed fly away",
   "magnetic-pull": "Magnetic pull",
@@ -47,7 +54,6 @@ export const TYPING_EFFECT_INFO: Record<TypingEffect, string> = {
 };
 
 const KEYSTROKE_LABEL: Record<KeystrokeEffect, string> = {
-  pop: "Pop",
   bounce: "Key press bounce",
   wave: "Wave",
   glow: "Glow pulse",
@@ -210,7 +216,7 @@ function LivePreview({ display, mode }: { display: TypingDisplay; mode: EffectMo
   const letters = useRef<(HTMLSpanElement | null)[]>([]);
   const { canvas, engine } = useEngine(mode !== "off");
   const [typed, setTyped] = useState(0);
-  const pace = display.typingEffectSpeed / 100;
+  const motion = useMotion(display);
 
   useEffect(() => {
     if (mode === "off") return;
@@ -233,22 +239,12 @@ function LivePreview({ display, mode }: { display: TypingDisplay; mode: EffectMo
       index: typed,
       toward: letters.current[typed] ?? null,
     });
-    if (mode === "full" && display.keystrokeEffect === "pop") {
-      const pop = MOTION_PRESETS.playful.pop;
-      if (pop) {
-        gsap.fromTo(
-          element,
-          { display: "inline-block", y: pop.y, scale: pop.scale },
-          {
-            y: 0,
-            scale: 1,
-            duration: pop.duration / pace,
-            ease: pop.ease,
-            clearProps: "display,transform",
-            overwrite: true,
-          },
-        );
-      }
+    // The character lands with the Motion settings' animation, as in the test.
+    if (motion) {
+      animateCorrect(element, display.correctAnimation, motion, {
+        em: parseFloat(getComputedStyle(element).fontSize) || 20,
+        effectsFade: mode === "full",
+      });
     }
     // Only a new letter plays; settings changes apply from the next one.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -321,8 +317,8 @@ export function EffectsSection({ value, update }: LookSectionProps) {
               <LivePreview display={display} mode={mode} />
               {mode === "gentle" && (
                 <p className="text-xs text-fg-muted">
-                  {display.gentleEffects
-                    ? "Gentle effects are on"
+                  {display.reducedMotion
+                    ? "Reduced motion is on"
                     : "Your system asks for reduced motion"}
                   : characters fade where they are, without movement or particles.
                 </p>
@@ -482,15 +478,15 @@ export function EffectsSection({ value, update }: LookSectionProps) {
             />
           </LookRow>
           <LookRow
-            label="Gentle effects (reduced motion)"
-            hint="Characters fade softly in place: no movement, particles or keystroke motion. Always on when your system asks for reduced motion."
+            label="Reduced motion"
+            hint="Characters fade softly in place: no movement, particles or keystroke motion. The same switch as in Motion; always on when your system asks for reduced motion."
           >
             <Toggle
-              label="Gentle effects"
-              checked={display.gentleEffects || reduced}
+              label="Reduced motion"
+              checked={display.reducedMotion || reduced}
               disabled={reduced}
-              onChange={(gentleEffects) => {
-                set({ gentleEffects });
+              onChange={(reducedMotion) => {
+                set({ reducedMotion });
               }}
             />
           </LookRow>
@@ -512,7 +508,6 @@ export function EffectsSection({ value, update }: LookSectionProps) {
               onClick={() => {
                 set({
                   ...EFFECT_PRESETS[1]?.fields,
-                  gentleEffects: d.gentleEffects,
                   rivalEffects: d.rivalEffects,
                 });
               }}

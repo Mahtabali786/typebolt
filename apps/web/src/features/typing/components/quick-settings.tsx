@@ -2,33 +2,42 @@
 
 import { KEYBOARD_LAYOUTS, type BoardMode, type KeyboardLayout } from "@typinglab/shared";
 import { gsap } from "gsap";
-import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import {
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import {
+  LightModeControl,
+  useLightModeHint,
+} from "@/features/appearance/components/light-mode-setting";
 import { Select } from "@/components/ui/select";
 import { Toggle } from "@/components/ui/toggle";
 import { cx } from "@/lib/cx";
 
 import type { TypingPreferences, TypingPreferencesPatch } from "../hooks/use-typing-preferences";
 import { useMotion } from "../lib/motion";
-import { playKeySound, SOUND_STYLES, type SoundStyle } from "../lib/sound";
 import {
   CaretSection,
   FontSection,
   LookRow as Row,
-  MotionSection,
   RaceSection,
   StatsSection,
   ThemeSection,
 } from "./look-settings";
-import { EffectsSection } from "./effects-settings";
+import { MotionSection } from "./motion-settings";
+import { SoundSettingsPanel } from "./sound-settings";
 
 export const SETTINGS_TABS = [
   "theme",
   "font",
   "caret",
   "motion",
-  "effects",
   "race",
   "display",
   "sound",
@@ -41,7 +50,6 @@ const TAB_LABEL: Record<SettingsTab, string> = {
   font: "Font",
   caret: "Caret",
   motion: "Motion",
-  effects: "Effects",
   race: "Race",
   display: "Display",
   sound: "Sound",
@@ -62,12 +70,6 @@ const LAYOUT_LABEL: Record<KeyboardLayout, string> = {
   dvorak: "Dvorak",
   colemak: "Colemak",
 };
-const SOUND_LABEL: Record<SoundStyle, string> = {
-  click: "Click",
-  soft: "Soft",
-  typewriter: "Typewriter",
-};
-
 export interface QuickSettingsProps {
   /** The open tab, or null when closed. */
   tab: SettingsTab | null;
@@ -82,7 +84,7 @@ export interface QuickSettingsProps {
  * Test settings in a tabbed pop-up (Esc). Native <dialog> provides focus trapping and Esc
  * to close. It sits inside the test's themed stage, so theme and font choices preview live.
  */
-export function QuickSettings({
+export const QuickSettings = memo(function QuickSettings({
   tab,
   onTabChange,
   onClose,
@@ -90,10 +92,11 @@ export function QuickSettings({
   update,
   signedIn,
 }: QuickSettingsProps) {
+  const lightHint = useLightModeHint();
   const dialog = useRef<HTMLDialogElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const tabs = useRef<(HTMLButtonElement | null)[]>([]);
-  const motion = useMotion(preferences.display.motion);
+  const motion = useMotion(preferences.display);
   const open = tab !== null;
 
   useEffect(() => {
@@ -154,12 +157,14 @@ export function QuickSettings({
     font: <FontSection value={look} update={update} />,
     caret: <CaretSection value={look} update={update} />,
     motion: <MotionSection value={look} update={update} />,
-    effects: <EffectsSection value={look} update={update} />,
     race: <RaceSection value={look} update={update} />,
     display: (
       <>
         <StatsSection value={look} update={update} />
         <div className="divide-y divide-border border-t border-border">
+          <Row label="Light mode" hint={lightHint}>
+            <LightModeControl />
+          </Row>
           <Row label="Keyboard guide" hint="Guide shows the next key and finger.">
             <SegmentedControl
               label="Keyboard guide mode"
@@ -187,70 +192,16 @@ export function QuickSettings({
       </>
     ),
     sound: (
-      <div className="divide-y divide-border">
-        <Row label="Sound on keypress">
-          <Toggle
-            label="Sound on keypress"
-            checked={preferences.soundOnKeypress}
-            onChange={(soundOnKeypress) => {
-              update({ soundOnKeypress });
-            }}
-          />
-        </Row>
-        {preferences.soundOnKeypress && (
-          <>
-            <Row label="Sound">
-              <SegmentedControl
-                label="Sound style"
-                options={SOUND_STYLES.map((style) => ({
-                  value: style,
-                  label: SOUND_LABEL[style],
-                }))}
-                value={preferences.soundStyle}
-                onChange={(soundStyle) => {
-                  update({ soundStyle });
-                  playKeySound(false, {
-                    style: soundStyle,
-                    volume: preferences.soundVolume,
-                    errorSound: false,
-                  });
-                }}
-              />
-            </Row>
-            <Row label="Volume">
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                aria-label="Sound volume"
-                value={preferences.soundVolume}
-                onChange={(event) => {
-                  update({ soundVolume: Number(event.target.value) });
-                }}
-                onPointerUp={() => {
-                  playKeySound(false, {
-                    style: preferences.soundStyle,
-                    volume: preferences.soundVolume,
-                    errorSound: false,
-                  });
-                }}
-                className="w-40 accent-(--color-accent)"
-              />
-            </Row>
-            <Row label="Error sound" hint="A lower tone when you make a mistake.">
-              <Toggle
-                label="Error sound"
-                checked={preferences.errorSound}
-                onChange={(errorSound) => {
-                  update({ errorSound });
-                }}
-              />
-            </Row>
-          </>
-        )}
-        <p className="pt-3 text-xs text-fg-muted">Sound style and volume stay on this device.</p>
-      </div>
+      <SoundSettingsPanel
+        enabled={preferences.soundOnKeypress}
+        onEnabled={(soundOnKeypress) => {
+          update({ soundOnKeypress });
+        }}
+        sound={preferences.sound}
+        update={(sound) => {
+          update({ sound });
+        }}
+      />
     ),
     behaviour: (
       <div className="divide-y divide-border">
@@ -272,7 +223,10 @@ export function QuickSettings({
             }}
           />
         </Row>
-        <Row label="Focus mode" hint="Menus and buttons fade away while you type.">
+        <Row
+          label="Focus mode"
+          hint="Everything but the text and live stats fades out while you type. Move the mouse to bring it back."
+        >
           <Toggle
             label="Focus mode"
             checked={preferences.hideUiWhileTyping}
@@ -363,4 +317,4 @@ export function QuickSettings({
       </div>
     </dialog>
   );
-}
+});

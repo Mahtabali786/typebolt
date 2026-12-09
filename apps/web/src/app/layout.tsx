@@ -9,6 +9,7 @@ import { AppProviders } from "@/providers/app-providers";
 import { themeInitScript } from "@/providers/theme-sync";
 
 import "./globals.css";
+import "./appearance.css";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
 const jetBrainsMono = JetBrains_Mono({

@@ -1,15 +1,40 @@
 "use client";
 
+import { APP_THEME_SCHEME } from "@typinglab/shared";
 import { useEffect } from "react";
 
-import { usePreferencesStore, type Theme } from "@/stores/preferences-store";
+import { TYPING_THEME_SCHEME } from "@/features/typing/lib/themes";
+import { APPEARANCE_STORAGE_KEY, useAppearanceStore } from "@/stores/appearance-store";
+import {
+  PREFERENCES_STORAGE_KEY,
+  usePreferencesStore,
+  type Theme,
+} from "@/stores/preferences-store";
 
 const DARK_QUERY = "(prefers-color-scheme: dark)";
 
+/**
+ * Light or dark, and the site theme. A named theme (Settings → Appearance) decides light or
+ * dark itself; the default theme follows the Light/Dark/System choice. On the typing test
+ * page a test theme other than "Site default" takes over the whole page, so the test and
+ * everything around it share one palette.
+ */
 function applyTheme(theme: Theme): void {
-  const dark = theme === "dark" || (theme === "system" && matchMedia(DARK_QUERY).matches);
-  document.documentElement.classList.toggle("dark", dark);
-  document.documentElement.style.colorScheme = dark ? "dark" : "light";
+  const { appearance, testPage, testTheme } = useAppearanceStore.getState();
+  const appTheme = appearance.theme;
+  const pageTheme = testPage && testTheme.theme !== "app" ? testTheme.theme : null;
+  const root = document.documentElement;
+  const dark = pageTheme
+    ? TYPING_THEME_SCHEME[pageTheme] === "dark"
+    : appTheme !== "default"
+      ? APP_THEME_SCHEME[appTheme] === "dark"
+      : theme === "dark" || (theme === "system" && matchMedia(DARK_QUERY).matches);
+  root.classList.toggle("dark", dark);
+  root.style.colorScheme = dark ? "dark" : "light";
+  if (appTheme === "default") delete root.dataset.appTheme;
+  else root.dataset.appTheme = appTheme;
+  if (pageTheme) root.dataset.typingTheme = pageTheme;
+  else delete root.dataset.typingTheme;
 }
 
 /**
@@ -42,11 +67,21 @@ export function ThemeSync() {
     const unsubscribe = usePreferencesStore.subscribe((state, previous) => {
       if (state.theme !== previous.theme) sync(state.theme);
     });
+    const unsubscribeAppearance = useAppearanceStore.subscribe((state, previous) => {
+      if (
+        state.appearance.theme !== previous.appearance.theme ||
+        state.testPage !== previous.testPage ||
+        state.testTheme.theme !== previous.testTheme.theme
+      ) {
+        sync(usePreferencesStore.getState().theme);
+      }
+    });
     void usePreferencesStore.persist.rehydrate();
 
     return () => {
       stopHydrationListener();
       unsubscribe();
+      unsubscribeAppearance();
       stopWatchingSystem();
     };
   }, []);
@@ -54,8 +89,12 @@ export function ThemeSync() {
   return null;
 }
 
+const SCHEMES = JSON.stringify(APP_THEME_SCHEME);
+const TEST_SCHEMES = JSON.stringify(TYPING_THEME_SCHEME);
+
 /**
- * Inline script that applies the theme before first paint (avoids a light/dark flash).
- * Dependency-free because it runs before React; reads the same storage key as the store.
+ * Inline script that applies the theme before first paint (avoids a light/dark flash, and a
+ * flash of the default theme before the appearance settings load, and of the site theme before the typing test's theme on the test page). Dependency-free because
+ * it runs before React; reads the same storage keys as the stores.
  */
-export const themeInitScript = `(function(){try{var s=JSON.parse(localStorage.getItem("typinglab:preferences")||"{}");var t=(s.state&&s.state.theme)||"system";var d=t==="dark"||(t==="system"&&matchMedia("${DARK_QUERY}").matches);var e=document.documentElement;e.classList.toggle("dark",d);e.style.colorScheme=d?"dark":"light"}catch(_){}})();`;
+export const themeInitScript = `(function(){try{var e=document.documentElement;var s=JSON.parse(localStorage.getItem("${PREFERENCES_STORAGE_KEY}")||"{}");var t=(s.state&&s.state.theme)||"system";var d=t==="dark"||(t==="system"&&matchMedia("${DARK_QUERY}").matches);var a=JSON.parse(localStorage.getItem("${APPEARANCE_STORAGE_KEY}")||"{}");var p=(a.state&&a.state.appearance)||{};var m=${SCHEMES};if(p.theme&&m[p.theme]){e.dataset.appTheme=p.theme;d=m[p.theme]==="dark"}var c=p.accent;var q=(a.state&&a.state.testTheme)||{};var n=${TEST_SCHEMES};if(location.pathname==="/typing-test"){if(n[q.theme]){e.dataset.typingTheme=q.theme;d=n[q.theme]==="dark";c=null}if(q.accent)c=q.accent}if(typeof c==="string"&&/^#[0-9a-f]{6}$/i.test(c)){e.style.setProperty("--tl-accent",c)}e.classList.toggle("dark",d);e.style.colorScheme=d?"dark":"light"}catch(_){}})();`;

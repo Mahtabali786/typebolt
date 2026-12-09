@@ -7,6 +7,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 
 import type { SavingState } from "../hooks/use-result-saving";
+import { confetti } from "../lib/confetti";
 import { weakestKeys } from "../lib/insights";
 import type { MotionPreset } from "../lib/motion";
 import { GridBoard } from "./grid-board";
@@ -35,44 +36,8 @@ export interface ResultViewProps {
   nextLabel?: string;
   /** Reveal animation (null or absent: none). */
   motion?: MotionPreset | null;
-}
-
-const CONFETTI_COLOURS = ["#f4c0d1", "#fac775", "#9fe1cb", "#b5d4f4", "#cecbf6", "#c0dd97"];
-
-/** A short burst of confetti from an element (decorative; removed when done). */
-function celebrate(origin: HTMLElement) {
-  const pieces = Array.from({ length: 48 }, (_, index) => {
-    const piece = document.createElement("span");
-    piece.setAttribute("aria-hidden", "true");
-    piece.style.cssText = `position:absolute;left:50%;top:40%;width:8px;height:${String(
-      6 + (index % 3) * 3,
-    )}px;border-radius:2px;pointer-events:none;background:${
-      CONFETTI_COLOURS[index % CONFETTI_COLOURS.length] ?? "#fac775"
-    }`;
-    origin.appendChild(piece);
-    return piece;
-  });
-  const timeline = gsap.timeline({
-    onComplete: () => {
-      for (const piece of pieces) piece.remove();
-    },
-  });
-  pieces.forEach((piece, index) => {
-    const angle = (index / pieces.length) * Math.PI * 2;
-    const reach = 90 + ((index * 37) % 120);
-    timeline.to(
-      piece,
-      {
-        x: Math.cos(angle) * reach,
-        y: Math.sin(angle) * reach - 40,
-        rotation: (index * 47) % 360,
-        duration: 0.7,
-        ease: "power3.out",
-      },
-      0,
-    );
-    timeline.to(piece, { y: "+=120", opacity: 0, duration: 0.9, ease: "power1.in" }, 0.6);
-  });
+  /** Confetti for a new best (Settings → Motion → Particle effects). */
+  particles?: boolean;
 }
 
 /** The result of one test: headline numbers, speed over time and where the errors were. */
@@ -85,6 +50,7 @@ export function ResultView({
   saving,
   nextLabel = "Next test",
   motion = null,
+  particles = true,
 }: ResultViewProps) {
   const [copied, setCopied] = useState(false);
   const root = useRef<HTMLElement>(null);
@@ -137,10 +103,11 @@ export function ResultView({
   // A new personal best gets confetti (once).
   const isBest = saving.status === "saved" && saving.submission.personalBest.isNew;
   useLayoutEffect(() => {
-    if (!isBest || !motion || celebrated.current || !headline.current?.parentElement) return;
+    if (!isBest || !motion || !particles || celebrated.current || !headline.current?.parentElement)
+      return;
     celebrated.current = true;
-    celebrate(headline.current.parentElement);
-  }, [isBest, motion]);
+    confetti(headline.current.parentElement);
+  }, [isBest, motion, particles]);
   const weak = weakestKeys(result.keyStats);
   const anyErrors = weak.some((key) => key.errorRate > 0);
   const slowest = Math.max(1, ...weak.map((key) => key.averageLatencyMs));

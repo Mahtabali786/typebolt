@@ -162,6 +162,11 @@ export class TypingEngine {
     return this.state;
   }
 
+  /** Words not yet reached, the current one included (cheap; no snapshot needed). */
+  get wordsAhead(): number {
+    return this.words.length - this.current;
+  }
+
   /** Accepted actions, in order. Feed to `scoreEvents` to reproduce this session. */
   get events(): readonly EngineEvent[] {
     return this.log;

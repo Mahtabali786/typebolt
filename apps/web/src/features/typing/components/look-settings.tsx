@@ -1,17 +1,18 @@
 "use client";
 
 import {
+  DEFAULT_TYPING_DISPLAY,
   TYPING_DISPLAY_LIMITS,
   TYPING_FONTS,
   TYPING_THEMES,
   type CaretBlink,
   type CaretEffect,
   type CaretStyle,
-  type MotionLevel,
   type RaceAnimation,
   type RaceCharacter,
   type TextWidth,
   type TypingDisplay,
+  type TypingFont,
 } from "@typinglab/shared";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
@@ -21,7 +22,7 @@ import { useAuth } from "@/features/auth/api";
 import { RaceCharacterFigure } from "@/features/multiplayer/components/race-character";
 import { cx } from "@/lib/cx";
 
-import { TYPING_FONT_INFO } from "../lib/fonts";
+import { FONT_GROUPS, TYPING_FONT_INFO, typingTextStyle } from "../lib/fonts";
 import { useMotion } from "../lib/motion";
 import { TYPING_THEME_INFO } from "../lib/themes";
 
@@ -54,7 +55,7 @@ export function LookRow({
   children,
 }: {
   label: string;
-  hint?: string;
+  hint?: string | undefined;
   children: ReactNode;
 }) {
   return (
@@ -234,34 +235,116 @@ const WIDTHS: readonly { value: TextWidth; label: string }[] = [
 export function FontSection({ value, update }: LookSectionProps) {
   const { display } = value;
   const limits = TYPING_DISPLAY_LIMITS;
+  // The font being tried: shown in the preview, applied only on "Use this font".
+  const [trying, setTrying] = useState<TypingFont | null>(null);
+  const shown = trying ?? display.font;
+  const shownInfo = TYPING_FONT_INFO[shown];
+  const typography = {
+    font: DEFAULT_TYPING_DISPLAY.font,
+    fontSize: DEFAULT_TYPING_DISPLAY.fontSize,
+    fontWeight: DEFAULT_TYPING_DISPLAY.fontWeight,
+    lineHeight: DEFAULT_TYPING_DISPLAY.lineHeight,
+    letterSpacing: DEFAULT_TYPING_DISPLAY.letterSpacing,
+    wordSpacing: DEFAULT_TYPING_DISPLAY.wordSpacing,
+  };
+  const isDefault = (Object.keys(typography) as (keyof typeof typography)[]).every(
+    (key) => display[key] === typography[key],
+  );
   return (
     <div className="flex flex-col gap-4">
-      <div role="radiogroup" aria-label="Font" className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-        {TYPING_FONTS.map((font) => {
-          const info = TYPING_FONT_INFO[font];
-          const selected = display.font === font;
+      {/* Live preview: the chosen size, weight and spacing, in the font being tried. */}
+      <div className="sticky top-0 z-10 rounded-2xl bg-surface p-4 shadow-sm ring-1 ring-border">
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-xs text-fg-muted">
+            <span className="font-medium text-fg">{shownInfo.label}</span>
+            {shownInfo.mono ? " · monospaced" : " · proportional"}
+            {trying && trying !== display.font ? " · preview" : ""}
+          </p>
+          {trying && trying !== display.font && (
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setTrying(null);
+                }}
+                className="rounded-full px-3 py-1 text-xs font-medium text-fg-muted ring-1 ring-border hover:text-fg"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  update({ display: { font: trying } });
+                  setTrying(null);
+                }}
+                className="rounded-full bg-accent px-3 py-1 text-xs font-medium text-accent-fg"
+              >
+                Use this font
+              </button>
+            </div>
+          )}
+        </div>
+        <p
+          aria-hidden="true"
+          className="mt-3 overflow-hidden text-fg"
+          style={{
+            ...typingTextStyle({ ...display, font: shown }),
+            fontSize: `clamp(15px, 4.5vw, ${String(display.fontSize)}px)`,
+            lineHeight: display.lineHeight,
+            maxHeight: `${String(display.lineHeight * 2)}em`,
+          }}
+        >
+          <span className="text-fg">the quick brown fox </span>
+          <span className="text-error underline">jumsp</span>
+          <span className="text-fg-subtle"> over the lazy dog 1234567890 {"{ } ( ) ; ="}</span>
+        </p>
+      </div>
+
+      <div className="flex flex-col gap-3">
+        {FONT_GROUPS.map((group) => {
+          const fonts = TYPING_FONTS.filter((font) => TYPING_FONT_INFO[font].group === group);
           return (
-            <button
-              key={font}
-              type="button"
-              role="radio"
-              aria-checked={selected}
-              aria-label={info.label}
-              onClick={() => {
-                update({ display: { font } });
-              }}
-              className={cx(
-                "flex flex-col gap-0.5 rounded-xl px-3 py-2 text-start transition-colors",
-                selected
-                  ? "bg-accent-soft ring-2 ring-accent"
-                  : "ring-1 ring-border hover:bg-surface-muted",
-              )}
-            >
-              <span className="text-lg leading-tight" style={{ fontFamily: info.family }}>
-                quick fox 42
-              </span>
-              <span className="text-[11px] text-fg-muted">{info.label}</span>
-            </button>
+            <div key={group}>
+              <p className="pb-1.5 text-xs font-medium text-fg-muted">
+                {group}
+                {group === "Monospace & developer" && (
+                  <span className="ms-2 rounded-full bg-accent-soft px-2 py-0.5 text-[10px] font-semibold text-accent">
+                    Recommended
+                  </span>
+                )}
+              </p>
+              <div
+                role="radiogroup"
+                aria-label={`${group} fonts`}
+                className="grid grid-cols-2 gap-1.5 sm:grid-cols-3"
+              >
+                {fonts.map((font) => {
+                  const info = TYPING_FONT_INFO[font];
+                  const selected = display.font === font;
+                  return (
+                    <button
+                      key={font}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      onClick={() => {
+                        setTrying(font === display.font ? null : font);
+                      }}
+                      className={cx(
+                        "rounded-lg px-2.5 py-2 text-start text-sm transition-colors",
+                        selected
+                          ? "bg-accent-soft font-medium ring-2 ring-accent"
+                          : trying === font
+                            ? "ring-2 ring-accent/50"
+                            : "ring-1 ring-border hover:bg-surface-muted",
+                      )}
+                    >
+                      {info.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           );
         })}
       </div>
@@ -292,6 +375,50 @@ export function FontSection({ value, update }: LookSectionProps) {
             }}
           />
         </LookRow>
+        <LookRow
+          label="Font weight"
+          hint={
+            TYPING_FONT_INFO[display.font].singleWeight ? "This font has one weight." : undefined
+          }
+        >
+          <SettledSlider
+            label="Font weight"
+            value={display.fontWeight}
+            min={limits.fontWeight.min}
+            max={limits.fontWeight.max}
+            step={100}
+            format={(weight) => String(weight)}
+            onSettle={(fontWeight) => {
+              update({ display: { fontWeight } });
+            }}
+          />
+        </LookRow>
+        <LookRow label="Letter spacing" hint="Space between characters.">
+          <SettledSlider
+            label="Letter spacing"
+            value={display.letterSpacing}
+            min={limits.letterSpacing.min}
+            max={limits.letterSpacing.max}
+            step={0.01}
+            format={(spacing) => `${spacing.toFixed(2)} em`}
+            onSettle={(letterSpacing) => {
+              update({ display: { letterSpacing } });
+            }}
+          />
+        </LookRow>
+        <LookRow label="Word spacing" hint="Extra space between words.">
+          <SettledSlider
+            label="Word spacing"
+            value={display.wordSpacing}
+            min={limits.wordSpacing.min}
+            max={limits.wordSpacing.max}
+            step={0.05}
+            format={(spacing) => `${spacing.toFixed(2)} em`}
+            onSettle={(wordSpacing) => {
+              update({ display: { wordSpacing } });
+            }}
+          />
+        </LookRow>
         <LookRow label="Visible lines">
           <SegmentedControl
             label="Visible lines"
@@ -315,6 +442,19 @@ export function FontSection({ value, update }: LookSectionProps) {
             }}
           />
         </LookRow>
+      </div>
+      <div className="flex justify-end">
+        <button
+          type="button"
+          disabled={isDefault}
+          onClick={() => {
+            setTrying(null);
+            update({ display: typography });
+          }}
+          className="text-xs font-medium text-fg-muted hover:text-fg disabled:opacity-40"
+        >
+          Reset font to default
+        </button>
       </div>
     </div>
   );
@@ -354,9 +494,10 @@ function CaretSample({ style }: { style: CaretStyle }) {
   );
 }
 
-const EFFECTS: readonly { value: CaretEffect; label: string }[] = [
+export const CARET_EFFECT_OPTIONS: readonly { value: CaretEffect; label: string }[] = [
   { value: "classic", label: "Classic" },
-  { value: "thin", label: "Thin" },
+  { value: "thin", label: "Thin line" },
+  { value: "soft-glow", label: "Soft glow" },
   { value: "pulse", label: "Pulse" },
   { value: "neon", label: "Neon" },
   { value: "gradient", label: "Gradient glow" },
@@ -407,7 +548,7 @@ function EffectSample({
 }
 
 export function CaretSection({ value, update }: LookSectionProps) {
-  const still = useMotion(value.display.motion) === null;
+  const still = useMotion(value.display) === null;
   const shape = value.caretStyle === "OFF" ? "BAR" : value.caretStyle;
   return (
     <div className="divide-y divide-border">
@@ -443,7 +584,7 @@ export function CaretSection({ value, update }: LookSectionProps) {
           aria-label="Caret effect"
           className="grid grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))] gap-2"
         >
-          {EFFECTS.map((effect) => {
+          {CARET_EFFECT_OPTIONS.map((effect) => {
             const selected = value.display.caretEffect === effect.value;
             return (
               <button
@@ -519,7 +660,7 @@ export function RaceSection({ value, update }: LookSectionProps) {
   const name = user?.displayName ?? "You";
   const avatarUrl = user?.avatarUrl ?? null;
   const { display } = value;
-  const still = useMotion(display.motion) === null;
+  const still = useMotion(display) === null;
   const animation = still ? "minimal" : display.raceAnimation;
   return (
     <div className="divide-y divide-border">
@@ -619,58 +760,6 @@ export function RaceSection({ value, update }: LookSectionProps) {
   );
 }
 
-// --- Motion ----------------------------------------------------------------------------------
-
-const MOTIONS: readonly { value: MotionLevel; label: string; hint: string }[] = [
-  {
-    value: "playful",
-    label: "Playful",
-    hint: "Springy caret, letters pop, mistakes shake, the streak bounces, confetti for a new best.",
-  },
-  { value: "calm", label: "Calm", hint: "Short, gentle easing. No popping or bouncing." },
-  { value: "off", label: "Off", hint: "Everything changes instantly." },
-];
-
-export function MotionSection({ value, update }: LookSectionProps) {
-  const level = value.display.motion;
-  // Whatever the setting, a system request for reduced motion turns animation off.
-  const reduced = useMotion("playful") === null;
-  return (
-    <div className="flex flex-col gap-3">
-      <div role="radiogroup" aria-label="Animation" className="grid gap-2 sm:grid-cols-3">
-        {MOTIONS.map((motion) => {
-          const selected = level === motion.value;
-          return (
-            <button
-              key={motion.value}
-              type="button"
-              role="radio"
-              aria-checked={selected}
-              onClick={() => {
-                update({ display: { motion: motion.value } });
-              }}
-              className={cx(
-                "flex flex-col gap-1 rounded-2xl p-3 text-start transition-colors",
-                selected
-                  ? "bg-accent-soft ring-2 ring-accent"
-                  : "ring-1 ring-border hover:bg-surface-muted",
-              )}
-            >
-              <span className="text-sm font-medium">{motion.label}</span>
-              <span className="text-xs text-fg-muted">{motion.hint}</span>
-            </button>
-          );
-        })}
-      </div>
-      {reduced && (
-        <p className="rounded-xl bg-surface-muted px-3 py-2 text-xs text-fg-muted">
-          Your device asks for reduced motion, so animations stay off here whatever you choose.
-        </p>
-      )}
-    </div>
-  );
-}
-
 // --- Live stats ------------------------------------------------------------------------------
 
 const STATS: readonly { key: keyof TypingDisplay & `show${string}`; label: string }[] = [
@@ -695,6 +784,15 @@ export function StatsSection({ value, update }: LookSectionProps) {
           />
         </LookRow>
       ))}
+      <LookRow label="Show keyboard" hint="The keyboard under the test. Off by default.">
+        <Toggle
+          label="Show keyboard"
+          checked={value.display.showKeyboard}
+          onChange={(showKeyboard) => {
+            update({ display: { showKeyboard } });
+          }}
+        />
+      </LookRow>
       <LookRow label="Finger colours" hint="Tint each key on the keyboard guide by its finger.">
         <Toggle
           label="Finger colours"

@@ -4,19 +4,56 @@
     {
       "name": "dev",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev"],
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
       "port": 3000
     },
     {
       "name": "api",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev", "-w", "@typinglab/server"],
+      "runtimeArgs": [
+        "run",
+        "dev",
+        "-w",
+        "@typinglab/server"
+      ],
       "port": 4000
+    },
+    {
+      "name": "web-prod",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "next",
+        "start",
+        "apps/web",
+        "-p",
+        "3000"
+      ],
+      "port": 3000
+    },
+    {
+      "name": "web-prod-3100",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "next",
+        "start",
+        "apps/web",
+        "-p",
+        "3100"
+      ],
+      "port": 3100
     },
     {
       "name": "web",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev", "-w", "@typinglab/web"],
+      "runtimeArgs": [
+        "run",
+        "dev",
+        "-w",
+        "@typinglab/web"
+      ],
       "port": 3000
     }
   ]

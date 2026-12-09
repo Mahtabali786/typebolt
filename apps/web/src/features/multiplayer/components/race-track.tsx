@@ -1,6 +1,6 @@
 "use client";
 
-import type { RacePlayer, TypingDisplay } from "@typinglab/shared";
+import type { RaceEffectOption, RacePlayer, TypingDisplay } from "@typinglab/shared";
 import type { CSSProperties, ReactNode } from "react";
 
 import { Avatar } from "@/components/ui/avatar";
@@ -8,6 +8,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useTypingPreferences } from "@/features/typing/hooks/use-typing-preferences";
 import { useMotion } from "@/features/typing/lib/motion";
 import { cx } from "@/lib/cx";
+import { useAppearanceStore } from "@/stores/appearance-store";
 
 import { ordinal, playerColor } from "../lib/race";
 import { useRacerGlide } from "../lib/racer-glide";
@@ -30,6 +31,13 @@ const clamp = (progress: number) => Math.min(1, Math.max(0, progress));
  */
 const travel = (marker: string) => `translateX(calc(var(--p) * (100cqw - ${marker})))`;
 
+/** The light a finished lane gets: its medal colour, or the accent beyond the podium. */
+const LIT: Record<number, string> = {
+  1: "var(--tl-gold)",
+  2: "var(--tl-silver)",
+  3: "var(--tl-bronze)",
+};
+
 const FINISH_CHIP: Record<number, string> = {
   1: "bg-gold text-gold-ink",
   2: "bg-silver text-silver-ink",
@@ -39,6 +47,8 @@ const FINISH_CHIP: Record<number, string> = {
 /** How the track draws racers on this screen (the viewer's own settings). */
 interface TrackLook {
   display: TypingDisplay;
+  /** Race effects from Settings → Appearance. */
+  effects: readonly RaceEffectOption[];
   /** Motion off or reduced motion: still poses, positions set without gliding. */
   still: boolean;
 }
@@ -55,6 +65,9 @@ function Flag() {
     />
   );
 }
+
+/** Sprint closes on each racer's position faster; the others ease as usual. */
+const glideEase = (display: TypingDisplay) => (display.raceAnimation === "sprint" ? 60 : 110);
 
 function poseOf(player: RacePlayer, racing: boolean): CharacterPose {
   if (player.finished) return player.place === 1 ? "win" : "idle";
@@ -77,7 +90,12 @@ function Lane({
 }) {
   const left = player.outcome === "LEFT";
   const percent = Math.round(clamp(player.progress) * 100);
-  const glide = useRacerGlide<HTMLDivElement>(clamp(player.progress), racing, look.still);
+  const glide = useRacerGlide<HTMLDivElement>(
+    clamp(player.progress),
+    racing,
+    look.still || look.display.raceAnimation === "instant",
+    glideEase(look.display),
+  );
   const { display } = look;
   // Your own character follows your settings at once; others race as they chose.
   const character = me ? display.raceCharacter : player.character;
@@ -132,9 +150,20 @@ function Lane({
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={percent}
-        className="@container relative h-12 rounded-xl bg-surface-muted ring-1 ring-border ring-inset"
-        style={{ "--p": clamp(player.progress) } as CSSProperties}
+        className={cx(
+          "@container relative h-12 rounded-xl bg-surface-muted ring-1 ring-border ring-inset",
+          player.finished && look.effects.includes("finish-illumination") && "rt-finish-lit",
+        )}
+        style={
+          {
+            "--p": clamp(player.progress),
+            "--lit": LIT[player.place ?? 0] ?? "var(--tl-accent)",
+          } as CSSProperties
+        }
       >
+        {racing && !look.still && look.effects.includes("racing-grid") && (
+          <span aria-hidden="true" className="rt-grid" />
+        )}
         {/* The running surface: a lane line near the bottom, where the feet land. */}
         <span
           aria-hidden="true"
@@ -156,6 +185,13 @@ function Lane({
           className="absolute start-1 bottom-0.5 will-change-transform"
           style={{ transform: travel("3rem") }}
         >
+          {look.effects.includes("avatar-glow") && (
+            <span
+              aria-hidden="true"
+              className="rt-avatar-glow"
+              style={{ "--glow": color } as CSSProperties}
+            />
+          )}
           <RaceCharacterFigure
             character={character}
             name={player.displayName}
@@ -163,7 +199,7 @@ function Lane({
             pose={poseOf(player, racing)}
             wpm={player.wpm}
             animation={look.still ? "minimal" : display.raceAnimation}
-            dust={display.raceDust}
+            dust={display.raceDust && display.particleEffects}
             speedLines={display.raceSpeedLines}
             size={2.75}
             className={cx(left && "grayscale")}
@@ -211,7 +247,12 @@ function CompactMarker({
   racing: boolean;
   look: TrackLook;
 }) {
-  const glide = useRacerGlide<HTMLSpanElement>(clamp(player.progress), racing, look.still);
+  const glide = useRacerGlide<HTMLSpanElement>(
+    clamp(player.progress),
+    racing,
+    look.still || look.display.raceAnimation === "instant",
+    glideEase(look.display),
+  );
   return (
     <span
       ref={glide}
@@ -308,8 +349,9 @@ export function RaceTrack({ players, me, racing, controls }: RaceTrackProps) {
   const [cursors, setCursors] = useRacerCursors();
   const wide = useWideScreen();
   const { preferences } = useTypingPreferences();
-  const motion = useMotion(preferences.display.motion);
-  const look: TrackLook = { display: preferences.display, still: motion === null };
+  const motion = useMotion(preferences.display);
+  const effects = useAppearanceStore((state) => state.appearance.raceEffects);
+  const look: TrackLook = { display: preferences.display, effects, still: motion === null };
   const ordered = racing
     ? [...players].sort(
         (a, b) => (a.position ?? Number.MAX_SAFE_INTEGER) - (b.position ?? Number.MAX_SAFE_INTEGER),

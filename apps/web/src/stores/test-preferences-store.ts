@@ -13,7 +13,11 @@ import {
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-import type { SoundStyle } from "@/features/typing/lib/sound";
+import {
+  DEFAULT_SOUND,
+  repairSound,
+  type SoundSettings,
+} from "@/features/typing/lib/sound/settings";
 
 /** Typing preferences that account settings also store (used here for signed-out visitors). */
 export interface GuestTypingSettings {
@@ -34,11 +38,12 @@ export type GuestTypingPatch = Partial<Omit<GuestTypingSettings, "display">> & {
   display?: Partial<TypingDisplay>;
 };
 
-/** Device-only preferences: sound character and loudness are about this machine's speakers. */
+/**
+ * Device-only preferences: the keyboard sounds are about this machine's speakers (and never
+ * follow the visual theme). Turning sound on or off is an account setting (`soundOnKeypress`).
+ */
 export interface DeviceSoundSettings {
-  soundStyle: SoundStyle;
-  soundVolume: number;
-  errorSound: boolean;
+  sound: SoundSettings;
 }
 
 interface TestPreferencesState {
@@ -48,7 +53,7 @@ interface TestPreferencesState {
   device: DeviceSoundSettings;
   setSetup: (patch: Partial<TestSetup>) => void;
   setGuest: (patch: GuestTypingPatch) => void;
-  setDevice: (patch: Partial<DeviceSoundSettings>) => void;
+  setDevice: (patch: { sound?: Partial<SoundSettings> }) => void;
 }
 
 export const DEFAULT_GUEST_SETTINGS: GuestTypingSettings = {
@@ -71,7 +76,7 @@ export const useTestPreferencesStore = create<TestPreferencesState>()(
     (set) => ({
       setup: DEFAULT_TEST_SETUP,
       guest: DEFAULT_GUEST_SETTINGS,
-      device: { soundStyle: "click", soundVolume: 0.5, errorSound: true },
+      device: { sound: DEFAULT_SOUND },
       setSetup: (patch) => {
         set((state) => ({ setup: normalizeSetup({ ...state.setup, ...patch }) }));
       },
@@ -81,7 +86,11 @@ export const useTestPreferencesStore = create<TestPreferencesState>()(
         }));
       },
       setDevice: (patch) => {
-        set((state) => ({ device: { ...state.device, ...patch } }));
+        set((state) => ({
+          device: {
+            sound: patch.sound ? { ...state.device.sound, ...patch.sound } : state.device.sound,
+          },
+        }));
       },
     }),
     {
@@ -108,7 +117,13 @@ export const useTestPreferencesStore = create<TestPreferencesState>()(
               ...guest.display,
             }),
           },
-          device: { ...current.device, ...stored.device },
+          // Sound settings are repaired too, and the older single-style settings carried over.
+          device: {
+            sound: repairSound(
+              (stored.device as { sound?: unknown } | undefined)?.sound,
+              stored.device as Record<string, unknown> | undefined,
+            ),
+          },
         };
       },
     },

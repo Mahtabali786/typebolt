@@ -1,6 +1,12 @@
 "use client";
 
-import { buildTest, DEFAULT_TEST_SETUP, describeSetup, type TestSetup } from "@typinglab/shared";
+import {
+  buildTest,
+  DEFAULT_TEST_SETUP,
+  describeSetup,
+  type TestSetup,
+  type TypingDisplay,
+} from "@typinglab/shared";
 import dynamic from "next/dynamic";
 import { gsap } from "gsap";
 import {
@@ -12,25 +18,36 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
 
 import { Button } from "@/components/ui/button";
+import { useFrameWatch } from "@/features/appearance/lib/frame-watch";
 import { useAuth } from "@/features/auth/api";
+import { HEADER_TOOLBAR_ID } from "@/components/header-toolbar";
 import { cx } from "@/lib/cx";
+import { useAppearanceStore } from "@/stores/appearance-store";
 import { useTestPreferencesStore } from "@/stores/test-preferences-store";
 
+import { useFullscreen } from "../hooks/use-fullscreen";
 import { useResultSaving } from "../hooks/use-result-saving";
 import { useTypingPreferences } from "../hooks/use-typing-preferences";
 import { useTypingInput } from "../hooks/use-typing-input";
-import { useTypingSession } from "../hooks/use-typing-session";
+import {
+  useLiveSnapshot,
+  useSession,
+  useDeferredText,
+  useSessionStatus,
+} from "../hooks/use-typing-session";
 import { isMainRowNumberCode } from "../lib/keyboard-layouts";
-import { useMotion } from "../lib/motion";
+import { loadSoundEngine } from "../lib/sound";
+import { useMotion, type MotionPreset } from "../lib/motion";
 import { TypingSession } from "../lib/typing-session";
-import { GridBoard } from "./grid-board";
+import { GridBoard, keyPressOf, type GridBoardProps } from "./grid-board";
 import { LiveStats, ProgressLine } from "./live-stats";
 import type { SettingsTab } from "./quick-settings";
 import { TestToolbar } from "./test-toolbar";
 import { TypingStage } from "./typing-stage";
-import { TypingSurface } from "./typing-surface";
+import { TypingSurface, type FastText, type TypingSurfaceProps } from "./typing-surface";
 
 // Split from the test's own code so the test is ready sooner: the result screen is only
 // needed when a test ends (it is preloaded once the test is up), the settings on demand.
@@ -45,8 +62,17 @@ const newSeed = () => Math.floor(Math.random() * 0x7fffffff);
 /**
  * The typing test screen. Orchestration only: text comes from the shared generators,
  * all scoring from the engine (via TypingSession), presentation from child components.
+ *
+ * `page`: the test is the whole page (/typing-test). The page then takes the test's theme,
+ * the test sits on the page's background rather than in a panel, and it can go fullscreen.
  */
-export function TypingTest({ preset }: { preset?: Partial<TestSetup> }) {
+export function TypingTest({
+  preset,
+  page = false,
+}: {
+  preset?: Partial<TestSetup>;
+  page?: boolean;
+}) {
   const setup = useTestPreferencesStore((state) => state.setup);
   const setSetup = useTestPreferencesStore((state) => state.setSetup);
 
@@ -60,7 +86,23 @@ export function TypingTest({ preset }: { preset?: Partial<TestSetup> }) {
     void loadResultView();
   }, []);
   const { preferences, update } = useTypingPreferences();
-  const motion = useMotion(preferences.display.motion);
+  const motion = useMotion(preferences.display);
+  const { full, toggle: toggleFullscreen } = useFullscreen();
+
+  // On its own page the whole page follows the test's theme (ThemeSync, AppearanceSync).
+  const testTheme = preferences.display.theme;
+  const testAccent = preferences.display.accent;
+  useEffect(() => {
+    useAppearanceStore.getState().setTestTheme({ theme: testTheme, accent: testAccent });
+  }, [testTheme, testAccent]);
+  useEffect(() => {
+    if (!page) return;
+    const store = useAppearanceStore.getState();
+    store.setTestPage(true);
+    return () => {
+      store.setTestPage(false);
+    };
+  }, [page]);
   const { isAuthenticated } = useAuth();
 
   const [seed, setSeed] = useState(newSeed);
@@ -81,10 +123,14 @@ export function TypingTest({ preset }: { preset?: Partial<TestSetup> }) {
   // runId rebuilds the same seeded text for "retry same text" (fresh generator state).
   const built = useMemo(() => buildTest(effectiveSetup, seed), [effectiveSetup, seed, runId]); // eslint-disable-line react-hooks/exhaustive-deps
   const key = `${JSON.stringify(built.setup)}:${String(seed)}:${String(runId)}`;
-  const { session, snapshot } = useTypingSession(
+  // The page renders per keystroke, not per clock tick: TestStats follows the clock.
+  // The page itself re-renders only when the test's status changes. The text and keyboard
+  // follow keystrokes (TestText, TestKeyboard), the stats the clock (TestStats).
+  const { session } = useSession(
     () => new TypingSession(built.engine, built.moreText ? { moreText: built.moreText } : {}),
     key,
   );
+  const status = useSessionStatus(session);
   const label = describeSetup(built.setup);
   const { state: savingState, onFirstInput } = useResultSaving(
     session,
@@ -126,6 +172,10 @@ export function TypingTest({ preset }: { preset?: Partial<TestSetup> }) {
     };
   }, [notice]);
 
+  const closeSettings = useCallback(() => {
+    setSettingsTab(null);
+    input.current?.focus();
+  }, []);
   const next = useCallback(() => {
     setSeed(newSeed());
     setComposition(null);
@@ -155,7 +205,7 @@ export function TypingTest({ preset }: { preset?: Partial<TestSetup> }) {
         setSettingsTab("font");
         return;
       }
-      if (event.key === "Tab" && (preferences.quickRestart || snapshot.status === "finished")) {
+      if (event.key === "Tab" && (preferences.quickRestart || status === "finished")) {
         event.preventDefault();
         if (event.shiftKey) retry();
         else next();
@@ -181,16 +231,48 @@ export function TypingTest({ preset }: { preset?: Partial<TestSetup> }) {
     return () => {
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [settingsOpen, preferences.quickRestart, snapshot.status, display.layout, next, retry, flash]);
+  }, [settingsOpen, preferences.quickRestart, status, display.layout, next, retry, flash]);
 
-  // --- Hide the interface while typing -------------------------------------------------
-  const running = snapshot.status === "running";
+  // --- Hide the interface while typing ---------------------------------------------------
+  const running = status === "running";
+  // Auto light mode: if typing drops frames on this machine, the effects get lighter.
+  useFrameWatch(running);
+  // Focus mode: once typing starts, everything but the text and the live stats fades out.
+  // Moving the mouse brings it all back; the next keystroke hides it again.
   useEffect(() => {
     const root = document.documentElement;
-    if (running && preferences.hideUiWhileTyping) root.dataset.typing = "";
+    // Background animations pause during a test (appearance.css, canvas-loop.ts).
+    if (running) root.dataset.testRunning = "";
+    else delete root.dataset.testRunning;
+    const focus = running && preferences.hideUiWhileTyping;
+    if (focus) root.dataset.typing = "";
     else delete root.dataset.typing;
-    return () => {
+    if (!focus) {
+      return () => {
+        delete root.dataset.testRunning;
+      };
+    }
+    let from: { x: number; y: number } | null = null;
+    const onMove = (event: MouseEvent) => {
+      if (!("typing" in root.dataset)) return;
+      // A real move, not a hand resting on the mouse (or a page shift under the pointer).
+      from ??= { x: event.screenX, y: event.screenY };
+      if (Math.hypot(event.screenX - from.x, event.screenY - from.y) < 6) return;
+      from = null;
       delete root.dataset.typing;
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.target as HTMLElement | null)?.closest("[data-typing-input]")) return;
+      from = null;
+      root.dataset.typing = "";
+    };
+    window.addEventListener("mousemove", onMove, { passive: true });
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("keydown", onKey);
+      delete root.dataset.typing;
+      delete root.dataset.testRunning;
     };
   }, [running, preferences.hideUiWhileTyping]);
 
@@ -212,9 +294,23 @@ export function TypingTest({ preset }: { preset?: Partial<TestSetup> }) {
 
   const look = preferences.display;
   const result = session.result;
+  const keyPress = keyPressOf(look, motion !== null);
+
+  // The completion sound, once per finished test.
+  const soundOn = preferences.soundOnKeypress && !preferences.sound.silent;
+  const completionSound = useRef(preferences.sound);
+  useEffect(() => {
+    completionSound.current = preferences.sound;
+  }, [preferences.sound]);
+  useEffect(() => {
+    if (!result || !soundOn) return;
+    void loadSoundEngine().then((engine) => {
+      engine.playCompletion(completionSound.current);
+    });
+  }, [result, soundOn]);
   if (result) {
     return (
-      <TypingStage display={look} motion={motion}>
+      <TypingStage display={look} motion={motion} bare={page}>
         <ResultView
           result={result}
           label={label}
@@ -223,20 +319,12 @@ export function TypingTest({ preset }: { preset?: Partial<TestSetup> }) {
           onRetry={retry}
           saving={savingState}
           motion={motion}
+          particles={look.particleEffects}
         />
       </TypingStage>
     );
   }
 
-  // Next expected character, for the Grid Board guide.
-  const word = snapshot.words[snapshot.cursor.word];
-  const nextChar = word
-    ? ((word.chars[snapshot.cursor.char]?.state === "extra"
-        ? undefined
-        : word.chars[snapshot.cursor.char]?.char) ??
-      (snapshot.cursor.word === snapshot.words.length - 1 ? null : word.separator))
-    : null;
-  const committedWords = snapshot.words.filter((item) => item.committed).length;
   // The board models Latin layouts only; it would give no guidance for Urdu text, and in
   // the memory challenge it would reveal the hidden letters.
   const boardMode = display.memory || display.direction === "rtl" ? "OFF" : preferences.boardMode;
@@ -244,50 +332,64 @@ export function TypingTest({ preset }: { preset?: Partial<TestSetup> }) {
     setSettingsTab(tab);
   };
 
+  // The test's settings: in the site header on the test's own page (they fade out with it
+  // while typing), here with the test elsewhere and in fullscreen, where there is no header.
+  const settingsBar = (
+    <div className="flex items-start gap-2 transition-opacity duration-300 focus-within:opacity-100 hover:opacity-100 typing:opacity-0">
+      <div className="min-w-0 flex-1">
+        <TestToolbar setup={built.setup} onChange={setSetup} />
+      </div>
+      <div className="flex shrink-0 gap-1.5">
+        <IconButton label="Themes" onClick={openSettings("theme")}>
+          <path d="M12 3a9 9 0 0 0 0 18c.9 0 1.5-.7 1.5-1.5 0-.4-.2-.8-.4-1.1-.3-.3-.4-.6-.4-1 0-.8.7-1.5 1.5-1.5H16a5 5 0 0 0 5-5c0-4.4-4-7.9-9-7.9Zm-5.5 9a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Zm3-4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Zm5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Zm3 4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Z" />
+        </IconButton>
+        <IconButton label="Test settings" onClick={openSettings("font")}>
+          <path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3h-4l-.4 2.7a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1L11 21h4l.4-2.7c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5L19.4 13ZM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z" />
+        </IconButton>
+        {page && (
+          <IconButton
+            label={full ? "Exit fullscreen" : "Fullscreen"}
+            onClick={() => {
+              toggleFullscreen();
+              input.current?.focus();
+            }}
+          >
+            <path
+              d={
+                full
+                  ? "M8 4h2v6H4V8h4V4Zm6 0h2v4h4v2h-6V4ZM4 14h6v6H8v-4H4v-2Zm10 0h6v2h-4v4h-2v-6Z"
+                  : "M4 4h6v2H6v4H4V4Zm10 0h6v6h-2V6h-4V4ZM4 14h2v4h4v2H4v-6Zm14 0h2v6h-6v-2h4v-4Z"
+              }
+            />
+          </IconButton>
+        )}
+      </div>
+    </div>
+  );
+
   return (
-    <TypingStage display={look} motion={motion}>
-      <div ref={layout} className="flex flex-col gap-5">
-        <div className="flex items-start gap-2 transition-opacity duration-300 typing:pointer-events-none typing:opacity-0">
-          <div className="min-w-0 flex-1">
-            <TestToolbar setup={built.setup} onChange={setSetup} />
-          </div>
-          <div className="flex shrink-0 gap-1.5">
-            <IconButton label="Themes" onClick={openSettings("theme")}>
-              <path d="M12 3a9 9 0 0 0 0 18c.9 0 1.5-.7 1.5-1.5 0-.4-.2-.8-.4-1.1-.3-.3-.4-.6-.4-1 0-.8.7-1.5 1.5-1.5H16a5 5 0 0 0 5-5c0-4.4-4-7.9-9-7.9Zm-5.5 9a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Zm3-4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Zm5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Zm3 4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Z" />
-            </IconButton>
-            <IconButton label="Test settings" onClick={openSettings("font")}>
-              <path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3h-4l-.4 2.7a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1L11 21h4l.4-2.7c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5L19.4 13ZM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z" />
-            </IconButton>
-          </div>
-        </div>
+    <TypingStage display={look} motion={motion} bare={page}>
+      <div ref={layout} className={cx("flex flex-col", page ? "gap-6" : "gap-5")}>
+        <HeaderSlot inline={!page || full}>{settingsBar}</HeaderSlot>
 
         <div data-enter className="flex flex-col gap-3">
-          <LiveStats
-            display={look}
-            timer={
-              snapshot.remainingMs === null
-                ? { kind: "words", done: committedWords, total: snapshot.words.length }
-                : { kind: "seconds", value: Math.ceil(snapshot.remainingMs / 1000) }
-            }
-            wpm={running ? snapshot.live.wpm : null}
-            accuracy={running && !display.blind ? snapshot.live.accuracy : null}
-            streak={display.blind ? 0 : session.streak}
-            motion={motion}
-          />
-          {look.showProgress && <ProgressLine progress={snapshot.progress} motion={motion} />}
+          <TestStats session={session} look={look} blind={display.blind} motion={motion} />
         </div>
 
         <div
           data-enter
           className={cx(
-            "relative mx-auto w-full cursor-text rounded-3xl bg-surface px-5 py-5 shadow-sm ring-1 ring-border/50 sm:px-8 sm:py-6",
-            TEXT_WIDTH_CLASS[look.textWidth],
+            "relative w-full cursor-text rounded-3xl px-5 py-5 shadow-sm ring-1 ring-border/50 sm:px-8 sm:py-6",
+            // On its own page the box is lightly frosted over the background, with a soft light.
+            page ? "tt-glass" : "bg-surface",
           )}
           onClick={() => {
             input.current?.focus();
           }}
         >
+          {page && <div aria-hidden="true" className="tt-halo" />}
           <textarea
+            data-typing-input
             ref={input}
             aria-label="Type the text shown"
             aria-describedby="test-rules"
@@ -309,8 +411,8 @@ export function TypingTest({ preset }: { preset?: Partial<TestSetup> }) {
           <div
             className={cx("transition duration-300", !focused && !previewActive && "blur-[3px]")}
           >
-            <TypingSurface
-              snapshot={snapshot}
+            <TestText
+              session={session}
               display={display}
               hideUntyped={display.memory && !previewActive}
               caretStyle={preferences.caretStyle}
@@ -344,7 +446,7 @@ export function TypingTest({ preset }: { preset?: Partial<TestSetup> }) {
           )}
         </div>
 
-        <div className="flex flex-wrap items-center justify-center gap-2 transition-opacity duration-300 typing:opacity-0">
+        <div className="flex flex-wrap items-center justify-center gap-2 transition-opacity duration-300 focus-within:opacity-100 hover:opacity-100 typing:opacity-0">
           <PillButton onClick={next} icon="↻" hint="Restart with new text (Tab)">
             New test
           </PillButton>
@@ -367,20 +469,19 @@ export function TypingTest({ preset }: { preset?: Partial<TestSetup> }) {
           {notice}
         </p>
 
-        <div data-enter className="hidden justify-center md:flex">
-          <GridBoard
-            mode={boardMode}
-            layout={preferences.keyboardLayout}
-            nextChar={snapshot.status === "finished" ? null : (nextChar ?? null)}
-            keyStats={boardMode === "HEAT" ? sessionKeyStats(session) : undefined}
-            showNumberRow={
-              built.setup.numbers || built.setup.mode === "code" || built.setup.mode === "custom"
-            }
-            numpad={display.layout === "numpad"}
-            fingerColors={look.fingerColors}
-            motion={motion?.key ?? null}
-          />
-        </div>
+        {look.showKeyboard && (
+          <div data-enter className="hidden justify-center md:flex">
+            <TestKeyboard
+              session={session}
+              mode={boardMode}
+              layout={preferences.keyboardLayout}
+              numpad={display.layout === "numpad"}
+              fingerColors={look.fingerColors}
+              motion={motion?.key ?? null}
+              keyPress={keyPress}
+            />
+          </div>
+        )}
 
         <p className="hidden text-center text-xs text-fg-muted transition-opacity md:block typing:opacity-0">
           <kbd className="rounded border border-border px-1 font-mono">tab</kbd> new test ·{" "}
@@ -393,10 +494,7 @@ export function TypingTest({ preset }: { preset?: Partial<TestSetup> }) {
       <QuickSettings
         tab={settingsTab}
         onTabChange={setSettingsTab}
-        onClose={() => {
-          setSettingsTab(null);
-          input.current?.focus();
-        }}
+        onClose={closeSettings}
         preferences={preferences}
         update={update}
         signedIn={isAuthenticated}
@@ -459,4 +557,105 @@ function PillButton({
 /** Live per-key statistics for the heat board while typing (empty before the first key). */
 function sessionKeyStats(session: TypingSession) {
   return session.engine.status === "idle" ? {} : session.liveKeyStats();
+}
+
+/**
+ * The live numbers and the progress bar: the only part of the test that follows the clock
+ * (ten updates a second). Everything else re-renders only when a key is typed.
+ */
+function TestStats({
+  session,
+  look,
+  blind,
+  motion,
+}: {
+  session: TypingSession;
+  look: TypingDisplay;
+  blind: boolean;
+  motion: MotionPreset | null;
+}) {
+  const snapshot = useLiveSnapshot(session);
+  const running = snapshot.status === "running";
+  const committedWords = snapshot.words.filter((item) => item.committed).length;
+  return (
+    <>
+      <LiveStats
+        display={look}
+        timer={
+          snapshot.remainingMs === null
+            ? { kind: "words", done: committedWords, total: snapshot.words.length }
+            : { kind: "seconds", value: Math.ceil(snapshot.remainingMs / 1000) }
+        }
+        wpm={running ? snapshot.live.wpm : null}
+        accuracy={running && !blind ? snapshot.live.accuracy : null}
+        streak={blind ? 0 : session.streak}
+        motion={motion}
+      />
+      {look.showProgress && (
+        <ProgressLine
+          progress={snapshot.progress}
+          remainingMs={running ? snapshot.remainingMs : null}
+          motion={motion}
+          animation={look.progressAnimation}
+        />
+      )}
+    </>
+  );
+}
+
+/**
+ * The text, apart from the rest of the page. A letter typed inside a word is painted at once
+ * by the surface's fast path, and React renders it just after; anything else renders at once.
+ */
+function TestText({
+  session,
+  ...props
+}: Omit<TypingSurfaceProps, "snapshot" | "fast"> & { session: TypingSession }) {
+  const fast = useRef<FastText | null>(null);
+  const snapshot = useDeferredText(session, (previous, next) =>
+    fast.current ? fast.current.patch(previous, next) : false,
+  );
+  return <TypingSurface snapshot={snapshot} fast={fast} {...props} />;
+}
+
+/** The keyboard guide: the next key follows each keystroke, apart from the rest of the page. */
+function TestKeyboard({
+  session,
+  mode,
+  ...props
+}: Omit<GridBoardProps, "nextChar" | "keyStats"> & { session: TypingSession }) {
+  // The next key lights a frame after the keystroke (the key itself goes down at once).
+  const snapshot = useDeferredText(session);
+  // The next expected character.
+  const word = snapshot.words[snapshot.cursor.word];
+  const nextChar =
+    snapshot.status === "finished" || !word
+      ? null
+      : ((word.chars[snapshot.cursor.char]?.state === "extra"
+          ? undefined
+          : word.chars[snapshot.cursor.char]?.char) ??
+        (snapshot.cursor.word === snapshot.words.length - 1 ? null : word.separator));
+  return (
+    <GridBoard
+      mode={mode}
+      nextChar={nextChar ?? null}
+      keyStats={mode === "HEAT" ? sessionKeyStats(session) : undefined}
+      {...props}
+    />
+  );
+}
+
+/** Its children in the site header's toolbar slot, or in place (`inline`, or no header). */
+function HeaderSlot({ inline, children }: { inline: boolean; children: ReactNode }) {
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (inline) return;
+    const element = document.getElementById(HEADER_TOOLBAR_ID);
+    // Found after mount: the header is rendered on the server, outside this component.
+    queueMicrotask(() => {
+      setSlot(element);
+    });
+  }, [inline]);
+  if (inline || !slot) return inline ? <>{children}</> : null;
+  return createPortal(<div className="pb-3">{children}</div>, slot);
 }

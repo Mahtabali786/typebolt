@@ -1,0 +1,1560 @@
+/*
+ * Appearance & experience (Settings → Appearance): site themes, background scenes and
+ * visual effects. Themes override the design tokens (globals.css) on <html> or on any
+ * element carrying `data-app-theme` (the settings previews), so every component that uses
+ * the semantic names (bg-surface, text-fg-muted, accent…) follows them.
+ *
+ * Effects animate only transform and opacity (compositor work), use gradients instead of
+ * blur filters, and stop entirely when the page is hidden, when motion is reduced (the
+ * setting or the system), or on a low-powered device (`data-fx-still` on the layer).
+ *
+ * Variables on <html>, set by the appearance provider:
+ *   --fx-speed      animation speed multiplier (1 = normal)
+ *   --fx-intensity  0–1, how strong glows and movement are
+ *   --fx-opacity    0–1, the background scene's opacity
+ */
+
+:root {
+  --tl-accent-2: #0e9f8e;
+  --tl-shadow: rgb(17 17 20 / 0.08);
+  --tl-backdrop: none;
+  --fx-speed: 1;
+  --fx-intensity: 0.5;
+  --fx-opacity: 0.6;
+  --fx-speed-light: 0;
+}
+.dark {
+  --tl-accent-2: #2bb5a0;
+  --tl-shadow: rgb(0 0 0 / 0.4);
+}
+
+/* --- Themes ------------------------------------------------------------------------------ */
+
+[data-app-theme="midnight-pro"] {
+  --tl-bg: #0b0f19;
+  --tl-surface: #111726;
+  --tl-surface-muted: #182033;
+  --tl-border: #243049;
+  --tl-fg: #e6ebf5;
+  --tl-fg-muted: #9aa6bf;
+  --tl-fg-subtle: #5d6a85;
+  --tl-accent: #6c8cff;
+  --tl-accent-fg: #0b0f19;
+  --tl-accent-soft: #18213a;
+  --tl-accent-2: #a78bfa;
+  --tl-success: #3ccf91;
+  --tl-error: #f36b74;
+  --tl-warning: #f2b24c;
+  --tl-chart-raw: #34c3b0;
+  --tl-shadow: rgb(2 6 20 / 0.55);
+  --tl-backdrop: radial-gradient(80rem 40rem at 50% -10%, rgb(108 140 255 / 0.1), transparent);
+}
+[data-app-theme="deep-ocean"] {
+  --tl-bg: #06141b;
+  --tl-surface: #0b1e27;
+  --tl-surface-muted: #102a35;
+  --tl-border: #1a3a48;
+  --tl-fg: #e2f1f6;
+  --tl-fg-muted: #8fb1bf;
+  --tl-fg-subtle: #4f7685;
+  --tl-accent: #2bb6d6;
+  --tl-accent-fg: #04161d;
+  --tl-accent-soft: #0d2c37;
+  --tl-accent-2: #4f8cff;
+  --tl-success: #34d399;
+  --tl-error: #f87171;
+  --tl-warning: #fbbf24;
+  --tl-chart-raw: #a78bfa;
+  --tl-shadow: rgb(0 10 16 / 0.55);
+  --tl-backdrop: radial-gradient(80rem 45rem at 50% 110%, rgb(43 182 214 / 0.1), transparent);
+}
+[data-app-theme="obsidian"] {
+  --tl-bg: #09090b;
+  --tl-surface: #111113;
+  --tl-surface-muted: #18181b;
+  --tl-border: #27272a;
+  --tl-fg: #f4f4f5;
+  --tl-fg-muted: #a1a1aa;
+  --tl-fg-subtle: #5b5b63;
+  --tl-accent: #e4e4e7;
+  --tl-accent-fg: #09090b;
+  --tl-accent-soft: #1f1f23;
+  --tl-accent-2: #a1a1aa;
+  --tl-success: #4ade80;
+  --tl-error: #f87171;
+  --tl-warning: #fbbf24;
+  --tl-chart-raw: #93c5fd;
+  --tl-shadow: rgb(0 0 0 / 0.6);
+  --tl-backdrop: radial-gradient(70rem 35rem at 50% -15%, rgb(255 255 255 / 0.05), transparent);
+}
+[data-app-theme="forest"] {
+  --tl-bg: #0c130f;
+  --tl-surface: #121b16;
+  --tl-surface-muted: #18241d;
+  --tl-border: #24352b;
+  --tl-fg: #e5efe8;
+  --tl-fg-muted: #9bb1a3;
+  --tl-fg-subtle: #5c7466;
+  --tl-accent: #5cc48a;
+  --tl-accent-fg: #08120c;
+  --tl-accent-soft: #16281e;
+  --tl-accent-2: #c8b45a;
+  --tl-success: #5cc48a;
+  --tl-error: #f07a6b;
+  --tl-warning: #e9b949;
+  --tl-chart-raw: #63b3ed;
+  --tl-shadow: rgb(0 8 3 / 0.55);
+  --tl-backdrop: radial-gradient(80rem 40rem at 20% -10%, rgb(92 196 138 / 0.08), transparent);
+}
+[data-app-theme="warm-espresso"] {
+  --tl-bg: #15100d;
+  --tl-surface: #1c1612;
+  --tl-surface-muted: #241c17;
+  --tl-border: #33281f;
+  --tl-fg: #f2e8df;
+  --tl-fg-muted: #b8a596;
+  --tl-fg-subtle: #7a6658;
+  --tl-accent: #d9a066;
+  --tl-accent-fg: #1a120c;
+  --tl-accent-soft: #2c2017;
+  --tl-accent-2: #c97b5a;
+  --tl-success: #8cc084;
+  --tl-error: #ef7b6c;
+  --tl-warning: #e8b04b;
+  --tl-chart-raw: #7fb3c8;
+  --tl-shadow: rgb(10 5 2 / 0.55);
+  --tl-backdrop: radial-gradient(80rem 40rem at 80% -10%, rgb(217 160 102 / 0.09), transparent);
+}
+[data-app-theme="paper-white"] {
+  --tl-bg: #fbfaf7;
+  --tl-surface: #ffffff;
+  --tl-surface-muted: #f3f1ec;
+  --tl-border: #e6e2da;
+  --tl-fg: #1c1b19;
+  --tl-fg-muted: #5f5b54;
+  --tl-fg-subtle: #9b968d;
+  --tl-accent: #2f5bd3;
+  --tl-accent-fg: #ffffff;
+  --tl-accent-soft: #e9eefb;
+  --tl-accent-2: #8a5cd6;
+  --tl-success: #217a4f;
+  --tl-error: #c8343c;
+  --tl-warning: #a86400;
+  --tl-chart-raw: #0b7f71;
+  --tl-shadow: rgb(60 50 30 / 0.08);
+  --tl-backdrop: none;
+}
+[data-app-theme="soft-sage"] {
+  --tl-bg: #f2f5f0;
+  --tl-surface: #fbfcfa;
+  --tl-surface-muted: #e7ece4;
+  --tl-border: #d5ddd0;
+  --tl-fg: #1b2419;
+  --tl-fg-muted: #55634f;
+  --tl-fg-subtle: #8e9a88;
+  --tl-accent: #3f7350;
+  --tl-accent-fg: #ffffff;
+  --tl-accent-soft: #e1ebdf;
+  --tl-accent-2: #b07d48;
+  --tl-success: #3d7a4d;
+  --tl-error: #b9473f;
+  --tl-warning: #8a5e0f;
+  --tl-chart-raw: #3f6f9a;
+  --tl-shadow: rgb(30 45 25 / 0.08);
+  --tl-backdrop: radial-gradient(70rem 35rem at 50% -10%, rgb(63 115 80 / 0.07), transparent);
+}
+[data-app-theme="cyber-arena"] {
+  --tl-bg: #0a0a12;
+  --tl-surface: #11111c;
+  --tl-surface-muted: #171726;
+  --tl-border: #262640;
+  --tl-fg: #ecebff;
+  --tl-fg-muted: #a19fc4;
+  --tl-fg-subtle: #5f5d85;
+  --tl-accent: #8b6cff;
+  --tl-accent-fg: #0a0a12;
+  --tl-accent-soft: #1c1736;
+  --tl-accent-2: #22d3ee;
+  --tl-success: #34d399;
+  --tl-error: #fb7185;
+  --tl-warning: #fbbf24;
+  --tl-chart-raw: #22d3ee;
+  --tl-shadow: rgb(4 2 20 / 0.6);
+  --tl-backdrop:
+    radial-gradient(60rem 30rem at 15% -10%, rgb(139 108 255 / 0.1), transparent),
+    radial-gradient(50rem 30rem at 90% 0%, rgb(34 211 238 / 0.06), transparent);
+}
+/* Themes bring a faint light of their own behind the page. */
+html[data-app-theme] {
+  background-image: var(--tl-backdrop);
+  background-attachment: fixed;
+}
+/* A typing test theme on the whole test page (globals.css): the tokens it does not set. */
+:root[data-typing-theme] {
+  --tl-accent-2: var(--tl-chart-raw);
+  --tl-shadow: rgb(17 17 20 / 0.08);
+  --tl-backdrop: none;
+}
+:root.dark[data-typing-theme] {
+  --tl-shadow: rgb(0 0 0 / 0.4);
+}
+
+/* --- The layer ----------------------------------------------------------------------------- */
+
+/*
+ * The veil over every scene: effects fade towards all edges into the page colour (radial,
+ * plus soft bands top and bottom), the centre stays a little lit, and a light wash of the
+ * page colour keeps text readable. Light themes fade to light, dark ones to dark.
+ */
+.fx-veil {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(
+      ellipse 60% 50% at 50% 42%,
+      color-mix(in srgb, var(--tl-accent) 6%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      ellipse 85% 75% at 50% 45%,
+      transparent 35%,
+      color-mix(in srgb, var(--tl-bg) 70%, transparent) 78%,
+      var(--tl-bg) 100%
+    ),
+    linear-gradient(var(--tl-bg), transparent 14%, transparent 86%, var(--tl-bg)),
+    linear-gradient(90deg, var(--tl-bg), transparent 10%, transparent 90%, var(--tl-bg)),
+    color-mix(in srgb, var(--tl-bg) 22%, transparent);
+}
+
+.fx-layer {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  contain: strict;
+}
+.fx-front {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  overflow: hidden;
+  pointer-events: none;
+}
+.sc {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  container-type: size;
+  color: var(--tl-accent);
+}
+.sc * {
+  animation-duration: calc(var(--dur, 10s) / var(--fx-speed, 1));
+  animation-delay: var(--delay, 0s);
+  animation-iteration-count: infinite;
+  animation-timing-function: linear;
+}
+/* Paused while the tab is hidden; still with reduced motion or on low-powered devices. */
+html[data-page-hidden] .sc *,
+html[data-page-hidden] .fx * {
+  animation-play-state: paused !important;
+}
+[data-fx-still] .sc *,
+[data-fx-still] .fx * {
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sc *,
+  .fx * {
+    animation: none !important;
+  }
+}
+.sc-dot {
+  position: absolute;
+  border-radius: 9999px;
+}
+
+/* Snowfall */
+.sc-snowfall .sc-dot {
+  top: -10px;
+  background: color-mix(in srgb, var(--tl-fg) 70%, transparent);
+  opacity: 0.7;
+  animation-name: sc-fall;
+}
+/* Floating particles */
+.sc-particles .sc-dot {
+  top: 100%;
+  background: var(--tl-accent);
+  opacity: 0;
+  animation-name: sc-rise;
+}
+/* Digital dust: tiny motes wandering and twinkling */
+.sc-digital-dust .sc-dot {
+  opacity: 0.35;
+  animation-name: sc-wander, sc-blink;
+  animation-duration: var(--dur), calc(var(--dur) / 3);
+  animation-delay: var(--delay), var(--delay);
+  animation-iteration-count: infinite;
+  animation-direction: alternate;
+  animation-timing-function: ease-in-out;
+}
+/* Fireflies */
+.sc-fireflies .sc-dot {
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--tl-warning) 90%, white) 0 25%,
+    color-mix(in srgb, var(--tl-warning) 35%, transparent) 45%,
+    transparent 70%
+  );
+  animation-name: sc-wander, sc-blink;
+  animation-duration:
+    calc(var(--dur) / var(--fx-speed, 1)), calc(var(--dur) / 3 / var(--fx-speed, 1));
+  animation-timing-function: ease-in-out;
+  animation-direction: alternate;
+}
+/* Rainfall */
+.sc-rain {
+  position: absolute;
+  top: -20%;
+  width: 1px;
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    color-mix(in srgb, var(--tl-fg-muted) 60%, transparent)
+  );
+  animation-name: sc-rainfall;
+  transform: rotate(10deg);
+}
+/* Bokeh */
+.sc-bokeh .sc-dot {
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--c, var(--tl-accent)) 35%, transparent) 0 55%,
+    transparent 70%
+  );
+  animation-name: sc-drift, sc-glow;
+  animation-timing-function: ease-in-out;
+  animation-direction: alternate;
+}
+/* Retro pixels */
+.sc-pixel {
+  position: absolute;
+  background: var(--c, var(--tl-accent));
+  opacity: 0;
+  animation-name: sc-pixel;
+  animation-timing-function: steps(4, end);
+}
+/* Floating geometry */
+.sc-shape {
+  position: absolute;
+  color: color-mix(in srgb, var(--c, var(--tl-accent)) 55%, transparent);
+  animation-name: sc-float-rotate;
+  animation-timing-function: ease-in-out;
+  animation-direction: alternate;
+}
+
+/* Starfield */
+.sc-stars {
+  position: absolute;
+  inset: 0;
+  animation-name: sc-twinkle;
+  animation-timing-function: ease-in-out;
+  animation-direction: alternate;
+}
+.sc-stars span {
+  position: absolute;
+  border-radius: 9999px;
+  background: var(--tl-fg);
+}
+.sc-shooting {
+  position: absolute;
+  width: 120px;
+  height: 1px;
+  background: linear-gradient(to left, var(--tl-fg), transparent);
+  opacity: 0;
+  animation-name: sc-shoot;
+}
+
+/* Soft colour fields: aurora, orbs, mesh, glass, smoke, galaxy, spotlight. */
+.sc-blob {
+  position: absolute;
+  border-radius: 9999px;
+  background: radial-gradient(
+    closest-side,
+    color-mix(
+      in srgb,
+      var(--c, var(--tl-accent)) calc(var(--a, 22%) * var(--fx-intensity) * 2),
+      transparent
+    ),
+    transparent
+  );
+  animation-name: sc-drift;
+  animation-timing-function: ease-in-out;
+  animation-direction: alternate;
+  will-change: transform;
+}
+.sc-ribbon {
+  position: absolute;
+  left: -20%;
+  width: 140%;
+  height: 38%;
+  border-radius: 50%;
+  background: radial-gradient(
+    50% 50%,
+    color-mix(in srgb, var(--c) calc(28% * var(--fx-intensity) * 2), transparent),
+    transparent 70%
+  );
+  animation-name: sc-aurora;
+  animation-timing-function: ease-in-out;
+  animation-direction: alternate;
+  will-change: transform;
+}
+.sc-smoke .sc-blob {
+  --c: var(--tl-fg-muted);
+  animation-name: sc-smoke;
+  animation-direction: normal;
+  animation-timing-function: linear;
+}
+.sc-glass::after {
+  /* Frosted veil: a fine grain over the colour, no backdrop blur. */
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--tl-bg) 35%, transparent);
+}
+.sc-cone {
+  position: absolute;
+  top: -40%;
+  left: 50%;
+  width: 70cqw;
+  height: 160%;
+  transform-origin: 50% 0;
+  background: conic-gradient(
+    from 168deg at 50% 0%,
+    transparent 0deg,
+    color-mix(in srgb, var(--tl-fg) calc(10% * var(--fx-intensity) * 2), transparent) 12deg,
+    transparent 24deg
+  );
+  animation-name: sc-sweep;
+  animation-timing-function: ease-in-out;
+  animation-direction: alternate;
+}
+.sc-galaxy-spiral {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 140cqmax;
+  height: 140cqmax;
+  margin: -70cqmax 0 0 -70cqmax;
+  border-radius: 50%;
+  background:
+    radial-gradient(
+      circle,
+      color-mix(in srgb, var(--tl-fg) 30%, transparent) 0 2%,
+      transparent 12%
+    ),
+    conic-gradient(
+      from 0deg,
+      transparent,
+      color-mix(in srgb, var(--tl-accent) 18%, transparent) 30deg,
+      transparent 90deg,
+      color-mix(in srgb, var(--tl-accent-2) 14%, transparent) 210deg,
+      transparent 270deg
+    );
+  mask-image: radial-gradient(circle, black 5%, transparent 55%);
+  animation-name: sc-spin;
+}
+
+/* Holographic */
+.sc-holo {
+  position: absolute;
+  inset: -50%;
+  background: linear-gradient(
+    115deg,
+    transparent 20%,
+    color-mix(in srgb, var(--tl-accent) 14%, transparent) 35%,
+    color-mix(in srgb, var(--tl-accent-2) 14%, transparent) 45%,
+    color-mix(in srgb, var(--tl-warning) 10%, transparent) 55%,
+    transparent 70%
+  );
+  animation-name: sc-holo;
+  animation-timing-function: ease-in-out;
+  animation-direction: alternate;
+}
+
+/* Liquid waves */
+.sc-wave {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 200%;
+  height: var(--h, 30%);
+  color: color-mix(in srgb, var(--c, var(--tl-accent)) var(--a, 10%), transparent);
+  animation-name: sc-wave;
+}
+.sc-wave svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* Patterns: grids, dots, hexagons, circuits, rings */
+.sc-pattern {
+  position: absolute;
+  inset: 0;
+  mask-image: radial-gradient(ellipse 80% 70% at 50% 40%, black, transparent);
+}
+.sc-engineering {
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--tl-fg) 9%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--tl-fg) 9%, transparent) 1px, transparent 1px),
+    linear-gradient(color-mix(in srgb, var(--tl-fg) 4%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--tl-fg) 4%, transparent) 1px, transparent 1px);
+  background-size:
+    96px 96px,
+    96px 96px,
+    16px 16px,
+    16px 16px;
+}
+.sc-dots {
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--tl-fg) 18%, transparent) 1px,
+    transparent 1.5px
+  );
+  background-size: 18px 18px;
+  animation-name: sc-dots;
+  animation-timing-function: ease-in-out;
+  animation-direction: alternate;
+}
+.sc-masked {
+  background: color-mix(in srgb, var(--tl-fg) 12%, transparent);
+  mask-repeat: repeat;
+}
+.sc-rings {
+  position: absolute;
+  inset: -20%;
+  background: repeating-radial-gradient(
+    circle at 50% 50%,
+    transparent 0 46px,
+    color-mix(in srgb, var(--tl-fg) 8%, transparent) 46px 47px
+  );
+  mask-image: radial-gradient(circle, black 20%, transparent 70%);
+  animation-name: sc-breathe;
+  animation-timing-function: ease-in-out;
+  animation-direction: alternate;
+}
+.sc-perspective {
+  position: absolute;
+  left: -50%;
+  right: -50%;
+  bottom: -10%;
+  height: 70%;
+  overflow: hidden;
+  transform: perspective(420px) rotateX(62deg);
+  transform-origin: 50% 100%;
+  mask-image: linear-gradient(to top, black 10%, transparent 85%);
+}
+/* The grid itself, one tile taller, slides down a tile and repeats: a transform the
+   compositor moves, instead of a background position the page would repaint each frame. */
+.sc-perspective-grid {
+  position: absolute;
+  inset: -64px 0 0;
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--tl-accent) 26%, transparent) 1px, transparent 1px),
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--tl-accent) 26%, transparent) 1px,
+      transparent 1px
+    );
+  background-size: 64px 64px;
+  will-change: transform;
+  animation-name: sc-grid-run;
+}
+.sc-line-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: color-mix(in srgb, var(--tl-fg) 13%, transparent);
+  mask-image: radial-gradient(ellipse 85% 75% at 50% 45%, black, transparent);
+}
+.sc-line-art.sc-moving {
+  animation-name: sc-drift-slow;
+  animation-timing-function: ease-in-out;
+  animation-direction: alternate;
+}
+
+/* Film grain */
+.sc-grain {
+  position: absolute;
+  inset: -50%;
+  opacity: calc(0.05 + 0.1 * var(--fx-intensity));
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 1 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  animation-name: sc-grain;
+  animation-timing-function: steps(6, end);
+}
+
+/* Energy field */
+.sc-pulse-ring {
+  position: absolute;
+  left: 50%;
+  top: 55%;
+  width: 30cqmin;
+  height: 30cqmin;
+  margin: -15cqmin 0 0 -15cqmin;
+  border-radius: 9999px;
+  border: 1px solid color-mix(in srgb, var(--tl-accent) 45%, transparent);
+  opacity: 0;
+  animation-name: sc-pulse;
+  animation-timing-function: ease-out;
+}
+.sc-energy-core {
+  position: absolute;
+  left: 50%;
+  top: 55%;
+  width: 90cqmin;
+  height: 90cqmin;
+  margin: -45cqmin 0 0 -45cqmin;
+  border-radius: 9999px;
+  background: conic-gradient(
+    from 0deg,
+    transparent,
+    color-mix(in srgb, var(--tl-accent) 10%, transparent),
+    transparent 30%,
+    color-mix(in srgb, var(--tl-accent-2) 8%, transparent) 60%,
+    transparent 75%
+  );
+  mask-image: radial-gradient(circle, black 15%, transparent 65%);
+  animation-name: sc-spin;
+}
+.sc-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+@keyframes sc-fall {
+  to {
+    transform: translate3d(var(--drift, 0px), calc(100cqh + 20px), 0);
+  }
+}
+@keyframes sc-rise {
+  0% {
+    transform: translate3d(0, 0, 0);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.45;
+  }
+  85% {
+    opacity: 0.25;
+  }
+  100% {
+    transform: translate3d(var(--drift, 0px), calc(-100cqh - 20px), 0);
+    opacity: 0;
+  }
+}
+@keyframes sc-rainfall {
+  to {
+    transform: translate3d(-18cqh, 130cqh, 0) rotate(10deg);
+  }
+}
+@keyframes sc-wander {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  33% {
+    transform: translate3d(var(--x1, 30px), var(--y1, -20px), 0);
+  }
+  66% {
+    transform: translate3d(var(--x2, -20px), var(--y2, 25px), 0);
+  }
+  100% {
+    transform: translate3d(var(--x3, 15px), var(--y3, -10px), 0);
+  }
+}
+@keyframes sc-blink {
+  0%,
+  100% {
+    opacity: 0.15;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+@keyframes sc-drift {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(var(--dx, 6cqw), var(--dy, 4cqh), 0) scale(var(--s, 1.12));
+  }
+}
+@keyframes sc-drift-slow {
+  to {
+    transform: translate3d(-2cqw, -1.5cqh, 0) scale(1.04);
+  }
+}
+@keyframes sc-glow {
+  from {
+    opacity: 0.35;
+  }
+  to {
+    opacity: 0.85;
+  }
+}
+@keyframes sc-pixel {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  40%,
+  60% {
+    opacity: 0.45;
+  }
+}
+@keyframes sc-float-rotate {
+  from {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  to {
+    transform: translate3d(var(--dx, 20px), var(--dy, -30px), 0) rotate(var(--r, 90deg));
+  }
+}
+@keyframes sc-twinkle {
+  from {
+    opacity: 0.35;
+  }
+  to {
+    opacity: 0.85;
+  }
+}
+@keyframes sc-shoot {
+  0%,
+  92% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) rotate(-20deg);
+  }
+  94% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-40cqw, 15cqw, 0) rotate(-20deg);
+  }
+}
+@keyframes sc-aurora {
+  from {
+    transform: translate3d(-6%, 0, 0) rotate(-4deg) scaleY(0.9);
+  }
+  to {
+    transform: translate3d(6%, 6%, 0) rotate(3deg) scaleY(1.15);
+  }
+}
+@keyframes sc-smoke {
+  0% {
+    transform: translate3d(0, 10cqh, 0) scale(0.8) rotate(0deg);
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(var(--dx, 5cqw), -40cqh, 0) scale(1.4) rotate(40deg);
+    opacity: 0;
+  }
+}
+@keyframes sc-sweep {
+  from {
+    transform: translateX(-50%) rotate(-18deg);
+  }
+  to {
+    transform: translateX(-50%) rotate(18deg);
+  }
+}
+@keyframes sc-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes sc-holo {
+  from {
+    transform: translate3d(-20%, -10%, 0);
+  }
+  to {
+    transform: translate3d(20%, 10%, 0);
+  }
+}
+@keyframes sc-wave {
+  to {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+@keyframes sc-dots {
+  from {
+    opacity: 0.6;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes sc-breathe {
+  from {
+    transform: scale(1);
+  }
+  to {
+    transform: scale(1.06);
+  }
+}
+@keyframes sc-grid-run {
+  to {
+    transform: translate3d(0, 64px, 0);
+  }
+}
+@keyframes sc-grain {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  20% {
+    transform: translate3d(-8%, 4%, 0);
+  }
+  40% {
+    transform: translate3d(5%, -6%, 0);
+  }
+  60% {
+    transform: translate3d(-4%, 8%, 0);
+  }
+  80% {
+    transform: translate3d(7%, 3%, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+@keyframes sc-pulse {
+  0% {
+    transform: scale(0.3);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.6;
+  }
+  100% {
+    transform: scale(3.4);
+    opacity: 0;
+  }
+}
+
+/* --- Visual effects ------------------------------------------------------------------------- */
+
+.fx {
+  position: absolute;
+}
+.fx-cursor {
+  left: 0;
+  top: 0;
+  width: 320px;
+  height: 320px;
+  margin: -160px 0 0 -160px;
+  border-radius: 9999px;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--tl-accent) calc(22% * var(--fx-intensity)), transparent),
+    transparent
+  );
+  will-change: transform;
+}
+.fx-spotlight {
+  left: 0;
+  top: 0;
+  width: 1100px;
+  height: 1100px;
+  margin: -550px 0 0 -550px;
+  border-radius: 9999px;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--tl-fg) calc(9% * var(--fx-intensity)), transparent),
+    transparent
+  );
+  will-change: transform;
+}
+.fx-grid-pulse {
+  inset: 0;
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--tl-accent) 16%, transparent) 1px, transparent 1px),
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--tl-accent) 16%, transparent) 1px,
+      transparent 1px
+    );
+  background-size: 48px 48px;
+  mask-image: radial-gradient(circle at 50% 50%, black 0, transparent 60%);
+  opacity: 0;
+  will-change: transform, opacity;
+  animation: fx-grid-pulse calc(7s / var(--fx-speed)) ease-out infinite;
+}
+.fx-breathing {
+  animation: fx-breathe calc(10s / var(--fx-speed)) ease-in-out infinite alternate;
+}
+.fx-sweep {
+  top: -50%;
+  left: 0;
+  width: 30%;
+  height: 200%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--tl-fg) calc(5% * var(--fx-intensity) * 2), transparent),
+    transparent
+  );
+  transform: translateX(-120%) rotate(18deg);
+  animation: fx-sweep calc(11s / var(--fx-speed)) ease-in-out infinite;
+}
+.fx-shimmer {
+  inset: -20%;
+  background: repeating-linear-gradient(
+    120deg,
+    transparent 0 12%,
+    color-mix(in srgb, var(--tl-accent) calc(4% * var(--fx-intensity) * 2), transparent) 18%,
+    transparent 24%
+  );
+  animation: fx-shimmer calc(18s / var(--fx-speed)) linear infinite;
+}
+.fx-edge {
+  inset: 0;
+  box-shadow: inset 0 0 calc(60px + 80px * var(--fx-intensity))
+    color-mix(in srgb, var(--tl-accent) calc(14% * var(--fx-intensity) * 2), transparent);
+  animation: fx-edge calc(8s / var(--fx-speed)) ease-in-out infinite alternate;
+}
+.fx-ripple {
+  left: 0;
+  top: 0;
+  width: 160px;
+  height: 160px;
+  margin: -80px 0 0 -80px;
+  border-radius: 9999px;
+  border: 1.5px solid color-mix(in srgb, var(--tl-accent) 55%, transparent);
+  animation: fx-ripple 0.7s cubic-bezier(0.2, 0.7, 0.3, 1) forwards;
+}
+.fx-speed-light {
+  left: 50%;
+  bottom: -30%;
+  width: 120%;
+  height: 80%;
+  margin-left: -60%;
+  border-radius: 50%;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--tl-accent) 26%, transparent),
+    transparent
+  );
+  opacity: calc(var(--fx-speed-light) * (0.4 + var(--fx-intensity)));
+  transition: opacity 0.8s ease;
+}
+[data-fx-still] .fx-ripple {
+  display: none;
+}
+
+/* Opacity and scale only: both run on the compositor. Animating the mask's size made the
+   browser repaint the whole screen every frame, which delayed every click and keystroke. */
+@keyframes fx-grid-pulse {
+  0% {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+  20% {
+    opacity: 0.8;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.2);
+  }
+}
+@keyframes fx-breathe {
+  from {
+    opacity: 0.7;
+    transform: scale(1);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+}
+@keyframes fx-sweep {
+  0%,
+  55% {
+    transform: translateX(-120%) rotate(18deg);
+  }
+  100% {
+    transform: translateX(420%) rotate(18deg);
+  }
+}
+@keyframes fx-shimmer {
+  to {
+    transform: translateX(20%);
+  }
+}
+@keyframes fx-edge {
+  from {
+    opacity: 0.55;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes fx-ripple {
+  from {
+    transform: scale(0.1);
+    opacity: 0.9;
+  }
+  to {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
+
+/* --- Typing ambience ------------------------------------------------------------------------ */
+
+.tl-active-line {
+  position: absolute;
+  left: -0.4em;
+  right: -0.4em;
+  top: 0;
+  z-index: -1;
+  border-radius: 0.35em;
+  background: color-mix(in srgb, var(--tl-accent) 7%, transparent);
+  pointer-events: none;
+}
+.tl-progress-trail {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: -1;
+  height: 2px;
+  border-radius: 9999px;
+  transform-origin: left;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--tl-accent) 65%, transparent)
+  );
+  pointer-events: none;
+}
+
+/* --- Race ------------------------------------------------------------------------------------ */
+
+.rt-grid {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background-image: repeating-linear-gradient(
+    90deg,
+    transparent 0 46px,
+    color-mix(in srgb, var(--tl-fg) 7%, transparent) 46px 47px
+  );
+  animation: rt-grid-run calc(1.2s / var(--fx-speed)) linear infinite;
+}
+.rt-avatar-glow {
+  position: absolute;
+  inset: -35%;
+  border-radius: 9999px;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--glow) 45%, transparent),
+    transparent
+  );
+  pointer-events: none;
+}
+.rt-finish-lit {
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--lit, var(--tl-gold)) 60%, transparent),
+    0 0 18px color-mix(in srgb, var(--lit, var(--tl-gold)) 45%, transparent);
+  animation: rt-finish-lit 1.6s ease-out 1;
+}
+.rt-letterbox {
+  position: fixed;
+  left: 0;
+  right: 0;
+  height: 9vh;
+  background: #000;
+  z-index: 40;
+  pointer-events: none;
+  transition: transform 0.7s cubic-bezier(0.7, 0, 0.2, 1);
+}
+.rt-vignette {
+  position: fixed;
+  inset: 0;
+  z-index: 39;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 45%, rgb(0 0 0 / 0.45));
+  transition: opacity 0.7s ease;
+}
+.rt-complete {
+  animation: rt-complete 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+html[data-page-hidden] .rt-grid {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rt-grid,
+  .rt-finish-lit,
+  .rt-complete {
+    animation: none;
+  }
+}
+@keyframes rt-grid-run {
+  to {
+    background-position: -47px 0;
+  }
+}
+@keyframes rt-finish-lit {
+  from {
+    box-shadow:
+      0 0 0 2px var(--lit, var(--tl-gold)),
+      0 0 40px color-mix(in srgb, var(--lit, var(--tl-gold)) 70%, transparent);
+  }
+}
+@keyframes rt-complete {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.99);
+    filter: blur(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+@keyframes rt-bars-top {
+  from {
+    transform: translateY(-100%);
+  }
+}
+@keyframes rt-bars-bottom {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+/* --- Typing test page ------------------------------------------------------------------------ */
+
+/* Fullscreen (or the fallback) drops everything but the test. */
+html[data-test-fullscreen] .tt-chrome {
+  display: none;
+}
+html[data-test-fullscreen] {
+  overflow-y: auto;
+  background-color: var(--tl-bg);
+}
+
+/* The page's default background when no scene is chosen (TestAmbient). */
+.tt-ambient {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  contain: strict;
+}
+/* A fine grid, larger than the screen, drifting one cell and back. */
+.tt-ambient-grid {
+  position: absolute;
+  inset: -48px;
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--tl-fg) 5%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--tl-fg) 5%, transparent) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(ellipse 65% 55% at 50% 45%, #000 10%, transparent 75%);
+  will-change: transform;
+  animation: tt-grid-drift calc(40s / var(--fx-speed)) ease-in-out infinite alternate;
+}
+/* A soft aurora ribbon across the top. */
+.tt-ambient-aurora {
+  position: absolute;
+  left: -20%;
+  right: -20%;
+  top: -18%;
+  height: 55%;
+  background:
+    radial-gradient(
+      ellipse 40% 45% at 30% 60%,
+      color-mix(in srgb, var(--tl-accent) 13%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      ellipse 35% 40% at 70% 50%,
+      color-mix(in srgb, var(--tl-accent-2) 11%, transparent),
+      transparent 70%
+    );
+  will-change: transform, opacity;
+  animation: tt-aurora calc(26s / var(--fx-speed)) ease-in-out infinite alternate;
+}
+.tt-ambient-glow {
+  position: absolute;
+  width: 60vmax;
+  height: 60vmax;
+  border-radius: 50%;
+  will-change: transform;
+  animation: tt-drift calc(30s / var(--fx-speed)) ease-in-out infinite alternate;
+}
+.tt-ambient-glow-a {
+  left: -18vmax;
+  top: -28vmax;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--tl-accent) 14%, transparent),
+    transparent
+  );
+}
+.tt-ambient-glow-b {
+  right: -22vmax;
+  bottom: -32vmax;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--tl-accent-2) 11%, transparent),
+    transparent
+  );
+  animation-delay: calc(-15s / var(--fx-speed));
+}
+/* A few motes: minimal stars on dark themes, specks of dust on light ones. */
+.tt-ambient-mote {
+  position: absolute;
+  width: 2px;
+  height: 2px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--tl-fg) 55%, transparent);
+  opacity: 0.15;
+  animation: tt-twinkle ease-in-out infinite alternate;
+}
+/* Edges fade into the page; the centre, where the text is, stays softly lit. */
+.tt-ambient-veil {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(
+      ellipse 45% 35% at 50% 50%,
+      color-mix(in srgb, var(--tl-accent) 5%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      ellipse 85% 80% at 50% 48%,
+      transparent 40%,
+      color-mix(in srgb, var(--tl-bg) 75%, transparent) 85%,
+      var(--tl-bg)
+    ),
+    linear-gradient(var(--tl-bg), transparent 12%, transparent 88%, var(--tl-bg));
+}
+@keyframes tt-drift {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(5vmax, 4vmax, 0) scale(1.08);
+  }
+}
+@keyframes tt-grid-drift {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(48px, 24px, 0);
+  }
+}
+@keyframes tt-aurora {
+  from {
+    transform: translate3d(-4%, 0, 0) scaleY(1);
+    opacity: 0.75;
+  }
+  to {
+    transform: translate3d(4%, 3%, 0) scaleY(1.15);
+    opacity: 1;
+  }
+}
+@keyframes tt-twinkle {
+  from {
+    opacity: 0.08;
+  }
+  to {
+    opacity: 0.45;
+  }
+}
+.tt-ambient[data-fx-still] * {
+  animation: none;
+}
+html[data-page-hidden] .tt-ambient * {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tt-ambient * {
+    animation: none;
+  }
+}
+
+/*
+ * The typing area on the test page: a diffused light around it (a gradient, not a blur
+ * filter) and a lightly frosted surface over the moving background.
+ */
+.tt-halo {
+  position: absolute;
+  inset: -3rem -2rem;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse 55% 60% at 50% 50%,
+    color-mix(in srgb, var(--tl-accent) 9%, transparent),
+    transparent 70%
+  );
+}
+/* No backdrop blur: the text card repaints on every keystroke, and blurring the animated
+   background behind it each frame cost more than it showed. A near-opaque surface reads the same. */
+.tt-glass {
+  background: color-mix(in srgb, var(--tl-surface) 92%, transparent);
+}
+
+/* --- Typing hands (Grid Board) ----------------------------------------------------------------
+ * Tones set four colours: the lit skin (fingers, top of the hand), its mid tone, the shade
+ * towards the wrist, and the outline. "theme" shades the hands in the theme's own colours.
+ */
+.kh {
+  /* Its own compositor layer: the hands redraw every frame a finger moves, and without one
+     each redraw repainted the keyboard underneath (dozens of shaded keycaps). */
+  will-change: transform;
+  --skin-hi: #f6d8c4;
+  --skin: #e8bfa2;
+  --skin-low: #c99579;
+  --skin-line: #a36f55;
+  --nail: #f8e6dc;
+}
+.kh-tone-theme {
+  --skin-hi: color-mix(in srgb, var(--tl-surface) 72%, var(--tl-fg) 28%);
+  --skin: color-mix(in srgb, var(--tl-surface) 60%, var(--tl-fg) 40%);
+  --skin-low: color-mix(in srgb, var(--tl-surface) 48%, var(--tl-fg) 52%);
+  --skin-line: color-mix(in srgb, var(--tl-surface) 30%, var(--tl-fg) 70%);
+  --nail: color-mix(in srgb, var(--tl-surface) 85%, var(--tl-fg) 15%);
+}
+.kh-tone-light {
+  --skin-hi: #f8e0d0;
+  --skin: #f0cdb6;
+  --skin-low: #ddb093;
+  --skin-line: #b98468;
+  --nail: #fcefe8;
+}
+.kh-tone-medium {
+  --skin-hi: #e9bd99;
+  --skin: #d9a47f;
+  --skin-low: #bd8562;
+  --skin-line: #94603f;
+  --nail: #f2d5c2;
+}
+.kh-tone-tan {
+  --skin-hi: #cc9670;
+  --skin: #b97d55;
+  --skin-low: #9b6342;
+  --skin-line: #74452b;
+  --nail: #e2b99c;
+}
+.kh-tone-deep {
+  --skin-hi: #93613f;
+  --skin: #7d4f33;
+  --skin-low: #643d27;
+  --skin-line: #432818;
+  --nail: #b88a6d;
+}
+.kh-stop-hi {
+  stop-color: var(--skin-hi);
+}
+.kh-stop-mid {
+  stop-color: var(--skin);
+}
+.kh-stop-low {
+  stop-color: var(--skin-low);
+}
+/* Slightly see-through, so the keys under the hands still read. */
+/* The hands' see-through: on the whole layer (applied free by the compositor), not on each
+   hand's group, which the browser had to render offscreen and blend on every frame. */
+svg.kh {
+  opacity: 0.86;
+}
+svg.kh.kh-tone-theme {
+  opacity: 0.72;
+}
+.kh-skin,
+.kh-palm {
+  stroke: var(--skin-line);
+  stroke-width: 0.8;
+  stroke-opacity: 0.55;
+  stroke-linejoin: round;
+}
+.kh-crease {
+  stroke: var(--skin-line);
+  stroke-width: 0.8;
+  stroke-linecap: round;
+  stroke-opacity: 0.4;
+}
+.kh-nail {
+  fill: var(--nail);
+  stroke: var(--skin-line);
+  stroke-width: 0.5;
+  stroke-opacity: 0.35;
+  transition: fill 0.12s ease-out;
+}
+/* The finger pressing a key: its nail catches the accent. */
+.kh-digit[data-active] .kh-nail {
+  fill: color-mix(in srgb, var(--tl-accent) 45%, var(--nail));
+}
+/* Fingertip markers (minimal). */
+.kh-tip {
+  fill: color-mix(in srgb, var(--tl-accent) 12%, transparent);
+  stroke: color-mix(in srgb, var(--tl-accent) 60%, transparent);
+  stroke-width: 1.5;
+  transition: fill 0.12s ease-out;
+}
+.kh-tip[data-active] {
+  fill: color-mix(in srgb, var(--tl-accent) 65%, transparent);
+}
+
+/* --- The keyboard (Grid Board) -----------------------------------------------------------------
+ * A mechanical keyboard drawn in CSS: a case with a bevelled edge, a recessed switch plate, and
+ * sculpted keycaps (a cap face on a darker skirt, lit from above, sitting on its shadow).
+ * Alphas and modifiers are two-tone, like a real set. Colours come from the theme's tokens,
+ * so a dark theme gives a dark board and a light one a light board.
+ */
+.kb-case {
+  --kb-gap: calc(var(--u) * 0.11);
+  --kb-cap: color-mix(in srgb, var(--tl-surface) 94%, var(--tl-fg) 6%);
+  --kb-mod: color-mix(in srgb, var(--tl-surface) 80%, var(--tl-fg) 20%);
+  --kb-skirt: color-mix(in srgb, var(--tl-surface) 66%, var(--tl-fg) 34%);
+  --kb-legend: color-mix(in srgb, var(--tl-fg) 72%, transparent);
+  display: inline-block;
+  /* Cached as one layer: only the key that changes is repainted, never the whole board. */
+  will-change: transform;
+  padding: calc(var(--u) * 0.38);
+  border-radius: calc(var(--u) * 0.5);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--tl-surface) 88%, var(--tl-fg) 12%),
+    color-mix(in srgb, var(--tl-surface) 74%, var(--tl-fg) 26%)
+  );
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, white 35%, transparent),
+    inset 0 -2px 0 color-mix(in srgb, var(--tl-fg) 18%, transparent),
+    0 1px 0 color-mix(in srgb, var(--tl-fg) 10%, transparent),
+    0 18px 36px -16px var(--tl-shadow),
+    0 34px 60px -30px var(--tl-shadow);
+}
+.kb-plate {
+  display: flex;
+  flex-direction: column;
+  gap: var(--kb-gap);
+  padding: calc(var(--u) * 0.16);
+  border-radius: calc(var(--u) * 0.26);
+  background: color-mix(in srgb, var(--tl-surface) 55%, var(--tl-fg) 45%);
+  box-shadow:
+    inset 0 2px 6px color-mix(in srgb, black 35%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, white 12%, transparent);
+}
+.kb-row {
+  display: flex;
+  gap: var(--kb-gap);
+}
+.kb-key {
+  --face: var(--kb-cap);
+  position: relative;
+  flex: none;
+  width: calc(var(--u) * var(--w, 1) + var(--kb-gap) * (var(--w, 1) - 1));
+  height: var(--u);
+  border-radius: calc(var(--u) * 0.16);
+  /* The skirt: the cap's sides, darker towards the bottom. */
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--face) 85%, var(--tl-fg) 15%),
+    var(--kb-skirt)
+  );
+  /* Crisp edges only: a blurred shadow under each of ~60 keys was costly to repaint. */
+  box-shadow:
+    0 calc(var(--u) * 0.05) 0 color-mix(in srgb, black 28%, var(--kb-skirt)),
+    0 calc(var(--u) * 0.08) 0 color-mix(in srgb, black 12%, transparent);
+  transition: background-color 0.2s;
+}
+.kb-key[data-mod] {
+  --face: var(--kb-mod);
+}
+.kb-key[style*="--tint"] {
+  --face: color-mix(in srgb, var(--tint) 55%, var(--kb-cap));
+}
+/* The cap's face: dished, lit from the top, smaller than the skirt. */
+.kb-key::before {
+  content: "";
+  position: absolute;
+  inset: calc(var(--u) * 0.05) calc(var(--u) * 0.09) calc(var(--u) * 0.15);
+  border-radius: calc(var(--u) * 0.12);
+  background:
+    radial-gradient(
+      ellipse 80% 60% at 50% 35%,
+      color-mix(in srgb, white 14%, transparent),
+      transparent 70%
+    ),
+    linear-gradient(180deg, color-mix(in srgb, var(--face) 88%, white 12%), var(--face));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, white 30%, transparent),
+    inset 0 -1px 1px color-mix(in srgb, black 10%, transparent);
+}
+.kb-legend {
+  position: absolute;
+  inset: calc(var(--u) * 0.05) calc(var(--u) * 0.09) calc(var(--u) * 0.15);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: calc(var(--u) * 0.34);
+  color: var(--kb-legend);
+  line-height: 1;
+}
+.kb-key[data-mod] .kb-legend {
+  justify-content: flex-start;
+  align-items: flex-end;
+  padding: 0 0 calc(var(--u) * 0.12) calc(var(--u) * 0.14);
+  font-family: var(--font-sans), system-ui, sans-serif;
+  font-size: calc(var(--u) * 0.24);
+  letter-spacing: 0.02em;
+}
+.kb-key[style*="--tint"] .kb-legend {
+  color: #2c2c2a;
+}
+/* The homing bumps on F and J. */
+.kb-homing::after {
+  content: "";
+  position: absolute;
+  bottom: calc(var(--u) * 0.12);
+  width: calc(var(--u) * 0.22);
+  height: 2px;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: 0.55;
+}
+/* The next key: an accent cap with a soft glow from beneath. */
+.kb-key[data-target] {
+  --face: var(--tl-accent);
+  --kb-skirt: color-mix(in srgb, var(--tl-accent) 70%, black 30%);
+  box-shadow:
+    0 calc(var(--u) * 0.05) 0 color-mix(in srgb, var(--tl-accent) 55%, black 45%),
+    0 0 calc(var(--u) * 0.45) color-mix(in srgb, var(--tl-accent) 45%, transparent);
+  z-index: 1;
+}
+.kb-key[data-target] .kb-legend {
+  color: var(--tl-accent-fg);
+}
+
+/*
+ * While a test is running, the background holds still: its animations pause where they are
+ * (nothing jumps), so the page draws only what the typing changes and every keystroke
+ * reaches the screen sooner. Canvas scenes pause too (canvas-loop.ts).
+ */
+/* Plain class selectors only: a substring match like [class*="tt-"] made the browser
+   re-check every element on the page when a test started (a stutter on the first key). */
+:root[data-test-running] :is(.fx, .sc, .sc *, .tt-ambient *) {
+  animation-play-state: paused !important;
+}

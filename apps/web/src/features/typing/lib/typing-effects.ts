@@ -44,6 +44,13 @@ export const EFFECT_DURATION: Record<TypingEffect | "fade", number> = {
   "magnetic-pull": 480,
   "rotation-fade": 560,
   "vertical-drop": 700,
+  "fade-out": 320,
+  "scale-down": 360,
+  "blur-away": 420,
+  "slide-up": 380,
+  "slide-down": 380,
+  dissolve: 620,
+  "soft-pop": 380,
   fade: 260,
 };
 
@@ -60,6 +67,14 @@ const PARTICLES: Record<TypingEffect, number> = {
   "magnetic-pull": 8,
   "rotation-fade": 4,
   "vertical-drop": 3,
+  // The quiet ones leave no sparks; dissolve crumbles into fine grains, soft pop a ring.
+  "fade-out": 0,
+  "scale-down": 0,
+  "blur-away": 0,
+  "slide-up": 0,
+  "slide-down": 0,
+  dissolve: 12,
+  "soft-pop": 1,
 };
 
 /** Hard caps: beyond them the oldest go first, so a frame never has unbounded work. */
@@ -101,11 +116,11 @@ export function effectDuration(effect: TypingEffect | "fade", speed: number): nu
 
 /** Who plays effects: never while typing blind (they would tell right from wrong). */
 export function effectMode(
-  display: Pick<TypingDisplay, "typingEffects" | "gentleEffects" | "motion">,
+  display: Pick<TypingDisplay, "typingEffects" | "reducedMotion" | "motion">,
   systemReducedMotion: boolean,
 ): EffectMode {
   if (!display.typingEffects || display.motion === "off") return "off";
-  return systemReducedMotion || display.gentleEffects ? "gentle" : "full";
+  return systemReducedMotion || display.reducedMotion ? "gentle" : "full";
 }
 
 // --- The canvas engine -----------------------------------------------------------------------
@@ -141,6 +156,7 @@ interface Glyph {
   height: number;
   toward: { x: number; y: number } | null;
   font: string;
+  fontPx: number;
   color: string;
   accent: string;
   effect: TypingEffect | "fade";
@@ -287,6 +303,7 @@ export class EffectsEngine {
         y: towardBox.top - origin.top + towardBox.height / 2,
       },
       font: `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`,
+      fontPx,
       color: style.color,
       accent,
       effect: request.effect,
@@ -443,6 +460,38 @@ export class EffectsEngine {
           });
           break;
         }
+        case "dissolve":
+          this.add({
+            x: left + rand() * glyph.width,
+            y: top + em * 0.1 + rand() * em * 0.8,
+            vx: (r - 0.5) * em * 0.5 * k,
+            vy: (r2 - 0.3) * em * 0.4 * k,
+            gravity: em * 0.3,
+            drag: 2,
+            size: em * (0.03 + rand() * 0.04),
+            grow: 0,
+            life: life * (0.6 + rand() * 0.5),
+            alpha: 0.8 * alpha,
+            color: glyph.color,
+            shape: "square",
+          });
+          break;
+        case "soft-pop":
+          this.add({
+            x: glyph.cx,
+            y: glyph.cy,
+            vx: 0,
+            vy: 0,
+            gravity: 0,
+            drag: 0,
+            size: em * 0.25,
+            grow: em * (0.9 + glyph.intensity),
+            life: life * 0.9,
+            alpha: 0.35 * alpha,
+            color: glyph.accent,
+            shape: "ring",
+          });
+          break;
         case "fly-away":
           this.add({
             x: glyph.cx - glyph.width * 0.4,
@@ -525,7 +574,7 @@ export class EffectsEngine {
     for (const p of this.particles) drawParticle(context, p);
     context.textAlign = "center";
     context.textBaseline = "middle";
-    for (const glyph of this.glyphs) drawGlyph(context, glyph);
+    for (const glyph of this.glyphs) drawGlyph(context, glyph, dpr);
     context.globalAlpha = 1;
   }
 }
@@ -593,6 +642,8 @@ export interface GlyphFrame {
   alpha: number;
   /** Fold and splash pivot on the glyph's baseline instead of its centre. */
   anchorBottom: boolean;
+  /** A blur in px (blur away), where the canvas supports filters. */
+  blur?: number;
 }
 
 /** The glyph's transform for an effect at progress t (0–1), intensity k (0–1), size em. */
@@ -666,6 +717,33 @@ export function glyphFrame(
       frame.rotate = t * Math.PI * (0.6 + reach);
       frame.scaleX = frame.scaleY = 1 - 0.6 * t;
       break;
+    case "fade-out":
+      frame.alpha = 1 - easeOut(t);
+      break;
+    case "scale-down":
+      frame.scaleX = frame.scaleY = 1 - 0.65 * easeOut(t);
+      frame.alpha = 1 - easeIn(t);
+      break;
+    case "blur-away":
+      frame.scaleX = frame.scaleY = 1 + 0.12 * reach * t;
+      frame.alpha = 1 - easeOut(t);
+      frame.blur = em * 0.18 * reach * t;
+      break;
+    case "slide-up":
+      frame.dy = -em * 0.55 * reach * easeOut(t);
+      frame.alpha = 1 - easeIn(t);
+      break;
+    case "slide-down":
+      frame.dy = em * 0.55 * reach * easeOut(t);
+      frame.alpha = 1 - easeIn(t);
+      break;
+    case "dissolve":
+      frame.alpha = 1 - easeOut(clamp01(t * 1.3));
+      break;
+    case "soft-pop":
+      frame.scaleX = frame.scaleY = 1 + 0.32 * reach * easeOut(t);
+      frame.alpha = 1 - easeIn(t);
+      break;
     case "vertical-drop":
       // A small hop, then a fall.
       frame.dy = em * (2.6 * reach * easeIn(t) - 0.35 * reach * Math.sin(t * Math.PI));
@@ -676,36 +754,84 @@ export function glyphFrame(
   return frame;
 }
 
-function drawGlyph(context: CanvasRenderingContext2D, glyph: Glyph) {
+/**
+ * Each character drawn once into a small bitmap (per font, colour and pixel ratio) and then
+ * copied each frame. Setting the font and drawing text for every flying glyph on every frame
+ * was the effect's main cost; a bitmap copy is a fraction of it.
+ */
+const sprites = new Map<string, HTMLCanvasElement>();
+const MAX_SPRITES = 400;
+
+function glyphSprite(
+  char: string,
+  font: string,
+  fontPx: number,
+  color: string,
+  dpr: number,
+): HTMLCanvasElement | null {
+  const key = `${font}|${color}|${String(dpr)}|${char}`;
+  const cached = sprites.get(key);
+  if (cached) return cached;
+  const canvas = document.createElement("canvas");
+  const context = canvas.getContext("2d");
+  if (!context) return null;
+  context.font = font;
+  const width = Math.ceil(context.measureText(char).width + fontPx * 0.4);
+  const height = Math.ceil(fontPx * 1.6);
+  canvas.width = Math.max(1, Math.ceil(width * dpr));
+  canvas.height = Math.max(1, Math.ceil(height * dpr));
+  context.scale(dpr, dpr);
+  context.font = font;
+  context.fillStyle = color;
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  context.fillText(char, width / 2, height / 2);
+  if (sprites.size >= MAX_SPRITES) sprites.clear();
+  sprites.set(key, canvas);
+  return canvas;
+}
+
+function drawGlyph(context: CanvasRenderingContext2D, glyph: Glyph, dpr: number) {
   const t = clamp01(glyph.age / glyph.duration);
   const toward = glyph.toward && { x: glyph.toward.x - glyph.cx, y: glyph.toward.y - glyph.cy };
   const frame = glyphFrame(glyph.effect, t, glyph.intensity, glyph.height, toward);
   if (frame.alpha <= 0.01 || frame.scaleY <= 0.01 || frame.scaleX <= 0.01) return;
   const pivotY = frame.anchorBottom ? glyph.height * 0.4 : 0;
   context.save();
-  context.font = glyph.font;
   context.translate(glyph.cx + frame.dx, glyph.cy + frame.dy + pivotY);
   if (frame.rotate) context.rotate(frame.rotate);
   context.scale(frame.scaleX, frame.scaleY);
   context.globalAlpha = Math.max(0, frame.alpha * glyph.alpha);
-  if (glyph.effect === "glitch") drawGlitch(context, glyph, t, pivotY);
-  else {
+  if (frame.blur) context.filter = `blur(${frame.blur.toFixed(1)}px)`;
+  if (glyph.effect === "glitch") {
+    context.font = glyph.font;
+    drawGlitch(context, glyph, t, pivotY);
+  } else {
     // Gentle effects leave in the accent colour, so the fade reads as a soft highlight.
-    context.fillStyle = glyph.effect === "fade" ? glyph.accent : glyph.color;
-    if (glyph.effect === "fly-away") {
-      // A short motion trail behind it.
-      const alpha = context.globalAlpha;
-      for (let i = 1; i <= 2; i++) {
-        context.globalAlpha = alpha * 0.25 * (3 - i);
-        context.fillText(
-          glyph.char,
-          -i * glyph.height * 0.25 * t,
-          i * 0.05 * glyph.height * t - pivotY,
-        );
+    const sprite = glyphSprite(
+      glyph.char,
+      glyph.font,
+      glyph.fontPx,
+      glyph.effect === "fade" ? glyph.accent : glyph.color,
+      dpr,
+    );
+    if (sprite) {
+      const w = sprite.width / dpr;
+      const h = sprite.height / dpr;
+      const stamp = (x: number, y: number) => {
+        context.drawImage(sprite, x - w / 2, y - h / 2, w, h);
+      };
+      if (glyph.effect === "fly-away") {
+        // A short motion trail behind it.
+        const alpha = context.globalAlpha;
+        for (let i = 1; i <= 2; i++) {
+          context.globalAlpha = alpha * 0.25 * (3 - i);
+          stamp(-i * glyph.height * 0.25 * t, i * 0.05 * glyph.height * t - pivotY);
+        }
+        context.globalAlpha = alpha;
       }
-      context.globalAlpha = alpha;
+      stamp(0, -pivotY);
     }
-    context.fillText(glyph.char, 0, -pivotY);
   }
   context.restore();
 }
@@ -744,7 +870,7 @@ export const SETTLE_MS = 300;
 /** Element animations in flight, per element and kind: a new one replaces, never stacks. */
 const running = new WeakMap<HTMLElement, Map<string, Animation>>();
 
-function animate(
+export function animateElement(
   element: HTMLElement,
   kind: string,
   keyframes: Keyframe[],
@@ -809,7 +935,7 @@ function keystrokeMotion(
   } else if (keystroke === "glow") {
     const accent =
       getComputedStyle(element).getPropertyValue("--tl-accent").trim() || "currentColor";
-    animate(
+    animateElement(
       element,
       "glow",
       [
@@ -854,12 +980,12 @@ export function playTypedChar(element: HTMLElement, options: TypedCharEffects): 
     onSpawn: () => {
       if (!gentle) {
         // The character leaves on the canvas while the typed one fades back in underneath.
-        animate(element, "settle", [{ opacity: 0 }, { opacity: 1 }], {
+        animateElement(element, "settle", [{ opacity: 0 }, { opacity: 1 }], {
           duration: SETTLE_MS / pace,
           easing: "ease-in",
         });
       }
-      if (keystroke !== "none" && keystroke !== "pop") keystrokeMotion(element, keystroke, k, pace);
+      if (keystroke !== "none") keystrokeMotion(element, keystroke, k, pace);
     },
   });
 }

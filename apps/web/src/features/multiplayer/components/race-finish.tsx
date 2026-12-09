@@ -10,6 +10,7 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { useTypingPreferences } from "@/features/typing/hooks/use-typing-preferences";
 import { useMotion } from "@/features/typing/lib/motion";
 import { cx } from "@/lib/cx";
+import { useAppearanceStore } from "@/stores/appearance-store";
 
 import { CelebrationCanvas, PlaceBadge } from "./finish-celebration";
 
@@ -409,7 +410,8 @@ interface RaceFinishProps {
  */
 export function RaceFinish({ room, me, title, primary, error }: RaceFinishProps) {
   const { preferences } = useTypingPreferences();
-  const motion = useMotion(preferences.display.motion);
+  const motion = useMotion(preferences.display);
+  const raceEffects = useAppearanceStore((state) => state.appearance.raceEffects);
   const ranked = useMemo(
     () =>
       [...room.players].sort(
@@ -436,9 +438,19 @@ export function RaceFinish({ room, me, title, primary, error }: RaceFinishProps)
       // Entrances (badge, podium, chart) stop with motion off or a reduced-motion request.
       data-celebrate=""
       data-still={motion ? undefined : ""}
-      className="flex flex-col overflow-hidden rounded-(--radius-card) border border-border bg-surface shadow-sm"
+      className={cx(
+        "flex flex-col overflow-hidden rounded-(--radius-card) border border-border bg-surface shadow-sm",
+        motion && raceEffects.includes("completion-transition") && "rt-complete",
+      )}
     >
-      <CelebrationCanvas place={mine?.result ? mine.place : null} enabled={motion !== null} />
+      <CelebrationCanvas
+        place={mine?.result ? mine.place : null}
+        enabled={
+          motion !== null &&
+          preferences.display.particleEffects &&
+          raceEffects.includes("victory-confetti")
+        }
+      />
       <div
         className={cx(
           "flex flex-wrap items-center justify-between gap-4 px-5 py-5",

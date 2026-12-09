@@ -2,13 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import {
-  CaretSection,
-  FontSection,
-  MotionSection,
-  RaceSection,
-} from "@/features/typing/components/look-settings";
+import { CaretSection, FontSection, RaceSection } from "@/features/typing/components/look-settings";
 import { EffectsSection } from "@/features/typing/components/effects-settings";
+import { MotionSection } from "@/features/typing/components/motion-settings";
 import { useTypingPreferences } from "@/features/typing/hooks/use-typing-preferences";
 
 /**

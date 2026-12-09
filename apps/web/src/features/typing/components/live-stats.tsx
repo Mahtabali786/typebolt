@@ -1,12 +1,14 @@
 "use client";
 
-import type { TypingDisplay } from "@typinglab/shared";
+import type { ProgressAnimation, TypingDisplay } from "@typinglab/shared";
 import { gsap } from "gsap";
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 
 import { cx } from "@/lib/cx";
 
+import { confetti } from "../lib/confetti";
 import type { MotionPreset } from "../lib/motion";
+import { animateElement } from "../lib/typing-effects";
 
 /**
  * A number that rolls to its new value (GSAP), or simply changes with motion off. The
@@ -53,7 +55,10 @@ export function RollingNumber({
     return () => {
       tween.kill();
     };
-  });
+    // Only when the number changes: the clock re-renders ten times a second, and restarting
+    // the roll on each render made it stutter.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- format derives from these
+  }, [value, motion, decimals, suffix]);
 
   return (
     <span ref={element} aria-hidden="true" className={className}>
@@ -77,9 +82,9 @@ function Card({
     <div
       role="group"
       aria-label={title}
-      className="min-w-0 flex-1 rounded-2xl bg-surface px-4 py-3 shadow-sm ring-1 ring-border/50"
+      className="relative min-w-0 flex-1 rounded-2xl bg-surface px-4 py-3 shadow-sm ring-1 ring-border/50"
     >
-      <div className="text-2xl font-semibold tabular-nums sm:text-3xl">{children}</div>
+      <div className="sm:text text-xl font-semibold tabular-nums">{children}</div>
       <div className="mt-0.5 flex items-center gap-1 text-xs text-fg-muted">
         {icon}
         {label}
@@ -89,7 +94,10 @@ function Card({
 }
 
 export interface LiveStatsProps {
-  display: Pick<TypingDisplay, "showTimer" | "showWpm" | "showAccuracy" | "showStreak">;
+  display: Pick<
+    TypingDisplay,
+    "showTimer" | "showWpm" | "showAccuracy" | "showStreak" | "streakEffect" | "particleEffects"
+  >;
   /** Seconds left (timed tests) or words done/total. */
   timer: { kind: "seconds"; value: number } | { kind: "words"; done: number; total: number };
   wpm: number | null;
@@ -99,27 +107,45 @@ export interface LiveStatsProps {
 }
 
 /** Stat cards above the text; each can be switched off in Settings → Typing → Display. */
-export function LiveStats({ display, timer, wpm, accuracy, streak, motion }: LiveStatsProps) {
+function LiveStatsView({ display, timer, wpm, accuracy, streak, motion }: LiveStatsProps) {
   const streakElement = useRef<HTMLDivElement>(null);
   const best = useRef(streak);
 
-  // The streak bounces as it grows, and gives a bigger hop every 25 in a row.
+  // The streak as it grows (Settings → Motion): it pops, glows, or pops with confetti
+  // every 25 in a row. Every 25 is a milestone: a bigger pop or glow.
+  const effect = display.streakEffect;
+  const particles = display.particleEffects;
   useLayoutEffect(() => {
     const element = streakElement.current;
     const previous = best.current;
     best.current = streak;
-    if (!element || !motion || streak <= previous) return;
+    if (!element || !motion || streak <= previous || effect === "none") return;
     const milestone = streak % 25 === 0;
+    if (effect === "glow") {
+      animateElement(
+        element,
+        "streak",
+        [
+          { textShadow: `0 0 ${milestone ? "18px" : "8px"} var(--tl-accent)` },
+          { textShadow: "0 0 0 transparent" },
+        ],
+        { duration: milestone ? 900 : 450, easing: "ease-out" },
+      );
+      return;
+    }
     gsap.fromTo(
       element,
-      { scale: milestone ? 1.45 : 1.18 },
+      { scale: 1 + (milestone ? 0.45 : 0.18) * motion.k },
       {
         scale: 1,
         duration: milestone ? 0.7 : 0.35,
         ease: milestone ? "elastic.out(1, 0.4)" : "back.out(3)",
+        overwrite: true,
       },
     );
-  }, [streak, motion]);
+    const card = element.closest<HTMLElement>("[role=group]");
+    if (effect === "confetti" && milestone && particles && card) confetti(card, 18, 0.45);
+  }, [streak, motion, effect, particles]);
 
   const timerLabel =
     timer.kind === "seconds"
@@ -127,7 +153,7 @@ export function LiveStats({ display, timer, wpm, accuracy, streak, motion }: Liv
       : `${String(timer.done)} of ${String(timer.total)} words done`;
 
   return (
-    <div className="flex flex-wrap gap-2.5 sm:flex-nowrap">
+    <div className="flex max-w-[345px]! flex-wrap gap-2 sm:flex-nowrap">
       {display.showTimer && (
         <Card label={timer.kind === "seconds" ? "seconds" : "words"} title={timerLabel}>
           <span className="text-accent" aria-hidden="true">
@@ -175,21 +201,74 @@ export function LiveStats({ display, timer, wpm, accuracy, streak, motion }: Liv
 }
 
 /** A thin progress line under the stats (time used, or words done). */
+const round = (value: number | null, step: number) =>
+  value === null ? null : Math.round(value / step) * step;
+
+/**
+ * The live numbers: they come with every clock tick (ten a second), but re-render only when
+ * what they show changes (whole WPM, accuracy to a tenth, the timer, the streak).
+ */
+export const LiveStats = memo(
+  LiveStatsView,
+  (a, b) =>
+    a.display === b.display &&
+    a.motion === b.motion &&
+    a.streak === b.streak &&
+    round(a.wpm, 1) === round(b.wpm, 1) &&
+    round(a.accuracy, 0.1) === round(b.accuracy, 0.1) &&
+    JSON.stringify(a.timer) === JSON.stringify(b.timer),
+);
+
 export function ProgressLine({
   progress,
+  remainingMs = null,
   motion,
+  animation = "smooth",
 }: {
   progress: number;
+  /**
+   * Time left while a timed test runs. The bar then runs on the clock itself: one glide at
+   * a constant speed to the end, set once and corrected only if it drifts, so it moves as
+   * smoothly as the screen can draw instead of stepping with each 100 ms update.
+   */
+  remainingMs?: number | null;
   motion: MotionPreset | null;
+  /** Smooth easing, a spring, or straight to the value (Settings → Motion). */
+  animation?: ProgressAnimation;
 }) {
   const bar = useRef<HTMLDivElement>(null);
+  const clock = useRef<gsap.core.Tween | null>(null);
   useLayoutEffect(() => {
-    if (!bar.current) return;
+    const element = bar.current;
+    if (!element) return;
     const scaleX = Math.min(1, Math.max(0, progress));
-    if (motion)
-      gsap.to(bar.current, { scaleX, duration: 0.3, ease: "power1.out", overwrite: true });
-    else gsap.set(bar.current, { scaleX });
-  }, [progress, motion]);
+    if (remainingMs !== null && remainingMs > 0 && animation !== "instant") {
+      const shown = Number(gsap.getProperty(element, "scaleX"));
+      // Already gliding to the end on time: leave it alone (no restarts, no stutter).
+      if (clock.current?.isActive() && Math.abs(shown - scaleX) < 0.01) return;
+      clock.current?.kill();
+      gsap.set(element, { scaleX });
+      clock.current = gsap.to(element, {
+        scaleX: 1,
+        duration: remainingMs / 1000,
+        ease: "none",
+        overwrite: true,
+      });
+      return;
+    }
+    clock.current?.kill();
+    clock.current = null;
+    if (!motion || animation === "instant") gsap.set(element, { scaleX, overwrite: true });
+    else if (animation === "spring") {
+      gsap.to(element, { scaleX, duration: 0.6, ease: "back.out(2.5)", overwrite: true });
+    } else gsap.to(element, { scaleX, duration: 0.25, ease: "power2.out", overwrite: true });
+  }, [progress, remainingMs, motion, animation]);
+  useEffect(
+    () => () => {
+      clock.current?.kill();
+    },
+    [],
+  );
   return (
     <div aria-hidden="true" className="h-1 overflow-hidden rounded-full bg-surface-muted">
       <div ref={bar} className="h-full origin-left scale-x-0 rounded-full bg-accent" />

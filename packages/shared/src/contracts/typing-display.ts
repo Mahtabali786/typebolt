@@ -1,5 +1,12 @@
 import { z } from "zod";
 
+import {
+  appearancePatchSchema,
+  appearanceSchema,
+  DEFAULT_APPEARANCE,
+  type Appearance,
+} from "./appearance.js";
+
 /**
  * How the typing test looks and moves: theme, font, text layout, motion and which live
  * stats show. Stored as one JSON document per user (`user_settings.display`) and per
@@ -19,12 +26,56 @@ export const TYPING_THEMES = [
 ] as const;
 export type TypingTheme = (typeof TYPING_THEMES)[number];
 
+/**
+ * Fonts for the typing text, grouped in the settings (the web app's `fonts.ts`). Monospaced
+ * fonts come first and are the recommended ones: equal widths keep the caret and the
+ * columns steady. The last four predate the groups and stay for players who chose them.
+ */
 export const TYPING_FONTS = [
+  // Monospace & developer
   "jetbrains-mono",
   "fira-code",
-  "roboto-mono",
   "ibm-plex-mono",
   "source-code-pro",
+  "roboto-mono",
+  "space-mono",
+  "ubuntu-mono",
+  "inconsolata",
+  "anonymous-pro",
+  "cascadia-code",
+  "cascadia-mono",
+  "geist-mono",
+  "commit-mono",
+  "victor-mono",
+  "monaspace-neon",
+  "monaspace-argon",
+  "monaspace-krypton",
+  "monaspace-radon",
+  "monaspace-xenon",
+  // Clean & minimal
+  "inter",
+  "geist",
+  "roboto",
+  "open-sans",
+  "lato",
+  "work-sans",
+  "dm-sans",
+  "manrope",
+  "plus-jakarta-sans",
+  // Classic & editorial
+  "georgia",
+  "merriweather",
+  "lora",
+  "ibm-plex-serif",
+  "source-serif-4",
+  // Retro & terminal
+  "vt323",
+  "share-tech-mono",
+  "silkscreen",
+  "press-start-2p",
+  "orbitron",
+  "audiowide",
+  // Readable (earlier choices)
   "lexend",
   "nunito",
   "atkinson",
@@ -45,6 +96,7 @@ export type CaretBlink = (typeof CARET_BLINKS)[number];
 export const CARET_EFFECTS = [
   "classic",
   "thin",
+  "soft-glow",
   "pulse",
   "neon",
   "gradient",
@@ -65,10 +117,11 @@ export type RaceCharacter = (typeof RACE_CHARACTERS)[number];
 
 /**
  * How racers move on this player's screen. Smooth: a natural run cycle. Bouncy: livelier,
- * with squash and stretch. Minimal: characters glide without a run cycle (also what reduced
- * motion and motion "off" give).
+ * with squash and stretch. Sprint: a faster stride, leaning in, snappier gliding. Minimal:
+ * characters glide without a run cycle (also what reduced motion and motion "off" give).
+ * Instant: positions jump with each update instead of gliding.
  */
-export const RACE_ANIMATIONS = ["smooth", "bouncy", "minimal"] as const;
+export const RACE_ANIMATIONS = ["smooth", "bouncy", "sprint", "minimal", "instant"] as const;
 export type RaceAnimation = (typeof RACE_ANIMATIONS)[number];
 
 /**
@@ -88,11 +141,21 @@ export const TYPING_EFFECTS = [
   "magnetic-pull",
   "rotation-fade",
   "vertical-drop",
+  "fade-out",
+  "scale-down",
+  "blur-away",
+  "slide-up",
+  "slide-down",
+  "dissolve",
+  "soft-pop",
 ] as const;
 export type TypingEffect = (typeof TYPING_EFFECTS)[number];
 
-/** Motion on the typed character itself: pop (the classic), bounce, a wave, a glow, an impact. */
-export const KEYSTROKE_EFFECTS = ["pop", "bounce", "wave", "glow", "impact", "none"] as const;
+/**
+ * An extra flourish on the typed character, on top of its correct-character animation
+ * (Motion): a bounce, a wave through the next letters, a glow, an impact.
+ */
+export const KEYSTROKE_EFFECTS = ["bounce", "wave", "glow", "impact", "none"] as const;
 export type KeystrokeEffect = (typeof KEYSTROKE_EFFECTS)[number];
 
 /**
@@ -102,13 +165,85 @@ export type KeystrokeEffect = (typeof KEYSTROKE_EFFECTS)[number];
  */
 export type RaceEffect = TypingEffect | "random" | "none";
 
-/** Playful: springy, bouncy. Calm: short eases. Off: no animation (also forced by reduced motion). */
-export const MOTION_LEVELS = ["playful", "calm", "off"] as const;
+/**
+ * Motion presets: each sets the timing of every animation and a full set of the animation
+ * choices below, which the player may then change one by one. Off: nothing animates (also
+ * what reduced motion gives).
+ */
+export const MOTION_LEVELS = [
+  "smooth",
+  "playful",
+  "calm",
+  "energetic",
+  "retro",
+  "minimal",
+  "cyber",
+  "float",
+  "off",
+] as const;
 export type MotionLevel = (typeof MOTION_LEVELS)[number];
+
+/** How a correctly typed character lands. */
+export const CORRECT_ANIMATIONS = [
+  "fade",
+  "scale-in",
+  "slide",
+  "slide-down",
+  "dissolve",
+  "pop",
+  "elastic",
+  "typewriter",
+  "glow",
+  "color",
+  "float",
+] as const;
+export type CorrectAnimation = (typeof CORRECT_ANIMATIONS)[number];
+/** How a mistyped character reacts. */
+export const INCORRECT_ANIMATIONS = ["shake", "glitch", "bounce", "flash"] as const;
+export type IncorrectAnimation = (typeof INCORRECT_ANIMATIONS)[number];
+/** How a word finished without mistakes acknowledges it. */
+export const WORD_ANIMATIONS = ["fade", "slide", "pop", "none"] as const;
+export type WordAnimation = (typeof WORD_ANIMATIONS)[number];
+/** The caret: gliding (blinks while waiting), jumping and blinking, gliding with a pulse, still. */
+export const CARET_MOTIONS = ["smooth", "blink", "pulse", "static"] as const;
+export type CaretMotion = (typeof CARET_MOTIONS)[number];
+/** The streak counter as it grows. */
+export const STREAK_EFFECTS = ["glow", "pop", "confetti", "none"] as const;
+export type StreakEffect = (typeof STREAK_EFFECTS)[number];
+/** The progress bar. */
+export const PROGRESS_ANIMATIONS = ["smooth", "spring", "instant"] as const;
+export type ProgressAnimation = (typeof PROGRESS_ANIMATIONS)[number];
+/** The word (or the text) when a mistake is made. */
+export const ERROR_FEEDBACKS = ["shake", "flash", "subtle", "none"] as const;
+export type ErrorFeedback = (typeof ERROR_FEEDBACKS)[number];
+/** Behind the test: drifting particles, a slow ambient glow, or nothing. */
+export const BACKGROUND_EFFECTS = ["particles", "glow", "none"] as const;
+export type BackgroundEffect = (typeof BACKGROUND_EFFECTS)[number];
+/**
+ * A hand over the on-screen keyboard that types along: a drawn hand, fingertip markers, only
+ * the finger that types, or just the keys going down. Purely visual, driven by the keys.
+ */
+export const HAND_ANIMATIONS = ["off", "realistic", "minimal", "finger", "keys"] as const;
+export type HandAnimation = (typeof HAND_ANIMATIONS)[number];
+/** The hands' colour: shaded in the theme's own colours, or one of several skin tones. */
+export const HAND_TONES = ["theme", "light", "medium", "tan", "deep"] as const;
+export type HandTone = (typeof HAND_TONES)[number];
+
+/** How far things move: a multiplier on every animation's travel, scale and shake. */
+export const MOTION_INTENSITIES = ["low", "medium", "high"] as const;
+export type MotionIntensity = (typeof MOTION_INTENSITIES)[number];
 
 export const TYPING_DISPLAY_LIMITS = {
   fontSize: { min: 16, max: 40 },
   lineHeight: { min: 1.3, max: 2.4 },
+  fontWeight: { min: 300, max: 700 },
+  /** In em. */
+  letterSpacing: { min: -0.05, max: 0.3 },
+  wordSpacing: { min: -0.2, max: 0.8 },
+  /** Hand animation, in percent. */
+  handSpeed: { min: 50, max: 200 },
+  handIntensity: { min: 10, max: 100 },
+  handSmoothness: { min: 0, max: 100 },
   visibleLines: { min: 2, max: 6 },
   /** Typing effects, in percent: speed of the animation, how far it goes, how many particles. */
   typingEffectSpeed: { min: 50, max: 200 },
@@ -134,6 +269,14 @@ const fields = {
     .number()
     .min(TYPING_DISPLAY_LIMITS.lineHeight.min)
     .max(TYPING_DISPLAY_LIMITS.lineHeight.max),
+  fontWeight: z
+    .number()
+    .int()
+    .min(TYPING_DISPLAY_LIMITS.fontWeight.min)
+    .max(TYPING_DISPLAY_LIMITS.fontWeight.max)
+    .refine((weight) => weight % 100 === 0, "Use a weight like 400"),
+  letterSpacing: z.number().min(L.letterSpacing.min).max(L.letterSpacing.max),
+  wordSpacing: z.number().min(L.wordSpacing.min).max(L.wordSpacing.max),
   visibleLines: z
     .number()
     .int()
@@ -141,6 +284,22 @@ const fields = {
     .max(TYPING_DISPLAY_LIMITS.visibleLines.max),
   textWidth: z.enum(TEXT_WIDTHS),
   motion: z.enum(MOTION_LEVELS),
+  correctAnimation: z.enum(CORRECT_ANIMATIONS),
+  incorrectAnimation: z.enum(INCORRECT_ANIMATIONS),
+  wordAnimation: z.enum(WORD_ANIMATIONS),
+  caretMotion: z.enum(CARET_MOTIONS),
+  streakEffect: z.enum(STREAK_EFFECTS),
+  progressAnimation: z.enum(PROGRESS_ANIMATIONS),
+  errorFeedback: z.enum(ERROR_FEEDBACKS),
+  backgroundEffect: z.enum(BACKGROUND_EFFECTS),
+  motionIntensity: z.enum(MOTION_INTENSITIES),
+  /**
+   * Reduced motion: nothing moves (typing effects become gentle fades). Always applied when
+   * the system asks for reduced motion.
+   */
+  reducedMotion: z.boolean(),
+  /** Particles anywhere: typing effects, confetti, dust, background particles. */
+  particleEffects: z.boolean(),
   /** How the caret blinks while waiting (it never blinks mid-typing). */
   caretBlink: z.enum(CARET_BLINKS),
   caretEffect: z.enum(CARET_EFFECTS),
@@ -151,6 +310,8 @@ const fields = {
   showAccuracy: z.boolean(),
   showStreak: z.boolean(),
   showProgress: z.boolean(),
+  /** The on-screen keyboard under the test. Hidden until the player turns it on. */
+  showKeyboard: z.boolean(),
   /** Keyboard guide keys tinted by the finger that presses them. */
   fingerColors: z.boolean(),
   raceCharacter: z.enum(RACE_CHARACTERS),
@@ -172,16 +333,20 @@ const fields = {
     .max(L.typingEffectIntensity.max),
   particleDensity: z.number().int().min(L.particleDensity.min).max(L.particleDensity.max),
   keystrokeEffect: z.enum(KEYSTROKE_EFFECTS),
-  /**
-   * Gentle effects (reduced motion): characters fade where they are, with no movement or
-   * particles. Always applied when the system asks for reduced motion.
-   */
-  gentleEffects: z.boolean(),
   /** Show other racers' effects where their carets pass in a race. */
   rivalEffects: z.boolean(),
+  handAnimation: z.enum(HAND_ANIMATIONS),
+  handTone: z.enum(HAND_TONES),
+  handSpeed: z.number().int().min(L.handSpeed.min).max(L.handSpeed.max),
+  handIntensity: z.number().int().min(L.handIntensity.min).max(L.handIntensity.max),
+  handSmoothness: z.number().int().min(L.handSmoothness.min).max(L.handSmoothness.max),
+  /** Site-wide theme, background and effects (Settings → Appearance). Sent whole. */
+  appearance: appearancePatchSchema,
 };
 
-export type TypingDisplay = { [K in keyof typeof fields]: z.output<(typeof fields)[K]> };
+export type TypingDisplay = {
+  [K in Exclude<keyof typeof fields, "appearance">]: z.output<(typeof fields)[K]>;
+} & { appearance: Appearance };
 
 export const DEFAULT_TYPING_DISPLAY: TypingDisplay = {
   theme: "app",
@@ -189,9 +354,23 @@ export const DEFAULT_TYPING_DISPLAY: TypingDisplay = {
   font: "jetbrains-mono",
   fontSize: 24,
   lineHeight: 1.75,
+  fontWeight: 400,
+  letterSpacing: 0,
+  wordSpacing: 0,
   visibleLines: 3,
   textWidth: "normal",
   motion: "playful",
+  correctAnimation: "pop",
+  incorrectAnimation: "bounce",
+  wordAnimation: "pop",
+  caretMotion: "smooth",
+  streakEffect: "pop",
+  progressAnimation: "smooth",
+  errorFeedback: "shake",
+  backgroundEffect: "none",
+  motionIntensity: "medium",
+  reducedMotion: false,
+  particleEffects: true,
   caretBlink: "normal",
   caretEffect: "classic",
   backgroundPattern: false,
@@ -200,9 +379,10 @@ export const DEFAULT_TYPING_DISPLAY: TypingDisplay = {
   showAccuracy: true,
   showStreak: true,
   showProgress: true,
+  showKeyboard: false,
   fingerColors: true,
   raceCharacter: "runner",
-  raceAnimation: "smooth",
+  raceAnimation: "bouncy",
   raceTrail: true,
   raceDust: true,
   raceSpeedLines: true,
@@ -212,49 +392,295 @@ export const DEFAULT_TYPING_DISPLAY: TypingDisplay = {
   typingEffectSpeed: 100,
   typingEffectIntensity: 60,
   particleDensity: 50,
-  keystrokeEffect: "pop",
-  gentleEffects: false,
+  keystrokeEffect: "none",
   rivalEffects: true,
+  handAnimation: "realistic",
+  handTone: "theme",
+  handSpeed: 100,
+  handIntensity: 60,
+  handSmoothness: 60,
+  appearance: DEFAULT_APPEARANCE,
 };
 
 const d = DEFAULT_TYPING_DISPLAY;
 
+/** The animation choices a motion preset sets, which the player may then change one by one. */
+export const MOTION_CUSTOM_FIELDS = [
+  "correctAnimation",
+  "incorrectAnimation",
+  "wordAnimation",
+  "caretMotion",
+  "streakEffect",
+  "progressAnimation",
+  "errorFeedback",
+  "raceAnimation",
+  "backgroundEffect",
+] as const satisfies readonly (keyof TypingDisplay)[];
+export type MotionCustomization = Pick<TypingDisplay, (typeof MOTION_CUSTOM_FIELDS)[number]>;
+
+/** The typing effects a preset brings along (Settings → Effects). */
+export type MotionPresetEffects = Pick<
+  TypingDisplay,
+  "typingEffects" | "typingEffect" | "typingEffectRandom" | "keystrokeEffect"
+>;
+
+/**
+ * What each motion preset sets. Choosing a preset applies all of it; the player can then
+ * override any field. Playful matches the defaults.
+ */
+export const MOTION_PRESET_SETTINGS: Record<
+  MotionLevel,
+  { custom: MotionCustomization; effects: MotionPresetEffects }
+> = {
+  smooth: {
+    custom: {
+      correctAnimation: "fade",
+      incorrectAnimation: "shake",
+      wordAnimation: "fade",
+      caretMotion: "smooth",
+      streakEffect: "glow",
+      progressAnimation: "smooth",
+      errorFeedback: "subtle",
+      raceAnimation: "smooth",
+      backgroundEffect: "glow",
+    },
+    effects: {
+      typingEffects: true,
+      typingEffect: "shrink-fade",
+      typingEffectRandom: false,
+      keystrokeEffect: "none",
+    },
+  },
+  playful: {
+    custom: {
+      correctAnimation: d.correctAnimation,
+      incorrectAnimation: d.incorrectAnimation,
+      wordAnimation: d.wordAnimation,
+      caretMotion: d.caretMotion,
+      streakEffect: d.streakEffect,
+      progressAnimation: d.progressAnimation,
+      errorFeedback: d.errorFeedback,
+      raceAnimation: d.raceAnimation,
+      backgroundEffect: d.backgroundEffect,
+    },
+    effects: {
+      typingEffects: d.typingEffects,
+      typingEffect: d.typingEffect,
+      typingEffectRandom: d.typingEffectRandom,
+      keystrokeEffect: d.keystrokeEffect,
+    },
+  },
+  calm: {
+    custom: {
+      correctAnimation: "fade",
+      incorrectAnimation: "flash",
+      wordAnimation: "none",
+      caretMotion: "smooth",
+      streakEffect: "none",
+      progressAnimation: "smooth",
+      errorFeedback: "subtle",
+      raceAnimation: "smooth",
+      backgroundEffect: "none",
+    },
+    effects: {
+      typingEffects: true,
+      typingEffect: "shrink-fade",
+      typingEffectRandom: false,
+      keystrokeEffect: "none",
+    },
+  },
+  energetic: {
+    custom: {
+      correctAnimation: "pop",
+      incorrectAnimation: "shake",
+      wordAnimation: "slide",
+      caretMotion: "smooth",
+      streakEffect: "confetti",
+      progressAnimation: "spring",
+      errorFeedback: "shake",
+      raceAnimation: "sprint",
+      backgroundEffect: "particles",
+    },
+    effects: {
+      typingEffects: true,
+      typingEffect: "fly-away",
+      typingEffectRandom: false,
+      keystrokeEffect: "impact",
+    },
+  },
+  retro: {
+    custom: {
+      correctAnimation: "pop",
+      incorrectAnimation: "glitch",
+      wordAnimation: "pop",
+      caretMotion: "blink",
+      streakEffect: "pop",
+      progressAnimation: "instant",
+      errorFeedback: "flash",
+      raceAnimation: "bouncy",
+      backgroundEffect: "none",
+    },
+    effects: {
+      typingEffects: true,
+      typingEffect: "particle-dissolve",
+      typingEffectRandom: false,
+      keystrokeEffect: "bounce",
+    },
+  },
+  minimal: {
+    custom: {
+      correctAnimation: "fade",
+      incorrectAnimation: "flash",
+      wordAnimation: "none",
+      caretMotion: "smooth",
+      streakEffect: "none",
+      progressAnimation: "instant",
+      errorFeedback: "subtle",
+      raceAnimation: "minimal",
+      backgroundEffect: "none",
+    },
+    effects: {
+      typingEffects: false,
+      typingEffect: "shrink-fade",
+      typingEffectRandom: false,
+      keystrokeEffect: "none",
+    },
+  },
+  cyber: {
+    custom: {
+      correctAnimation: "dissolve",
+      incorrectAnimation: "glitch",
+      wordAnimation: "fade",
+      caretMotion: "pulse",
+      streakEffect: "glow",
+      progressAnimation: "smooth",
+      errorFeedback: "flash",
+      raceAnimation: "sprint",
+      backgroundEffect: "glow",
+    },
+    effects: {
+      typingEffects: true,
+      typingEffect: "glitch",
+      typingEffectRandom: false,
+      keystrokeEffect: "glow",
+    },
+  },
+  float: {
+    custom: {
+      correctAnimation: "float",
+      incorrectAnimation: "bounce",
+      wordAnimation: "fade",
+      caretMotion: "smooth",
+      streakEffect: "glow",
+      progressAnimation: "smooth",
+      errorFeedback: "subtle",
+      raceAnimation: "smooth",
+      backgroundEffect: "particles",
+    },
+    effects: {
+      typingEffects: true,
+      typingEffect: "smoke-fade",
+      typingEffectRandom: false,
+      keystrokeEffect: "none",
+    },
+  },
+  off: {
+    custom: {
+      correctAnimation: "fade",
+      incorrectAnimation: "flash",
+      wordAnimation: "none",
+      caretMotion: "static",
+      streakEffect: "none",
+      progressAnimation: "instant",
+      errorFeedback: "none",
+      raceAnimation: "instant",
+      backgroundEffect: "none",
+    },
+    effects: {
+      typingEffects: false,
+      typingEffect: d.typingEffect,
+      typingEffectRandom: false,
+      keystrokeEffect: "none",
+    },
+  },
+};
+
+/**
+ * Documents saved before a field existed get it from the preset they chose, so a Calm
+ * player keeps a calm test instead of picking up the Playful defaults.
+ */
+function fillFromPreset(stored: unknown): unknown {
+  if (typeof stored !== "object" || stored === null || Array.isArray(stored)) return stored;
+  const record = stored as Record<string, unknown>;
+  const level = MOTION_LEVELS.find((motion) => motion === record.motion);
+  if (!level) return stored;
+  const preset = MOTION_PRESET_SETTINGS[level].custom;
+  const filled: Record<string, unknown> = { ...record };
+  for (const key of MOTION_CUSTOM_FIELDS) {
+    if (!(key in filled)) filled[key] = preset[key];
+  }
+  return filled;
+}
+
 /** Parses a stored document: every missing or invalid field falls back to its default. */
-export const typingDisplaySchema = z
-  .object({
-    theme: fields.theme.catch(d.theme),
-    accent: fields.accent.catch(d.accent),
-    font: fields.font.catch(d.font),
-    fontSize: fields.fontSize.catch(d.fontSize),
-    lineHeight: fields.lineHeight.catch(d.lineHeight),
-    visibleLines: fields.visibleLines.catch(d.visibleLines),
-    textWidth: fields.textWidth.catch(d.textWidth),
-    motion: fields.motion.catch(d.motion),
-    caretBlink: fields.caretBlink.catch(d.caretBlink),
-    caretEffect: fields.caretEffect.catch(d.caretEffect),
-    backgroundPattern: fields.backgroundPattern.catch(d.backgroundPattern),
-    showTimer: fields.showTimer.catch(d.showTimer),
-    showWpm: fields.showWpm.catch(d.showWpm),
-    showAccuracy: fields.showAccuracy.catch(d.showAccuracy),
-    showStreak: fields.showStreak.catch(d.showStreak),
-    showProgress: fields.showProgress.catch(d.showProgress),
-    fingerColors: fields.fingerColors.catch(d.fingerColors),
-    raceCharacter: fields.raceCharacter.catch(d.raceCharacter),
-    raceAnimation: fields.raceAnimation.catch(d.raceAnimation),
-    raceTrail: fields.raceTrail.catch(d.raceTrail),
-    raceDust: fields.raceDust.catch(d.raceDust),
-    raceSpeedLines: fields.raceSpeedLines.catch(d.raceSpeedLines),
-    typingEffects: fields.typingEffects.catch(d.typingEffects),
-    typingEffect: fields.typingEffect.catch(d.typingEffect),
-    typingEffectRandom: fields.typingEffectRandom.catch(d.typingEffectRandom),
-    typingEffectSpeed: fields.typingEffectSpeed.catch(d.typingEffectSpeed),
-    typingEffectIntensity: fields.typingEffectIntensity.catch(d.typingEffectIntensity),
-    particleDensity: fields.particleDensity.catch(d.particleDensity),
-    keystrokeEffect: fields.keystrokeEffect.catch(d.keystrokeEffect),
-    gentleEffects: fields.gentleEffects.catch(d.gentleEffects),
-    rivalEffects: fields.rivalEffects.catch(d.rivalEffects),
-  })
-  .catch(d);
+export const typingDisplaySchema = z.preprocess(
+  fillFromPreset,
+  z
+    .object({
+      theme: fields.theme.catch(d.theme),
+      accent: fields.accent.catch(d.accent),
+      font: fields.font.catch(d.font),
+      fontSize: fields.fontSize.catch(d.fontSize),
+      lineHeight: fields.lineHeight.catch(d.lineHeight),
+      fontWeight: fields.fontWeight.catch(d.fontWeight),
+      letterSpacing: fields.letterSpacing.catch(d.letterSpacing),
+      wordSpacing: fields.wordSpacing.catch(d.wordSpacing),
+      visibleLines: fields.visibleLines.catch(d.visibleLines),
+      textWidth: fields.textWidth.catch(d.textWidth),
+      motion: fields.motion.catch(d.motion),
+      correctAnimation: fields.correctAnimation.catch(d.correctAnimation),
+      incorrectAnimation: fields.incorrectAnimation.catch(d.incorrectAnimation),
+      wordAnimation: fields.wordAnimation.catch(d.wordAnimation),
+      caretMotion: fields.caretMotion.catch(d.caretMotion),
+      streakEffect: fields.streakEffect.catch(d.streakEffect),
+      progressAnimation: fields.progressAnimation.catch(d.progressAnimation),
+      errorFeedback: fields.errorFeedback.catch(d.errorFeedback),
+      backgroundEffect: fields.backgroundEffect.catch(d.backgroundEffect),
+      motionIntensity: fields.motionIntensity.catch(d.motionIntensity),
+      reducedMotion: fields.reducedMotion.catch(d.reducedMotion),
+      particleEffects: fields.particleEffects.catch(d.particleEffects),
+      caretBlink: fields.caretBlink.catch(d.caretBlink),
+      caretEffect: fields.caretEffect.catch(d.caretEffect),
+      backgroundPattern: fields.backgroundPattern.catch(d.backgroundPattern),
+      showTimer: fields.showTimer.catch(d.showTimer),
+      showWpm: fields.showWpm.catch(d.showWpm),
+      showAccuracy: fields.showAccuracy.catch(d.showAccuracy),
+      showStreak: fields.showStreak.catch(d.showStreak),
+      showProgress: fields.showProgress.catch(d.showProgress),
+      showKeyboard: fields.showKeyboard.catch(d.showKeyboard),
+      fingerColors: fields.fingerColors.catch(d.fingerColors),
+      raceCharacter: fields.raceCharacter.catch(d.raceCharacter),
+      raceAnimation: fields.raceAnimation.catch(d.raceAnimation),
+      raceTrail: fields.raceTrail.catch(d.raceTrail),
+      raceDust: fields.raceDust.catch(d.raceDust),
+      raceSpeedLines: fields.raceSpeedLines.catch(d.raceSpeedLines),
+      typingEffects: fields.typingEffects.catch(d.typingEffects),
+      typingEffect: fields.typingEffect.catch(d.typingEffect),
+      typingEffectRandom: fields.typingEffectRandom.catch(d.typingEffectRandom),
+      typingEffectSpeed: fields.typingEffectSpeed.catch(d.typingEffectSpeed),
+      typingEffectIntensity: fields.typingEffectIntensity.catch(d.typingEffectIntensity),
+      particleDensity: fields.particleDensity.catch(d.particleDensity),
+      keystrokeEffect: fields.keystrokeEffect.catch(d.keystrokeEffect),
+      rivalEffects: fields.rivalEffects.catch(d.rivalEffects),
+      handAnimation: fields.handAnimation.catch(d.handAnimation),
+      handTone: fields.handTone.catch(d.handTone),
+      handSpeed: fields.handSpeed.catch(d.handSpeed),
+      handIntensity: fields.handIntensity.catch(d.handIntensity),
+      handSmoothness: fields.handSmoothness.catch(d.handSmoothness),
+      appearance: appearanceSchema,
+    })
+    .catch(d),
+);
 
 /** A change to some fields (strict: unknown or invalid fields are rejected, not repaired). */
 export const typingDisplayPatchSchema = z.object(fields).partial().strict();

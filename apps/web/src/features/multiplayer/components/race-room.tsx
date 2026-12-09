@@ -9,6 +9,7 @@ import { Alert } from "@/components/ui/alert";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { cx } from "@/lib/cx";
+import { useAppearanceStore } from "@/stores/appearance-store";
 import { useAuth } from "@/features/auth/api";
 import { IssuedTestRunner } from "@/features/typing/components/issued-test-runner";
 import type { GhostCursor } from "@/features/typing/components/typing-surface";
@@ -72,11 +73,14 @@ function CountdownOverlay({
   startsAt,
   now,
   animate,
+  cinematic,
 }: {
   phase: RacePhase;
   startsAt: number | null;
   now: number;
   animate: boolean;
+  /** Letterbox bars and a vignette during the countdown, opening at GO (Appearance). */
+  cinematic: boolean;
 }) {
   const go = phase.kind === "racing" && startsAt !== null && now - startsAt < GO_MS;
   if (phase.kind !== "countdown" && !go) return null;
@@ -88,6 +92,19 @@ function CountdownOverlay({
       aria-label={phase.kind === "countdown" ? `Starting in ${label}` : "Go"}
       className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center"
     >
+      {cinematic && animate && (
+        <>
+          <span className="rt-vignette" style={{ opacity: go ? 0 : 1 }} />
+          <span
+            className="rt-letterbox top-0 animate-[rt-bars-top_0.7s_cubic-bezier(0.2,0.7,0.2,1)_both]"
+            style={go ? { transform: "translateY(-100%)" } : undefined}
+          />
+          <span
+            className="rt-letterbox bottom-0 animate-[rt-bars-bottom_0.7s_cubic-bezier(0.2,0.7,0.2,1)_both]"
+            style={go ? { transform: "translateY(100%)" } : undefined}
+          />
+        </>
+      )}
       <span
         // A new element per number: each one pops in on its own.
         key={label}
@@ -150,7 +167,8 @@ export function RaceRoomView({ code }: { code: string }) {
   const live = room?.state === "COUNTDOWN" || room?.state === "IN_PROGRESS";
   const now = useServerNow(clock?.offsetMs, live);
   const { preferences } = useTypingPreferences();
-  const motion = useMotion(preferences.display.motion);
+  const motion = useMotion(preferences.display);
+  const raceEffects = useAppearanceStore((state) => state.appearance.raceEffects);
 
   const phase = room ? racePhase(room, now) : null;
   const [session, setSession] = useState<TypingSession | null>(null);
@@ -198,7 +216,13 @@ export function RaceRoomView({ code }: { code: string }) {
   const isHost = meInRoom?.isHost === true;
   const host = room.players.find((player) => player.isHost);
   const countdown = (
-    <CountdownOverlay phase={phase} startsAt={room.startsAt} now={now} animate={motion !== null} />
+    <CountdownOverlay
+      phase={phase}
+      startsAt={room.startsAt}
+      now={now}
+      animate={motion !== null}
+      cinematic={raceEffects.includes("start-cinematic")}
+    />
   );
   const language = LANGUAGES[room.settings.language].name;
   const title =

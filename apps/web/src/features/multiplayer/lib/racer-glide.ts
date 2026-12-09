@@ -43,10 +43,15 @@ export function observeUpdate(state: GlideState, progress: number, now: number):
  * at most MAX_LEAD_MS), approached with an exponential ease, so a racer moves steadily
  * between updates instead of jumping every half second. Never ahead of the finish.
  */
-export function glideStep(state: GlideState, now: number, frameMs: number): number {
+export function glideStep(
+  state: GlideState,
+  now: number,
+  frameMs: number,
+  easeMs = EASE_MS,
+): number {
   const lead = Math.min(MAX_LEAD_MS, Math.max(0, now - state.at));
   const target = Math.min(1, Math.max(state.last, state.last + state.speed * lead));
-  return state.shown + (target - state.shown) * (1 - Math.exp(-frameMs / EASE_MS));
+  return state.shown + (target - state.shown) * (1 - Math.exp(-frameMs / easeMs));
 }
 
 /**
@@ -59,6 +64,8 @@ export function useRacerGlide<T extends HTMLElement>(
   progress: number,
   live: boolean,
   still: boolean,
+  /** Sprint closes on the target faster than the usual ease. */
+  easeMs = EASE_MS,
 ) {
   const ref = useRef<T>(null);
   const state = useRef<GlideState>({ shown: progress, last: progress, at: 0, speed: 0 });
@@ -79,7 +86,7 @@ export function useRacerGlide<T extends HTMLElement>(
     const tick = (now: number) => {
       const frameMs = Math.min(64, now - previous);
       previous = now;
-      const shown = glideStep(state.current, now, frameMs);
+      const shown = glideStep(state.current, now, frameMs, easeMs);
       state.current.shown = shown;
       element.style.setProperty("--p", shown.toFixed(4));
       frame = requestAnimationFrame(tick);
@@ -88,7 +95,7 @@ export function useRacerGlide<T extends HTMLElement>(
     return () => {
       cancelAnimationFrame(frame);
     };
-  }, [live, still]);
+  }, [live, still, easeMs]);
 
   return ref;
 }
