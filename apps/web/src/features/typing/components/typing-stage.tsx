@@ -8,7 +8,7 @@ import { cx } from "@/lib/cx";
 
 import { TYPING_FONT_VARIABLES } from "../lib/fonts";
 import type { MotionPreset } from "../lib/motion";
-import { stageTheme } from "../lib/themes";
+import { stageTheme, patternLayer } from "../lib/themes";
 import { BackgroundEffect } from "./background-effect";
 
 /**
@@ -25,7 +25,14 @@ export function TypingStage({
 }: {
   display: Pick<
     TypingDisplay,
-    "theme" | "accent" | "backgroundPattern" | "backgroundEffect" | "motion" | "particleEffects"
+    | "theme"
+    | "accent"
+    | "backgroundPattern"
+    | "patternStyle"
+    | "patternStrength"
+    | "backgroundEffect"
+    | "motion"
+    | "particleEffects"
   >;
   motion: MotionPreset | null;
   className?: string;
@@ -39,6 +46,7 @@ export function TypingStage({
   const stage = useRef<HTMLDivElement>(null);
   const shown = useRef(display.theme);
   const theme = stageTheme(display);
+  const pattern = patternLayer(display);
 
   useLayoutEffect(() => {
     if (shown.current === display.theme) return;
@@ -56,7 +64,6 @@ export function TypingStage({
     <div
       ref={stage}
       data-typing-theme={theme["data-typing-theme"]}
-      data-typing-pattern={bare ? undefined : theme["data-typing-pattern"]}
       style={theme.style}
       className={cx(
         TYPING_FONT_VARIABLES,
@@ -71,6 +78,15 @@ export function TypingStage({
         className,
       )}
     >
+      {pattern && (
+        // On the test's own page the pattern covers the whole window; elsewhere, the stage.
+        <div
+          aria-hidden="true"
+          className={cx("tl-pattern", bare && "fixed")}
+          data-pattern={pattern.pattern}
+          style={pattern.style}
+        />
+      )}
       <BackgroundEffect
         effect={display.backgroundEffect}
         motion={display.motion}

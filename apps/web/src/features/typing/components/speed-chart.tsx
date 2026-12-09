@@ -1,26 +1,31 @@
 "use client";
 
 import type { SpeedSample } from "@typinglab/shared";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 
 import { niceScale, separateLabels } from "@/components/charts/scale";
 import { smoothPath } from "@/components/charts/smooth-path";
 import { cx } from "@/lib/cx";
 
-const HEIGHT = 236;
-/** Bottom margin holds the error strip (below the plot) and the time labels. */
-const MARGIN = { top: 16, right: 48, bottom: 44, left: 40 };
-const ERROR_STRIP_OFFSET = 10;
+const HEIGHT = 280;
+/** Bottom margin holds the error strip (just under the axis) and the time labels. */
+const MARGIN = { top: 34, right: 44, bottom: 46, left: 40 };
+const ERROR_STRIP_OFFSET = 12;
+/** Time ticks: the first step that gives at most six labels. */
+const TIME_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
 
 /**
- * Speed through the test: cumulative net WPM and per-second raw WPM on one shared axis,
- * with error markers. Includes a crosshair tooltip (mouse and arrow keys) and a table view.
+ * Speed through the test: cumulative net WPM (a smooth line over a soft fill) and per-second
+ * raw WPM on one axis from zero, with dashed gridlines, ticked time axis, the peak, the
+ * test's average as a dashed line, and error markers. Includes a crosshair tooltip (mouse and
+ * arrow keys) and a table view.
  */
 export function SpeedChart({ history }: { history: SpeedSample[] }) {
   const container = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(640);
   const [active, setActive] = useState<number | null>(null);
   const [asTable, setAsTable] = useState(false);
+  const gradient = `speed-fill-${useId().replace(/:/g, "")}`;
 
   useEffect(() => {
     const element = container.current;
@@ -40,7 +45,8 @@ export function SpeedChart({ history }: { history: SpeedSample[] }) {
     );
   }
 
-  const scale = niceScale(history.flatMap((sample) => [sample.wpm, sample.raw]));
+  // From zero: the height of the line is the speed.
+  const scale = niceScale([0, ...history.flatMap((sample) => [sample.wpm, sample.raw])], 6);
   const domain: [number, number] = [scale.low, scale.high];
   const tickValues: number[] = [];
   for (let tick = scale.low; tick <= scale.high + 1e-9; tick += scale.step) tickValues.push(tick);
@@ -58,6 +64,20 @@ export function SpeedChart({ history }: { history: SpeedSample[] }) {
   const last = history.at(-1);
   const labelY = last ? separateLabels(y(last.wpm), y(last.raw)) : null;
   const current = active === null ? null : history[active];
+  const baseline = MARGIN.top + plotHeight;
+  const timeStep = TIME_STEPS.find((step) => lastSecond / step <= 6) ?? 600;
+  const timeTicks: number[] = [];
+  for (let second = timeStep; second < lastSecond - timeStep * 0.25; second += timeStep) {
+    timeTicks.push(second);
+  }
+  // The first seconds of a cumulative speed swing widely: the peak is taken after them.
+  const settled = history.length > 6 ? history.slice(2) : history;
+  const peak = settled.reduce((best, sample) => (sample.wpm > best.wpm ? sample : best));
+  const average = last?.wpm ?? 0;
+  const linePoints = history.map((sample) => ({ x: x(sample.second), y: y(sample.wpm) }));
+  const area = `${smoothPath(linePoints)}L${String(x(lastSecond))},${String(baseline)}L${String(
+    x(history[0]?.second ?? 0),
+  )},${String(baseline)}Z`;
 
   const pick = (clientX: number, rect: DOMRect) => {
     const second = ((clientX - rect.left - MARGIN.left) / plotWidth) * lastSecond;
@@ -89,10 +109,13 @@ export function SpeedChart({ history }: { history: SpeedSample[] }) {
             <span className="h-0.5 w-4 rounded-full bg-accent" /> wpm
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-0.5 w-4 rounded-full bg-chart-raw" /> raw
+            <span className="h-0.5 w-4 rounded-full bg-chart-raw opacity-60" /> raw
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="size-2 rounded-full bg-error" /> errors
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-4 border-t-[1.5px] border-dashed border-fg-muted" /> average
           </span>
         </div>
         <button
@@ -151,6 +174,14 @@ export function SpeedChart({ history }: { history: SpeedSample[] }) {
                 setActive(null);
               }}
             >
+              <defs>
+                <linearGradient id={gradient} x1="0" x2="0" y1="0" y2="1">
+                  <stop offset="0%" stopColor="var(--color-accent)" stopOpacity={0.24} />
+                  <stop offset="100%" stopColor="var(--color-accent)" stopOpacity={0} />
+                </linearGradient>
+              </defs>
+
+              {/* Gridlines: dashed and quiet, the zero line solid. */}
               {tickValues.map((tick) => (
                 <g key={tick}>
                   <line
@@ -158,11 +189,12 @@ export function SpeedChart({ history }: { history: SpeedSample[] }) {
                     x2={width - MARGIN.right}
                     y1={y(tick)}
                     y2={y(tick)}
-                    className="stroke-border"
+                    className={tick === domain[0] ? "stroke-border" : "stroke-border/70"}
+                    strokeDasharray={tick === domain[0] ? undefined : "2 5"}
                     strokeWidth={1}
                   />
                   <text
-                    x={MARGIN.left - 8}
+                    x={MARGIN.left - 10}
                     y={y(tick)}
                     dy="0.32em"
                     textAnchor="end"
@@ -172,56 +204,114 @@ export function SpeedChart({ history }: { history: SpeedSample[] }) {
                   </text>
                 </g>
               ))}
-              {[
-                ...new Set([
-                  1,
-                  Math.round(lastSecond / 3),
-                  Math.round((2 * lastSecond) / 3),
-                  Math.floor(lastSecond),
-                ]),
-              ]
-                .filter((second) => second >= 1)
-                .map((second) => (
+              {/* Time axis: a tick mark and a label at each step. */}
+              {timeTicks.map((second) => (
+                <g key={second}>
+                  <line
+                    x1={x(second)}
+                    x2={x(second)}
+                    y1={baseline}
+                    y2={baseline + 5}
+                    className="stroke-border"
+                    strokeWidth={1}
+                  />
                   <text
-                    key={second}
                     x={x(second)}
                     y={HEIGHT - 8}
                     textAnchor="middle"
                     className="fill-fg-subtle text-[11px] tabular-nums"
                   >
-                    {second}s
+                    {second} s
                   </text>
-                ))}
+                </g>
+              ))}
 
+              <path d={area} fill={`url(#${gradient})`} />
               <path
                 data-series=""
                 d={path("raw")}
                 pathLength={1}
                 fill="none"
-                strokeWidth={2}
+                strokeWidth={1.5}
                 strokeLinejoin="round"
                 strokeLinecap="round"
-                className="tl-draw stroke-chart-raw"
+                className="tl-draw stroke-chart-raw opacity-60"
               />
               <path
                 data-series=""
                 d={path("wpm")}
                 pathLength={1}
                 fill="none"
-                strokeWidth={2}
+                strokeWidth={2.5}
                 strokeLinejoin="round"
                 strokeLinecap="round"
                 className="tl-draw stroke-accent"
               />
+
+              {/* The test's average speed. */}
+              <line
+                x1={MARGIN.left}
+                x2={width - MARGIN.right}
+                y1={y(average)}
+                y2={y(average)}
+                strokeDasharray="5 4"
+                strokeWidth={1.5}
+                className="stroke-fg-muted"
+              />
+              <g transform={`translate(${String(MARGIN.left + 6)} ${String(y(average) + 10)})`}>
+                <rect width={46} height={18} rx={5} className="fill-fg-muted" />
+                <text
+                  x={23}
+                  y={9}
+                  dy="0.34em"
+                  textAnchor="middle"
+                  className="fill-bg text-[11px] font-semibold tabular-nums"
+                >
+                  Ø {Math.round(average)}
+                </text>
+              </g>
+
+              {/* The peak, labelled above its point. */}
+              <g
+                transform={`translate(${String(
+                  Math.min(width - MARGIN.right - 38, Math.max(MARGIN.left + 38, x(peak.second))),
+                )} ${String(y(peak.wpm) - 22)})`}
+              >
+                <rect x={-36} y={-10} width={72} height={20} rx={10} className="fill-accent" />
+                <text
+                  y={0}
+                  dy="0.34em"
+                  textAnchor="middle"
+                  className="fill-accent-fg text-[11px] font-semibold tabular-nums"
+                >
+                  Peak {Math.round(peak.wpm)}
+                </text>
+              </g>
+              <circle
+                cx={x(peak.second)}
+                cy={y(peak.wpm)}
+                r={5.5}
+                strokeWidth={2.5}
+                className="fill-surface stroke-accent"
+              />
+              {last && (
+                <circle
+                  cx={x(last.second)}
+                  cy={y(last.wpm)}
+                  r={4}
+                  strokeWidth={2}
+                  className="fill-accent stroke-surface"
+                />
+              )}
 
               {history.map((sample) =>
                 sample.errors > 0 ? (
                   <circle
                     key={sample.second}
                     cx={x(sample.second)}
-                    cy={MARGIN.top + plotHeight + ERROR_STRIP_OFFSET}
-                    r={4}
-                    strokeWidth={2}
+                    cy={baseline + ERROR_STRIP_OFFSET}
+                    r={3.5}
+                    strokeWidth={1.5}
                     className="fill-error stroke-surface"
                   />
                 ) : null,

@@ -1,6 +1,8 @@
 "use client";
 
 import {
+  BACKGROUND_PATTERNS,
+  type BackgroundPattern,
   DEFAULT_TYPING_DISPLAY,
   TYPING_DISPLAY_LIMITS,
   TYPING_FONTS,
@@ -24,7 +26,7 @@ import { cx } from "@/lib/cx";
 
 import { FONT_GROUPS, TYPING_FONT_INFO, typingTextStyle } from "../lib/fonts";
 import { useMotion } from "../lib/motion";
-import { TYPING_THEME_INFO } from "../lib/themes";
+import { patternLayer, TYPING_THEME_INFO } from "../lib/themes";
 
 /**
  * The look-and-feel controls of the typing test (theme, font, caret, motion, live stats),
@@ -210,7 +212,10 @@ export function ThemeSection({ value, update }: LookSectionProps) {
             )}
           </div>
         </LookRow>
-        <LookRow label="Background pattern" hint="Soft dots behind the test.">
+        <LookRow
+          label="Background pattern"
+          hint="A still pattern behind the test, in the theme's colours."
+        >
           <Toggle
             label="Background pattern"
             checked={display.backgroundPattern}
@@ -219,6 +224,13 @@ export function ThemeSection({ value, update }: LookSectionProps) {
             }}
           />
         </LookRow>
+        {display.backgroundPattern && (
+          <PatternPicker
+            style={display.patternStyle}
+            strength={display.patternStrength}
+            update={update}
+          />
+        )}
       </div>
     </div>
   );
@@ -814,6 +826,87 @@ export function StatsSection({ value, update }: LookSectionProps) {
           }}
         />
       </LookRow>
+    </div>
+  );
+}
+
+const PATTERN_LABEL: Record<BackgroundPattern, string> = {
+  dots: "Dots",
+  grid: "Grid",
+  blueprint: "Blueprint",
+  diagonal: "Diagonal",
+  crosshatch: "Crosshatch",
+  hexagons: "Hexagons",
+  topography: "Topography",
+  waves: "Waves",
+  circuit: "Circuit",
+  grain: "Grain",
+};
+
+/** The pattern styles as small live swatches, and how strongly the chosen one shows. */
+function PatternPicker({
+  style,
+  strength,
+  update,
+}: {
+  style: BackgroundPattern;
+  strength: number;
+  update: (patch: { display: Partial<TypingDisplay> }) => void;
+}) {
+  const limits = TYPING_DISPLAY_LIMITS.patternStrength;
+  return (
+    <div className="flex flex-col gap-3 py-3">
+      <div role="radiogroup" aria-label="Pattern style" className="grid grid-cols-5 gap-2">
+        {BACKGROUND_PATTERNS.map((pattern) => {
+          const selected = pattern === style;
+          const layer = patternLayer({
+            backgroundPattern: true,
+            patternStyle: pattern,
+            patternStrength: Math.max(strength, 60),
+          });
+          return (
+            <button
+              key={pattern}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              onClick={() => {
+                update({ display: { patternStyle: pattern } });
+              }}
+              className={cx(
+                "flex flex-col items-center gap-1 rounded-xl p-1.5 text-[11px] ring-1 transition-colors",
+                selected
+                  ? "text-fg ring-2 ring-accent"
+                  : "text-fg-muted ring-border hover:text-fg hover:ring-fg-subtle",
+              )}
+            >
+              <span className="relative isolate block h-10 w-full overflow-hidden rounded-lg bg-bg">
+                <span
+                  aria-hidden="true"
+                  className="tl-pattern"
+                  data-pattern={pattern}
+                  style={layer?.style}
+                />
+              </span>
+              {PATTERN_LABEL[pattern]}
+            </button>
+          );
+        })}
+      </div>
+      <div className="flex items-center justify-between gap-4">
+        <span className="text-sm">Pattern strength</span>
+        <SettledSlider
+          label="Pattern strength"
+          value={strength}
+          min={limits.min}
+          max={limits.max}
+          step={5}
+          format={(value) => `${String(value)}%`}
+          onSettle={(patternStrength) => {
+            update({ display: { patternStrength } });
+          }}
+        />
+      </div>
     </div>
   );
 }

@@ -95,6 +95,25 @@ export const TYPING_FONTS = [
 ] as const;
 export type TypingFont = (typeof TYPING_FONTS)[number];
 
+/**
+ * Patterns behind the test (Settings → Theme, with "Background pattern" on). All still
+ * images drawn in the theme's text colour, so they follow every theme and cost nothing
+ * while typing.
+ */
+export const BACKGROUND_PATTERNS = [
+  "dots",
+  "grid",
+  "blueprint",
+  "diagonal",
+  "crosshatch",
+  "hexagons",
+  "topography",
+  "waves",
+  "circuit",
+  "grain",
+] as const;
+export type BackgroundPattern = (typeof BACKGROUND_PATTERNS)[number];
+
 export const TEXT_WIDTHS = ["narrow", "normal", "wide"] as const;
 export type TextWidth = (typeof TEXT_WIDTHS)[number];
 
@@ -257,6 +276,8 @@ export const TYPING_DISPLAY_LIMITS = {
   handIntensity: { min: 10, max: 100 },
   handSmoothness: { min: 0, max: 100 },
   visibleLines: { min: 2, max: 6 },
+  /** How visible the background pattern is, in percent. */
+  patternStrength: { min: 10, max: 100 },
   /** Typing effects, in percent: speed of the animation, how far it goes, how many particles. */
   typingEffectSpeed: { min: 50, max: 200 },
   typingEffectIntensity: { min: 10, max: 100 },
@@ -317,6 +338,8 @@ const fields = {
   caretEffect: z.enum(CARET_EFFECTS),
   /** A soft dotted pattern behind the test area. */
   backgroundPattern: z.boolean(),
+  patternStyle: z.enum(BACKGROUND_PATTERNS),
+  patternStrength: z.number().int().min(L.patternStrength.min).max(L.patternStrength.max),
   showTimer: z.boolean(),
   showWpm: z.boolean(),
   showAccuracy: z.boolean(),
@@ -393,6 +416,8 @@ export const DEFAULT_TYPING_DISPLAY: TypingDisplay = {
   caretBlink: "normal",
   caretEffect: "classic",
   backgroundPattern: false,
+  patternStyle: "dots",
+  patternStrength: 50,
   showTimer: true,
   showWpm: true,
   showAccuracy: true,
@@ -672,6 +697,8 @@ export const typingDisplaySchema = z.preprocess(
       caretBlink: fields.caretBlink.catch(d.caretBlink),
       caretEffect: fields.caretEffect.catch(d.caretEffect),
       backgroundPattern: fields.backgroundPattern.catch(d.backgroundPattern),
+      patternStyle: fields.patternStyle.catch(d.patternStyle),
+      patternStrength: fields.patternStrength.catch(d.patternStrength),
       showTimer: fields.showTimer.catch(d.showTimer),
       showWpm: fields.showWpm.catch(d.showWpm),
       showAccuracy: fields.showAccuracy.catch(d.showAccuracy),

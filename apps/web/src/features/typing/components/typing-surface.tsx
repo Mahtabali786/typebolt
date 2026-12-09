@@ -324,44 +324,61 @@ export function TypingSurface({
     };
   }, []);
 
-  // The pace caret: where someone typing at the personal-best speed would be now. It steps
-  // one character per character-time, gliding linearly into the next, so it moves at an even
-  // speed; the page doesn't re-render for it. Synced to the test's clock on each keystroke.
+  // The pace caret: where someone typing at the personal-best speed would be now. Placed
+  // every frame between two characters by the exact fraction of time elapsed, so it moves at
+  // one steady speed through letters and spaces alike, never pausing or stepping. Its clock
+  // starts with the test and is only re-synced after a real pause (the test was paused).
   const pace = useRef<HTMLDivElement>(null);
   const paceStart = useRef<number | null>(null);
   const paceRunning = paceWpm !== null && status === "running" && !display.blind;
   useEffect(() => {
-    paceStart.current = paceRunning ? performance.now() - snapshot.elapsedMs : null;
+    if (!paceRunning) {
+      paceStart.current = null;
+      return;
+    }
+    const synced = performance.now() - snapshot.elapsedMs;
+    if (paceStart.current === null || Math.abs(paceStart.current - synced) > 250) {
+      paceStart.current = synced;
+    }
   }, [paceRunning, snapshot]);
   useEffect(() => {
     const element = pace.current;
     const root = inner.current;
     if (!element || !root || !paceRunning) return;
     const perChar = 60000 / (paceWpm * 5);
-    let shown = -1;
-    let line = Number.NaN;
+    const fontPx = parseFloat(getComputedStyle(root).fontSize) || 32;
+    const boxAt = (at: number) => {
+      const target = root.querySelector<HTMLElement>(`[data-at="${String(at)}"]`);
+      return target ? layoutBox(target, root) : null;
+    };
     let frame = 0;
     const tick = () => {
       frame = requestAnimationFrame(tick);
       const start = paceStart.current;
       if (start === null) return;
-      // Glide toward the next character, arriving as the clock reaches it.
-      const at = Math.floor((performance.now() - start) / perChar) + 1;
-      if (at === shown) return;
-      const target = root.querySelector<HTMLElement>(`[data-at="${String(at)}"]`);
-      const box = target ? layoutBox(target, root) : null;
-      if (!box) {
+      const position = Math.max(0, (performance.now() - start) / perChar);
+      const index = Math.floor(position);
+      const fraction = position - index;
+      const from = boxAt(index);
+      if (!from) {
         element.style.visibility = "hidden";
-        shown = at;
         return;
       }
-      const glide = box.y === line && at === shown + 1;
-      element.style.transition = glide ? `transform ${String(perChar)}ms linear` : "none";
+      const to = boxAt(index + 1);
+      // Along a line: between the two characters. At a line's end: across the last one.
+      const span = to && Math.abs(to.y - from.y) < 1 ? to.x - from.x : from.width;
+      const x = rtl ? from.x + from.width - span * fraction : from.x + span * fraction;
+      const box = caretBox(
+        "BAR",
+        { x, y: from.y, width: 0, height: from.height },
+        fontPx,
+        false,
+        false,
+      );
       element.style.visibility = "visible";
-      element.style.transform = `translate(${String(rtl ? box.x + box.width : box.x)}px, ${String(box.y)}px)`;
+      element.style.transform = `translate(${String(box.x)}px, ${String(box.y)}px)`;
+      element.style.width = `${String(box.width)}px`;
       element.style.height = `${String(box.height)}px`;
-      shown = at;
-      line = box.y;
     };
     frame = requestAnimationFrame(tick);
     return () => {
@@ -733,7 +750,7 @@ export function TypingSurface({
               ref={pace}
               aria-hidden="true"
               title={`Personal best pace: ${String(Math.round(paceWpm))} wpm`}
-              className="pointer-events-none invisible absolute top-0 left-0 w-[0.1em] rounded-full bg-fg-subtle opacity-70"
+              className="pointer-events-none invisible absolute top-0 left-0 rounded-full bg-fg-subtle opacity-60"
             />
           )}
           {ghosts?.map((ghost) => (

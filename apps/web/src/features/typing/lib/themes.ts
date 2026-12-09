@@ -162,7 +162,7 @@ function textOn(hex: string): string {
  * Attributes and style for the test's stage: the theme (scoped token overrides), an
  * optional custom accent, and the pattern. Everything inside reads the tokens.
  */
-export function stageTheme(display: Pick<TypingDisplay, "theme" | "accent" | "backgroundPattern">) {
+export function stageTheme(display: Pick<TypingDisplay, "theme" | "accent">) {
   const style: CSSProperties & Record<`--${string}`, string> = {};
   if (display.accent) {
     style["--tl-accent"] = display.accent;
@@ -171,7 +171,19 @@ export function stageTheme(display: Pick<TypingDisplay, "theme" | "accent" | "ba
   }
   return {
     "data-typing-theme": display.theme === "app" ? undefined : display.theme,
-    "data-typing-pattern": display.backgroundPattern ? "" : undefined,
     style,
+  };
+}
+
+/** The pattern layer's settings, or null when the pattern is off. */
+export function patternLayer(
+  display: Pick<TypingDisplay, "backgroundPattern" | "patternStyle" | "patternStrength">,
+) {
+  if (!display.backgroundPattern) return null;
+  // 10–100% strength: from a whisper (4%) to clearly visible (16%) in the text colour.
+  const alpha = 4 + ((display.patternStrength - 10) / 90) * 12;
+  return {
+    pattern: display.patternStyle,
+    style: { "--tl-pattern-alpha": `${alpha.toFixed(1)}%` } as CSSProperties,
   };
 }
