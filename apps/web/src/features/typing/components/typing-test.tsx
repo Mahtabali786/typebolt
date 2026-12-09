@@ -7,6 +7,7 @@ import {
   describeSetup,
   type TestSetup,
   type TypingDisplay,
+  type TypingResult,
 } from "@typinglab/shared";
 import dynamic from "next/dynamic";
 import { gsap } from "gsap";
@@ -302,10 +303,32 @@ export function TypingTest({
   // it raises the bar for the next one.
   const paceBest = usePaceBest(built.setup, isAuthenticated);
   const recordBest = useTestPreferencesStore((state) => state.recordBest);
+  const recordAccuracy = useTestPreferencesStore((state) => state.recordAccuracy);
+  const accuracyBest = useTestPreferencesStore((state) => {
+    const configKey = configKeyFor(built.setup);
+    return configKey ? (state.accuracyBests[configKey] ?? null) : null;
+  });
+  // New personal records, judged against the bests from before this result (kept with the
+  // result they belong to: recording it raises the bests straight after).
+  const [records, setRecords] = useState<{
+    result: TypingResult;
+    wpm: boolean;
+    accuracy: boolean;
+  } | null>(null);
+  if (result && records?.result !== result) {
+    const counted = !display.blind;
+    setRecords({
+      result,
+      wpm: counted && paceBest !== null && result.wpm > paceBest,
+      accuracy: counted && accuracyBest !== null && result.accuracy > accuracyBest,
+    });
+  }
   useEffect(() => {
     const configKey = configKeyFor(built.setup);
-    if (result && configKey && !display.blind) recordBest(configKey, result.wpm);
-  }, [result, built.setup, display.blind, recordBest]);
+    if (!result || !configKey || display.blind) return;
+    recordBest(configKey, result.wpm);
+    recordAccuracy(configKey, result.accuracy);
+  }, [result, built.setup, display.blind, recordBest, recordAccuracy]);
 
   // The completion sound, once per finished test.
   const soundOn = preferences.soundOnKeypress && !preferences.sound.silent;
@@ -330,7 +353,12 @@ export function TypingTest({
           onRetry={retry}
           saving={savingState}
           motion={motion}
-          particles={look.particleEffects}
+          records={
+            look.celebrateRecords && records?.result === result
+              ? { wpm: records.wpm, accuracy: records.accuracy }
+              : null
+          }
+          celebration={{ intensity: look.celebrateIntensity, durationMs: look.celebrateDuration }}
         />
       </TypingStage>
     );
@@ -429,6 +457,7 @@ export function TypingTest({
               motion={motion}
               composition={composition}
               paceWpm={look.paceCaret ? paceBest : null}
+              milestones
             />
           </div>
           {previewActive ? (

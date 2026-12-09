@@ -175,15 +175,19 @@ export function stageTheme(display: Pick<TypingDisplay, "theme" | "accent">) {
   };
 }
 
-/** The pattern layer's settings, or null when the pattern is off. */
+/** The pattern backdrop's settings, or null when the pattern is off. */
 export function patternLayer(
   display: Pick<TypingDisplay, "backgroundPattern" | "patternStyle" | "patternStrength">,
 ) {
   if (!display.backgroundPattern) return null;
-  // 10–100% strength: from a whisper (4%) to clearly visible (16%) in the text colour.
-  const alpha = 4 + ((display.patternStrength - 10) / 90) * 12;
+  // 10–100% strength: from a whisper (5%) to clearly there (20%) at the edges, and a corner
+  // glow that grows with it. Always well below the text.
+  const share = (display.patternStrength - 10) / 90;
   return {
     pattern: display.patternStyle,
-    style: { "--tl-pattern-alpha": `${alpha.toFixed(1)}%` } as CSSProperties,
+    style: {
+      "--tl-pattern-alpha": `${(5 + share * 15).toFixed(1)}%`,
+      "--tl-pattern-glow": (0.35 + share * 0.65).toFixed(2),
+    } as CSSProperties,
   };
 }

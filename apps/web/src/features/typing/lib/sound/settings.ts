@@ -69,7 +69,7 @@ export interface SoundSettings {
 const key = (sound: SoundChoice, volume = 100): KeySound => ({ on: true, sound, volume });
 
 export const DEFAULT_SOUND: SoundSettings = {
-  keyboard: "cherry-mx-brown",
+  keyboard: "classic-typewriter",
   master: 50,
   pitch: 0,
   intensity: 50,

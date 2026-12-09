@@ -6,7 +6,6 @@ import { AnnouncementBanner } from "@/features/system/components/announcement-ba
 
 import { HEADER_TOOLBAR_ID } from "./header-toolbar";
 import { Logo } from "./logo";
-import { ThemeToggle } from "./theme-toggle";
 
 export function SiteHeader() {
   return (
@@ -62,9 +61,6 @@ export function SiteHeader() {
         <div className="flex items-center gap-3">
           {/* A page's own controls (the typing test's settings button), filled by a portal. */}
           <div id={HEADER_TOOLBAR_ID} className="flex items-center empty:hidden" />
-          <div className="hidden sm:block">
-            <ThemeToggle />
-          </div>
           <UserMenu />
         </div>
       </header>

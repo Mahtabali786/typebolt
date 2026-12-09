@@ -13,7 +13,7 @@ import {
   type AppTheme,
   type Appearance,
   type BackgroundScene,
-  type CaretEffect,
+  type CaretFx,
   type ExperienceMode,
   type TypingDisplay,
 } from "@typinglab/shared";
@@ -26,7 +26,7 @@ import { Toggle } from "@/components/ui/toggle";
 import { SettingRow, SettingsSection } from "@/features/profile/components/settings-ui";
 
 import { LightModeControl, useLightModeHint } from "./light-mode-setting";
-import { CARET_EFFECT_OPTIONS, SettledSlider } from "@/features/typing/components/look-settings";
+import { CARET_FX_OPTIONS, SettledSlider } from "@/features/typing/components/look-settings";
 import { useTypingPreferences } from "@/features/typing/hooks/use-typing-preferences";
 import { useReducedMotion } from "@/features/typing/lib/motion";
 import { cx } from "@/lib/cx";
@@ -506,15 +506,15 @@ export function ExperienceSettings() {
           />
         </SettingRow>
         <SettingRow
-          label="Caret animation"
-          description="The caret's look; its movement is in Motion."
+          label="Caret effect"
+          description="Flames, energy or special effects that grow with your speed. Levels and previews are in Typing settings."
         >
           <Select
-            aria-label="Caret animation"
-            value={display.caretEffect}
-            options={CARET_EFFECT_OPTIONS}
-            onChange={(caretEffect: CaretEffect) => {
-              saveDisplay({ caretEffect });
+            aria-label="Caret effect"
+            value={display.caretFx}
+            options={CARET_FX_OPTIONS}
+            onChange={(caretFx: CaretFx) => {
+              saveDisplay({ caretFx });
             }}
           />
         </SettingRow>

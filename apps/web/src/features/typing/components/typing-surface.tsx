@@ -1,12 +1,13 @@
 "use client";
 
-import type {
-  CaretStyle,
-  CharState,
-  EngineSnapshot,
-  RaceEffect,
-  TestDisplay,
-  TypingDisplay,
+import {
+  caretFxLevel,
+  type CaretStyle,
+  type CharState,
+  type EngineSnapshot,
+  type RaceEffect,
+  type TestDisplay,
+  type TypingDisplay,
 } from "@typinglab/shared";
 import { gsap } from "gsap";
 import {
@@ -17,6 +18,7 @@ import {
   useRef,
   useState,
   useImperativeHandle,
+  type CSSProperties,
   type ReactNode,
   type Ref,
   type RefObject,
@@ -25,7 +27,9 @@ import {
 import { cx } from "@/lib/cx";
 import { useAppearanceStore } from "@/stores/appearance-store";
 
+import { CelebrationCanvas, type CelebrationHandle } from "./celebration-canvas";
 import { CaretGlide } from "../lib/caret-glide";
+import type { CelebrationKind } from "../lib/celebrations";
 import { typingTextStyle } from "../lib/fonts";
 import { useReducedMotion, type MotionPreset } from "../lib/motion";
 import { animateCorrect, animateIncorrect, animateWord, errorFeedback } from "../lib/char-motion";
@@ -69,6 +73,15 @@ export type SurfaceLook = Pick<
   | "visibleLines"
   | "caretBlink"
   | "caretEffect"
+  | "caretFx"
+  | "caretFxAuto"
+  | "celebrate"
+  | "celebrateEffects"
+  | "celebrateIntensity"
+  | "celebrateDuration"
+  | "caretFxLevel"
+  | "caretFxThresholds"
+  | "caretFxIntensity"
   | "motion"
   | "typingEffects"
   | "typingEffect"
@@ -86,6 +99,20 @@ export type SurfaceLook = Pick<
   | "caretMotion"
   | "errorFeedback"
 >;
+
+/** The caret effect's layers (globals.css draws each effect's look on them). */
+export function CaretFxLayers() {
+  return (
+    <>
+      <i className="cfx cfx-1" />
+      <i className="cfx cfx-2" />
+      <i className="cfx cfx-3" />
+      <i className="cfx cfx-4" />
+      <i className="cfx cfx-5" />
+      <i className="cfx cfx-6" />
+    </>
+  );
+}
 
 /** Most racer-caret steps that play effects at once (updates come twice a second). */
 const RIVAL_EFFECTS_PER_STEP = 6;
@@ -111,6 +138,8 @@ export interface TypingSurfaceProps {
   effects?: boolean;
   /** The pace caret: a faint caret moving at this many WPM from the first keystroke. */
   paceWpm?: number | null | undefined;
+  /** Speed-milestone celebrations around the caret (the typing test; not races or exams). */
+  milestones?: boolean | undefined;
   /** Receives the fast keystroke path (see `patch`), for a parent rendering off the keystroke. */
   fast?: Ref<FastText | null> | undefined;
 }
@@ -208,6 +237,7 @@ export function TypingSurface({
   fast,
   effects: effectsOn = false,
   paceWpm = null,
+  milestones = false,
 }: TypingSurfaceProps) {
   const inner = useRef<HTMLDivElement>(null);
   const caret = useRef<HTMLDivElement>(null);
@@ -244,6 +274,8 @@ export function TypingSurface({
   const { cursor, status } = snapshot;
   const isCode = display.layout === "code";
   const rtl = display.direction === "rtl";
+  // The caret's effect (Settings → Caret); none without a caret.
+  const caretFx = caretStyle === "OFF" ? "none" : look.caretFx;
 
   // Typing effects, drawn on a canvas over the text (lib/typing-effects.ts). Never while
   // typing blind: an effect on correct characters would tell right from wrong.
@@ -351,38 +383,78 @@ export function TypingSurface({
       const target = root.querySelector<HTMLElement>(`[data-at="${String(at)}"]`);
       return target ? layoutBox(target, root) : null;
     };
-    let frame = 0;
-    const tick = () => {
-      frame = requestAnimationFrame(tick);
-      const start = paceStart.current;
-      if (start === null) return;
-      const position = Math.max(0, (performance.now() - start) / perChar);
-      const index = Math.floor(position);
-      const fraction = position - index;
-      const from = boxAt(index);
-      if (!from) {
-        element.style.visibility = "hidden";
-        return;
-      }
-      const to = boxAt(index + 1);
-      // Along a line: between the two characters. At a line's end: across the last one.
-      const span = to && Math.abs(to.y - from.y) < 1 ? to.x - from.x : from.width;
-      const x = rtl ? from.x + from.width - span * fraction : from.x + span * fraction;
-      const box = caretBox(
+    // One step per character: a linear CSS transition across that character, timed to end
+    // as the next begins. The compositor runs the motion (nothing runs on the page each
+    // frame, which would hold every keystroke back a frame); a new line is a jump.
+    let timer = 0;
+    let line: number | null = null;
+    const written: { visible: boolean | null; width: number; height: number } = {
+      visible: null,
+      width: -1,
+      height: -1,
+    };
+    const place = (box: { x: number; y: number; height: number }, glideMs: number) => {
+      const shape = caretBox(
         "BAR",
-        { x, y: from.y, width: 0, height: from.height },
+        { x: box.x, y: box.y, width: 0, height: box.height },
         fontPx,
         false,
         false,
       );
-      element.style.visibility = "visible";
-      element.style.transform = `translate(${String(box.x)}px, ${String(box.y)}px)`;
-      element.style.width = `${String(box.width)}px`;
-      element.style.height = `${String(box.height)}px`;
+      element.style.transition =
+        glideMs > 0 ? `transform ${String(Math.round(glideMs))}ms linear` : "none";
+      element.style.transform = `translate(${String(shape.x)}px, ${String(shape.y)}px)`;
+      if (written.width !== shape.width) {
+        element.style.width = `${String(shape.width)}px`;
+        written.width = shape.width;
+      }
+      if (written.height !== shape.height) {
+        element.style.height = `${String(shape.height)}px`;
+        written.height = shape.height;
+      }
     };
-    frame = requestAnimationFrame(tick);
+    const step = () => {
+      const start = paceStart.current;
+      if (start === null) {
+        timer = window.setTimeout(step, 50);
+        return;
+      }
+      const position = Math.max(0, (performance.now() - start) / perChar);
+      const index = Math.floor(position);
+      const fraction = position - index;
+      const remaining = Math.max(1, (1 - fraction) * perChar);
+      const from = boxAt(index);
+      if (!from) {
+        if (written.visible !== false) {
+          element.style.visibility = "hidden";
+          written.visible = false;
+        }
+        line = null;
+        timer = window.setTimeout(step, remaining);
+        return;
+      }
+      const to = boxAt(index + 1);
+      // Along a line: to the next character. At a line's end: across the last one.
+      const span = to && Math.abs(to.y - from.y) < 1 ? to.x - from.x : from.width;
+      const at = (share: number) =>
+        rtl ? from.x + from.width - span * share : from.x + span * share;
+      if (line === null || Math.abs(line - from.y) >= 1) {
+        // A new line (or the first step): stand where the pace is now, then glide on.
+        place({ x: at(fraction), y: from.y, height: from.height }, 0);
+        getComputedStyle(element).getPropertyValue("transform");
+        line = from.y;
+      }
+      if (written.visible !== true) {
+        element.style.visibility = "visible";
+        written.visible = true;
+      }
+      place({ x: at(1), y: from.y, height: from.height }, remaining);
+      timer = window.setTimeout(step, remaining);
+    };
+    step();
     return () => {
-      cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+      element.style.transition = "none";
       element.style.visibility = "hidden";
     };
   }, [paceRunning, paceWpm, rtl]);
@@ -505,7 +577,10 @@ export function TypingSurface({
     caretLine.current = box.y;
     if (glide && motion.caret.ease.startsWith("steps")) {
       glider.current.stop();
+      const from = glider.current.position;
+      gsap.set(element, { x: from.x, y: from.y });
       gsap.to(element, { ...box, ...motion.caret, overwrite: true });
+      glider.current.forget(box);
     } else if (glide && sameLine) glider.current.to(box);
     else glider.current.jump(box);
     last.current.placed = true;
@@ -551,6 +626,117 @@ export function TypingSurface({
     },
     [],
   );
+
+  // The caret effect's level, from the speed of the last few seconds (so it answers to how
+  // fast you're typing now, not the test's average) through the player's thresholds, or the
+  // level they fixed. Set on the caret directly: no render for it.
+  const speedSamples = useRef<{ ms: number; chars: number }[]>([]);
+  useEffect(() => {
+    const element = caret.current;
+    if (!element || caretFx === "none") return;
+    let level: number;
+    if (!look.caretFxAuto) level = look.caretFxLevel;
+    else if (status !== "running") {
+      speedSamples.current = [];
+      level = 1;
+    } else {
+      const chars = (wordStarts[cursor.word] ?? 0) + cursor.char;
+      const samples = speedSamples.current;
+      samples.push({ ms: snapshot.elapsedMs, chars });
+      while (samples.length > 2 && snapshot.elapsedMs - (samples[0]?.ms ?? 0) > 4000) {
+        samples.shift();
+      }
+      const first = samples[0];
+      const span = first ? snapshot.elapsedMs - first.ms : 0;
+      // Under a second of samples: the test's own speed, capped while it settles.
+      const wpm =
+        first && span >= 1000
+          ? (chars - first.chars) / 5 / (span / 60000)
+          : Math.min(snapshot.live.wpm, look.caretFxThresholds[1] - 1);
+      level = caretFxLevel(wpm, look.caretFxThresholds);
+    }
+    const next = String(level);
+    if (element.dataset.level !== next) element.dataset.level = next;
+  }, [
+    snapshot,
+    status,
+    caretFx,
+    look.caretFxAuto,
+    look.caretFxLevel,
+    look.caretFxThresholds,
+    wordStarts,
+    cursor.word,
+    cursor.char,
+  ]);
+
+  // Speed milestones (Settings → Milestones): the first time the test's speed reaches each
+  // of the player's milestone speeds, its celebration plays around the caret, once per test.
+  // Several reached at once play one after another; the top one adds its own. The first
+  // seconds' speed swings widely, so milestones wait until it settles.
+  const celebration = useRef<CelebrationHandle>(null);
+  const celebrated = useRef(new Set<number>());
+  const celebrationTimers = useRef<number[]>([]);
+  useEffect(
+    () => () => {
+      for (const timer of celebrationTimers.current) window.clearTimeout(timer);
+    },
+    [],
+  );
+  useEffect(() => {
+    if (status !== "running") {
+      if (status === "idle") celebrated.current = new Set();
+      return;
+    }
+    if (!milestones || !look.celebrate || !motion || snapshot.elapsedMs < 3000) return;
+    const wpm = snapshot.live.wpm;
+    const thresholds = look.caretFxThresholds;
+    const reached = thresholds
+      .map((speed, index) => ({ speed, index }))
+      .filter(({ speed, index }) => wpm >= speed && !celebrated.current.has(index));
+    if (!reached.length) return;
+    const options = { intensity: look.celebrateIntensity, durationMs: look.celebrateDuration };
+    const top = thresholds.length - 1;
+    const queue: CelebrationKind[] = [];
+    for (const { index } of reached) {
+      celebrated.current.add(index);
+      const effect = look.celebrateEffects[index] ?? "off";
+      if (effect === "off") continue;
+      queue.push(effect);
+      if (index === top) queue.push("summit");
+    }
+    const play = (kind: CelebrationKind) => {
+      const mark = caret.current;
+      const text = inner.current;
+      if (!mark || !text) return;
+      const box = mark.getBoundingClientRect();
+      celebration.current?.play(
+        kind,
+        { clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 },
+        options,
+        () => Number(gsap.getProperty(text, "y")) || 0,
+      );
+    };
+    queue.forEach((kind, order) => {
+      if (order === 0) play(kind);
+      else {
+        celebrationTimers.current.push(
+          window.setTimeout(() => {
+            play(kind);
+          }, order * 380),
+        );
+      }
+    });
+  }, [
+    snapshot,
+    status,
+    milestones,
+    motion,
+    look.celebrate,
+    look.caretFxThresholds,
+    look.celebrateEffects,
+    look.celebrateIntensity,
+    look.celebrateDuration,
+  ]);
 
   // Speed-reactive light: the live speed, as a 0–1 variable the page's light reads.
   useEffect(() => {
@@ -696,6 +882,13 @@ export function TypingSurface({
 
   return (
     <div className="relative">
+      {milestones && (
+        // Celebrations stay around the text: the canvas is the text's box, a little larger.
+        <CelebrationCanvas
+          ref={celebration}
+          style={{ left: -32, top: -24, width: "calc(100% + 64px)", height: "calc(100% + 48px)" }}
+        />
+      )}
       {/* data-status and data-current let end-to-end tests type word by word, like a person. */}
       <div
         ref={surface}
@@ -707,7 +900,9 @@ export function TypingSurface({
         {...(isCode && { tabIndex: 0, role: "region", "aria-label": "Code to type" })}
         className={cx(
           "relative rounded-lg select-none",
-          isCode ? "max-h-[60vh] overflow-y-auto" : "overflow-hidden",
+          // Lines above and below the window are clipped; the sides aren't, so a caret (and
+          // its effect) at the very start or end of a line is never cut off.
+          isCode ? "max-h-[60vh] overflow-y-auto" : "overflow-x-visible overflow-y-clip",
         )}
         style={{
           // Code keeps its columns: a proportional font choice falls back to monospace there.
@@ -724,17 +919,26 @@ export function TypingSurface({
           className={cx("relative isolate", isCode ? "whitespace-pre [tab-size:4]" : "break-words")}
         >
           {lineOn && !isCode && status !== "finished" && (
-            <div ref={activeLine} aria-hidden="true" className="tl-active-line invisible" />
+            <div
+              ref={activeLine}
+              aria-hidden="true"
+              className="tl-active-line invisible will-change-transform"
+            />
           )}
           {trailOn && !isCode && status !== "finished" && (
-            <div ref={trail} aria-hidden="true" className="tl-progress-trail invisible" />
+            <div
+              ref={trail}
+              aria-hidden="true"
+              className="tl-progress-trail invisible will-change-transform"
+            />
           )}
           <div
             ref={caret}
             aria-hidden="true"
             // The effect paints on the caret and its pseudo-elements (globals.css); blinking
             // stays on this element's own animation, so the two never fight.
-            data-fx={look.caretEffect}
+            data-fx={look.caretEffect === "thin" ? "thin" : undefined}
+            data-cfx={caretFx === "none" ? undefined : caretFx}
             data-shape={caretStyle}
             data-still={motion ? undefined : ""}
             className={cx(
@@ -743,14 +947,21 @@ export function TypingSurface({
                 ? "rounded-full"
                 : "rounded-[0.15em]",
             )}
-            style={caretAnimation ? { animation: caretAnimation } : undefined}
-          />
+            style={
+              {
+                ...(caretAnimation && { animation: caretAnimation }),
+                "--k": String(look.caretFxIntensity / 100),
+              } as CSSProperties
+            }
+          >
+            {caretFx !== "none" && <CaretFxLayers />}
+          </div>
           {paceWpm !== null && (
             <div
               ref={pace}
               aria-hidden="true"
               title={`Personal best pace: ${String(Math.round(paceWpm))} wpm`}
-              className="pointer-events-none invisible absolute top-0 left-0 rounded-full bg-fg-subtle opacity-60"
+              className="pointer-events-none invisible absolute top-0 left-0 rounded-full bg-fg-subtle opacity-60 will-change-transform"
             />
           )}
           {ghosts?.map((ghost) => (
@@ -840,8 +1051,9 @@ const Word = memo(function Word({
   const preview: ReactNode =
     composition && current ? <span className="text-fg-muted underline">{composition}</span> : null;
 
+  // A word keeps the space after it: a line can't start with a space that didn't fit.
   return (
-    <span>
+    <span className={word.separator === " " ? "whitespace-nowrap" : undefined}>
       {isCode && word.indent && <span aria-hidden="true">{word.indent}</span>}
       <span
         ref={current ? currentRef : undefined}

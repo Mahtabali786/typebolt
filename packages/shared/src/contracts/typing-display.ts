@@ -96,23 +96,34 @@ export const TYPING_FONTS = [
 export type TypingFont = (typeof TYPING_FONTS)[number];
 
 /**
- * Patterns behind the test (Settings → Theme, with "Background pattern" on). All still
- * images drawn in the theme's text colour, so they follow every theme and cost nothing
- * while typing.
+ * Patterns behind the whole page (Settings → Theme, with "Background pattern" on). Still
+ * drawings in the theme's colours, strongest around the edges of the screen and faded to a
+ * trace in the middle, with a soft glow in two corners; they cost nothing while typing.
  */
 export const BACKGROUND_PATTERNS = [
-  "dots",
-  "grid",
+  "contour",
+  "flow",
+  "constellation",
+  "mesh",
   "blueprint",
-  "diagonal",
-  "crosshatch",
-  "hexagons",
-  "topography",
-  "waves",
-  "circuit",
+  "isometric",
+  "halftone",
+  "rings",
   "grain",
+  "dots",
 ] as const;
 export type BackgroundPattern = (typeof BACKGROUND_PATTERNS)[number];
+
+/** Patterns from the first set, mapped to their closest successor. */
+const LEGACY_PATTERNS: Record<string, BackgroundPattern> = {
+  topography: "contour",
+  waves: "flow",
+  circuit: "constellation",
+  grid: "blueprint",
+  crosshatch: "blueprint",
+  hexagons: "isometric",
+  diagonal: "flow",
+};
 
 export const TEXT_WIDTHS = ["narrow", "normal", "wide"] as const;
 export type TextWidth = (typeof TEXT_WIDTHS)[number];
@@ -138,6 +149,97 @@ export const CARET_EFFECTS = [
   "comet",
 ] as const;
 export type CaretEffect = (typeof CARET_EFFECTS)[number];
+
+/**
+ * Caret effects (Settings → Caret), in three groups. The caret itself takes the effect's
+ * look and grows through four levels with the typing speed: a flame keeps its colour while
+ * it grows from a small flame to an intense one. "none" is a plain, still caret.
+ */
+export const CARET_FX = [
+  "none",
+  "flame-red",
+  "flame-orange",
+  "flame-blue",
+  "flame-purple",
+  "flame-white",
+  "flame-rainbow",
+  "spark",
+  "lightning",
+  "neon",
+  "pulse",
+  "trail",
+  "rainbow",
+  "firefly",
+  "plasma",
+] as const;
+export type CaretFx = (typeof CARET_FX)[number];
+export const CARET_FX_GROUPS = {
+  flame: [
+    "flame-red",
+    "flame-orange",
+    "flame-blue",
+    "flame-purple",
+    "flame-white",
+    "flame-rainbow",
+  ],
+  energy: ["spark", "lightning", "neon", "pulse"],
+  special: ["trail", "rainbow", "firefly", "plasma"],
+} as const satisfies Record<string, readonly Exclude<CaretFx, "none">[]>;
+export type CaretFxGroup = keyof typeof CARET_FX_GROUPS;
+
+/** The group a caret effect belongs to, or null for the plain caret. */
+export function caretFxGroup(fx: CaretFx): CaretFxGroup | null {
+  for (const [group, list] of Object.entries(CARET_FX_GROUPS)) {
+    if ((list as readonly string[]).includes(fx)) return group as CaretFxGroup;
+  }
+  return null;
+}
+
+/** Milestone celebrations (Settings → Milestones), drawn around the caret. */
+export const CELEBRATIONS = [
+  "electric-spark",
+  "star-pop",
+  "golden-explosion",
+  "cosmic-blast",
+  "lightning-strike",
+  "confetti-shower",
+  "fire-burst",
+  "shockwave",
+  "fireworks",
+  "pixel-explosion",
+  "meteor-shower",
+  "water-splash",
+] as const;
+export type Celebration = (typeof CELEBRATIONS)[number];
+/** What a milestone plays: a celebration, or nothing. */
+export const CELEBRATION_CHOICES = [...CELEBRATIONS, "off"] as const;
+export type CelebrationChoice = (typeof CELEBRATION_CHOICES)[number];
+/** The first defaults celebrated all three milestones; now only two, far enough apart. */
+const ALL_THREE_MILESTONES = "electric-spark,golden-explosion,fireworks";
+export const CELEBRATION_INTENSITIES = ["low", "medium", "high"] as const;
+export type CelebrationIntensity = (typeof CELEBRATION_INTENSITIES)[number];
+
+/**
+ * By default two milestones celebrate, far apart: the first and the top one (the middle is
+ * off).
+ */
+export const DEFAULT_CELEBRATE_EFFECTS: [CelebrationChoice, CelebrationChoice, CelebrationChoice] =
+  ["golden-explosion", "off", "fireworks"];
+
+/**
+ * Default speeds (WPM) at which the caret effect reaches levels 2, 3 and 4. The same speeds
+ * are the test's milestones.
+ */
+export const DEFAULT_CARET_THRESHOLDS: readonly [number, number, number] = [30, 50, 80];
+
+/** The effect's level (1–4) at a speed, for thresholds where levels 2, 3 and 4 begin. */
+export function caretFxLevel(wpm: number, thresholds: readonly number[]): 1 | 2 | 3 | 4 {
+  const [two = 30, three = 50, four = 80] = thresholds;
+  if (wpm >= four) return 4;
+  if (wpm >= three) return 3;
+  if (wpm >= two) return 2;
+  return 1;
+}
 
 /**
  * Who represents the player on the race track, seen by everyone in the race: their profile
@@ -276,6 +378,10 @@ export const TYPING_DISPLAY_LIMITS = {
   handIntensity: { min: 10, max: 100 },
   handSmoothness: { min: 0, max: 100 },
   visibleLines: { min: 2, max: 6 },
+  /** Caret effect: how strong it looks, in percent, and the speeds that set its level. */
+  caretFxIntensity: { min: 10, max: 100 },
+  caretFxThreshold: { min: 5, max: 250 },
+  celebrateDuration: { min: 600, max: 3000 },
   /** How visible the background pattern is, in percent. */
   patternStrength: { min: 10, max: 100 },
   /** Typing effects, in percent: speed of the animation, how far it goes, how many particles. */
@@ -336,9 +442,47 @@ const fields = {
   /** How the caret blinks while waiting (it never blinks mid-typing). */
   caretBlink: z.enum(CARET_BLINKS),
   caretEffect: z.enum(CARET_EFFECTS),
+  caretFx: z.enum(CARET_FX),
+  /** The effect follows the typing speed through its four levels (otherwise: `caretFxLevel`). */
+  caretFxAuto: z.boolean(),
+  caretFxLevel: z.number().int().min(1).max(4),
+  /** Speeds (WPM) where levels 2, 3 and 4 begin, rising. */
+  caretFxThresholds: z
+    .tuple([
+      z.number().int().min(L.caretFxThreshold.min).max(L.caretFxThreshold.max),
+      z.number().int().min(L.caretFxThreshold.min).max(L.caretFxThreshold.max),
+      z.number().int().min(L.caretFxThreshold.min).max(L.caretFxThreshold.max),
+    ])
+    .refine(([a, b, c]) => a < b && b < c, "Each level must start at a higher speed"),
+  caretFxIntensity: z.number().int().min(L.caretFxIntensity.min).max(L.caretFxIntensity.max),
+  /**
+   * Speed milestones (Settings → Milestones): reaching each of the speeds in
+   * `caretFxThresholds` (the same speeds that set the caret effect's levels) plays its
+   * celebration around the caret, once per test.
+   */
+  celebrate: z.boolean(),
+  celebrateEffects: z.preprocess(
+    (value) =>
+      Array.isArray(value) && value.join(",") === ALL_THREE_MILESTONES
+        ? DEFAULT_CELEBRATE_EFFECTS
+        : value,
+    z.tuple([
+      z.enum(CELEBRATION_CHOICES),
+      z.enum(CELEBRATION_CHOICES),
+      z.enum(CELEBRATION_CHOICES),
+    ]),
+  ),
+  celebrateIntensity: z.enum(CELEBRATION_INTENSITIES),
+  /** How long a celebration lasts, in milliseconds. */
+  celebrateDuration: z.number().int().min(L.celebrateDuration.min).max(L.celebrateDuration.max),
+  /** Celebrate a new personal speed or accuracy record on the result. */
+  celebrateRecords: z.boolean(),
   /** A soft dotted pattern behind the test area. */
   backgroundPattern: z.boolean(),
-  patternStyle: z.enum(BACKGROUND_PATTERNS),
+  patternStyle: z.preprocess(
+    (value) => (typeof value === "string" ? (LEGACY_PATTERNS[value] ?? value) : value),
+    z.enum(BACKGROUND_PATTERNS),
+  ),
   patternStrength: z.number().int().min(L.patternStrength.min).max(L.patternStrength.max),
   showTimer: z.boolean(),
   showWpm: z.boolean(),
@@ -387,11 +531,11 @@ export type TypingDisplay = {
 
 /**
  * Defaults: a quiet, minimal test in the style of the fastest typing sites. A dark neutral
- * theme, Roboto Mono at 32 px with 1.6 line spacing, three lines, a smooth line caret, the
+ * Carbon theme with the Mesh backdrop, Roboto Mono at 32 px with 1.6 line spacing, four lines, a smooth line caret, the
  * four live stats, letters that simply change colour (no animations or effects), no keyboard.
  */
 export const DEFAULT_TYPING_DISPLAY: TypingDisplay = {
-  theme: "graphite",
+  theme: "carbon",
   accent: null,
   font: "roboto-mono",
   fontSize: 32,
@@ -399,7 +543,7 @@ export const DEFAULT_TYPING_DISPLAY: TypingDisplay = {
   fontWeight: 400,
   letterSpacing: 0,
   wordSpacing: 0,
-  visibleLines: 3,
+  visibleLines: 4,
   textWidth: "normal",
   motion: "minimal",
   correctAnimation: "color",
@@ -415,8 +559,18 @@ export const DEFAULT_TYPING_DISPLAY: TypingDisplay = {
   particleEffects: false,
   caretBlink: "normal",
   caretEffect: "classic",
-  backgroundPattern: false,
-  patternStyle: "dots",
+  caretFx: "none",
+  caretFxAuto: true,
+  celebrate: true,
+  celebrateEffects: DEFAULT_CELEBRATE_EFFECTS,
+  celebrateIntensity: "medium",
+  celebrateDuration: 1400,
+  celebrateRecords: true,
+  caretFxLevel: 3,
+  caretFxThresholds: [...DEFAULT_CARET_THRESHOLDS],
+  caretFxIntensity: 70,
+  backgroundPattern: true,
+  patternStyle: "mesh",
   patternStrength: 50,
   showTimer: true,
   showWpm: true,
@@ -696,6 +850,16 @@ export const typingDisplaySchema = z.preprocess(
       particleEffects: fields.particleEffects.catch(d.particleEffects),
       caretBlink: fields.caretBlink.catch(d.caretBlink),
       caretEffect: fields.caretEffect.catch(d.caretEffect),
+      caretFx: fields.caretFx.catch(d.caretFx),
+      caretFxAuto: fields.caretFxAuto.catch(d.caretFxAuto),
+      celebrate: fields.celebrate.catch(d.celebrate),
+      celebrateEffects: fields.celebrateEffects.catch(d.celebrateEffects),
+      celebrateIntensity: fields.celebrateIntensity.catch(d.celebrateIntensity),
+      celebrateDuration: fields.celebrateDuration.catch(d.celebrateDuration),
+      celebrateRecords: fields.celebrateRecords.catch(d.celebrateRecords),
+      caretFxLevel: fields.caretFxLevel.catch(d.caretFxLevel),
+      caretFxThresholds: fields.caretFxThresholds.catch(d.caretFxThresholds),
+      caretFxIntensity: fields.caretFxIntensity.catch(d.caretFxIntensity),
       backgroundPattern: fields.backgroundPattern.catch(d.backgroundPattern),
       patternStyle: fields.patternStyle.catch(d.patternStyle),
       patternStrength: fields.patternStrength.catch(d.patternStrength),

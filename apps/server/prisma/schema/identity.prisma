@@ -135,12 +135,12 @@ model UserSettings {
   quickRestart           Boolean    @default(true) @map("quick_restart")
   stopOnError            Boolean    @default(false) @map("stop_on_error")
   hideUiWhileTyping      Boolean    @default(true) @map("hide_ui_while_typing")
-  caretStyle             CaretStyle @default(UNDERLINE) @map("caret_style")
+  caretStyle             CaretStyle @default(BAR) @map("caret_style")
   smoothCaret            Boolean    @default(true) @map("smooth_caret")
   /// Layout identifier, e.g. "qwerty-us", "azerty-fr", "dvorak".
   keyboardLayout         String     @default("qwerty-us") @map("keyboard_layout")
   boardMode              BoardMode  @default(GUIDE) @map("board_mode")
-  soundOnKeypress        Boolean    @default(false) @map("sound_on_keypress")
+  soundOnKeypress        Boolean    @default(true) @map("sound_on_keypress")
   /// Look and motion of the typing test (theme, font, text layout, motion, live stats).
   /// Always read through the shared `typingDisplaySchema`, which fills in defaults.
   display                Json       @default("{}")

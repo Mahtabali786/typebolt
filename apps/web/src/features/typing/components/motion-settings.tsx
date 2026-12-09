@@ -60,7 +60,7 @@ const LABEL: Record<string, string> = {
   "slide-down": "Slide down",
   elastic: "Elastic pop",
   typewriter: "Typewriter reveal",
-  color: "Smooth colour",
+  color: "Colour change",
   shake: "Shake",
   glitch: "Glitch",
   bounce: "Bounce",
@@ -94,7 +94,7 @@ const APPEAR_LABEL: Record<string, string> = {
   elastic: "Elastic pop",
   typewriter: "Typewriter reveal",
   glow: "Glow reveal",
-  color: "Smooth colour",
+  color: "Colour change",
   float: "Float down",
 };
 

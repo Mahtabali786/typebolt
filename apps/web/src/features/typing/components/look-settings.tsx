@@ -7,8 +7,11 @@ import {
   TYPING_DISPLAY_LIMITS,
   TYPING_FONTS,
   TYPING_THEMES,
+  CARET_FX_GROUPS,
+  caretFxGroup,
   type CaretBlink,
-  type CaretEffect,
+  type CaretFx,
+  type CaretFxGroup,
   type CaretStyle,
   type RaceAnimation,
   type RaceCharacter,
@@ -16,7 +19,7 @@ import {
   type TypingDisplay,
   type TypingFont,
 } from "@typinglab/shared";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Toggle } from "@/components/ui/toggle";
@@ -27,6 +30,7 @@ import { cx } from "@/lib/cx";
 import { FONT_GROUPS, TYPING_FONT_INFO, typingTextStyle } from "../lib/fonts";
 import { useMotion } from "../lib/motion";
 import { patternLayer, TYPING_THEME_INFO } from "../lib/themes";
+import { CaretFxLayers } from "./typing-surface";
 
 /**
  * The look-and-feel controls of the typing test (theme, font, caret, motion, live stats),
@@ -214,7 +218,7 @@ export function ThemeSection({ value, update }: LookSectionProps) {
         </LookRow>
         <LookRow
           label="Background pattern"
-          hint="A still pattern behind the test, in the theme's colours."
+          hint="A quiet backdrop over the whole page: drawn around the edges, faded in the middle."
         >
           <Toggle
             label="Background pattern"
@@ -506,62 +510,318 @@ function CaretSample({ style }: { style: CaretStyle }) {
   );
 }
 
-export const CARET_EFFECT_OPTIONS: readonly { value: CaretEffect; label: string }[] = [
-  { value: "classic", label: "Classic" },
-  { value: "thin", label: "Thin line" },
-  { value: "soft-glow", label: "Soft glow" },
-  { value: "pulse", label: "Pulse" },
-  { value: "neon", label: "Neon" },
-  { value: "gradient", label: "Gradient glow" },
-  { value: "flame", label: "Flame" },
-  { value: "blue-flame", label: "Blue flame" },
-  { value: "electric", label: "Electric" },
-  { value: "cyberpunk", label: "Cyberpunk" },
-  { value: "comet", label: "Comet" },
+/** Every caret effect with its name, in its group's order. */
+export const CARET_FX_OPTIONS: readonly { value: CaretFx; label: string }[] = [
+  { value: "none", label: "Plain caret" },
+  { value: "flame-red", label: "Red flame" },
+  { value: "flame-orange", label: "Orange flame" },
+  { value: "flame-blue", label: "Blue flame" },
+  { value: "flame-purple", label: "Purple flame" },
+  { value: "flame-white", label: "White flame" },
+  { value: "flame-rainbow", label: "Rainbow flame" },
+  { value: "spark", label: "Electric spark" },
+  { value: "lightning", label: "Lightning bolt" },
+  { value: "neon", label: "Neon energy" },
+  { value: "pulse", label: "Electric pulse" },
+  { value: "trail", label: "Particle trail" },
+  { value: "rainbow", label: "Rainbow glow" },
+  { value: "firefly", label: "Firefly" },
+  { value: "plasma", label: "Plasma orb" },
 ];
+const FX_LABEL = Object.fromEntries(CARET_FX_OPTIONS.map((option) => [option.value, option.label]));
+const FX_GROUPS: readonly { value: CaretFxGroup | "plain"; label: string }[] = [
+  { value: "plain", label: "Plain" },
+  { value: "flame", label: "Flame" },
+  { value: "energy", label: "Energy" },
+  { value: "special", label: "Special" },
+];
+const LEVEL_NAMES: Record<CaretFxGroup, readonly [string, string, string, string]> = {
+  flame: ["Small", "Medium", "Large", "Intense"],
+  energy: ["Faint", "Charged", "Surging", "Overload"],
+  special: ["Soft", "Bright", "Vivid", "Brilliant"],
+};
 
-/** A live sample of an effect: the same caret element and styles as the test uses. */
-function EffectSample({
-  effect,
-  shape,
+/**
+ * A live sample of a caret effect at one level: the same caret element, layers and styles
+ * as the test, beside a few letters.
+ */
+function FxSample({
+  fx,
+  level,
+  intensity,
   still,
+  size = "text-2xl",
 }: {
-  effect: CaretEffect;
-  shape: CaretStyle;
+  fx: CaretFx;
+  level: number;
+  intensity: number;
   still: boolean;
+  size?: string;
 }) {
-  const box =
-    shape === "UNDERLINE"
-      ? { left: "0.62em", bottom: "0.1em", width: "0.62em", height: effect === "thin" ? 1 : 2 }
-      : shape === "BLOCK"
-        ? { left: "0.62em", top: "0.2em", width: "0.62em", height: "1.15em", opacity: 0.35 }
-        : {
-            left: "calc(0.62em - 1px)",
-            top: "0.25em",
-            width: effect === "thin" ? 1 : 2,
-            height: "1.1em",
-          };
   return (
     <span
       aria-hidden="true"
-      className="relative inline-block font-mono text-lg leading-[1.6] text-fg"
+      className={cx("relative inline-flex h-[2.2em] items-center font-mono leading-none", size)}
     >
       <span className="text-fg">a</span>
+      <span className="relative inline-block w-[0.1em]">
+        <span
+          className="tl-caret absolute top-1/2 left-0 h-[1.2em] w-[0.1em] -translate-y-1/2 rounded-full"
+          data-cfx={fx === "none" ? undefined : fx}
+          data-level={fx === "none" ? undefined : level}
+          data-shape="BAR"
+          data-still={still ? "" : undefined}
+          style={{ "--k": String(intensity / 100) } as CSSProperties}
+        >
+          {fx !== "none" && <CaretFxLayers />}
+        </span>
+      </span>
       <span className="text-fg-subtle">bc</span>
-      <span
-        className={cx("tl-caret absolute", shape === "BLOCK" ? "rounded-[0.15em]" : "rounded-full")}
-        data-fx={effect}
-        data-shape={shape === "OFF" ? "BAR" : shape}
-        data-still={still ? "" : undefined}
-        style={box}
-      />
     </span>
   );
 }
 
+/** Speeds where levels 2, 3 and 4 begin (and the test's milestones), kept rising. */
+export function ThresholdInputs({
+  value,
+  onChange,
+}: {
+  value: readonly [number, number, number];
+  onChange: (thresholds: [number, number, number]) => void;
+}) {
+  const limits = TYPING_DISPLAY_LIMITS.caretFxThreshold;
+  const [draft, setDraft] = useState<string[]>(() => value.map(String));
+  const [synced, setSynced] = useState(value);
+  if (synced !== value) {
+    setSynced(value);
+    setDraft(value.map(String));
+  }
+  const numbers = draft.map((text) => Number.parseInt(text, 10));
+  const valid =
+    numbers.every((n) => Number.isFinite(n) && n >= limits.min && n <= limits.max) &&
+    (numbers[0] ?? 0) < (numbers[1] ?? 0) &&
+    (numbers[1] ?? 0) < (numbers[2] ?? 0);
+  const commit = () => {
+    if (valid) onChange(numbers as [number, number, number]);
+  };
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="grid grid-cols-3 gap-2">
+        {[2, 3, 4].map((level, index) => (
+          <label key={level} className="flex flex-col gap-1 text-xs text-fg-muted">
+            Level {level} from
+            <span className="flex items-center gap-1.5">
+              <input
+                type="number"
+                inputMode="numeric"
+                min={limits.min}
+                max={limits.max}
+                value={draft[index] ?? ""}
+                onChange={(event) => {
+                  const next = [...draft];
+                  next[index] = event.target.value;
+                  setDraft(next);
+                }}
+                onBlur={commit}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") commit();
+                }}
+                className="h-8 w-full rounded-lg border border-border bg-surface px-2 text-sm text-fg tabular-nums"
+              />
+              <span>wpm</span>
+            </span>
+          </label>
+        ))}
+      </div>
+      <p className={cx("text-xs", valid ? "text-fg-subtle" : "text-error")}>
+        {valid
+          ? `Level 1 below ${String(numbers[0])} wpm, level 4 from ${String(numbers[2])} wpm.`
+          : `Each level must start higher than the one before (${String(limits.min)}–${String(limits.max)} wpm).`}
+      </p>
+    </div>
+  );
+}
+
+/** The caret's effect: group, style (with live previews), its four levels and how they change. */
+function CaretFxPanel({ value, update }: LookSectionProps) {
+  const { display } = value;
+  const still = useMotion(display) === null;
+  const disabled = value.caretStyle === "OFF";
+  const group = caretFxGroup(display.caretFx);
+  const [shownGroup, setShownGroup] = useState<CaretFxGroup | "plain">(group ?? "plain");
+  const styles = shownGroup === "plain" ? [] : CARET_FX_GROUPS[shownGroup];
+  const thresholds = display.caretFxThresholds;
+  const ranges = [
+    `below ${String(thresholds[0])}`,
+    `${String(thresholds[0])}–${String(thresholds[1])}`,
+    `${String(thresholds[1])}–${String(thresholds[2])}`,
+    `${String(thresholds[2])}+`,
+  ];
+  return (
+    <div className="flex flex-col gap-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="text-sm font-medium">Caret effect</p>
+          <p className="text-xs text-fg-muted">
+            The caret takes the look, and grows with your speed.
+          </p>
+        </div>
+        <SegmentedControl
+          label="Caret effect group"
+          options={FX_GROUPS}
+          value={shownGroup}
+          onChange={(next) => {
+            setShownGroup(next);
+            if (next === "plain") update({ display: { caretFx: "none" } });
+            else if (caretFxGroup(display.caretFx) !== next) {
+              update({ display: { caretFx: CARET_FX_GROUPS[next][0] } });
+            }
+          }}
+        />
+      </div>
+
+      {shownGroup === "plain" ? (
+        <LookRow label="Caret weight" hint="A plain caret, with no effect or animation.">
+          <SegmentedControl
+            label="Caret weight"
+            options={[
+              { value: "classic", label: "Regular" },
+              { value: "thin", label: "Thin" },
+            ]}
+            value={display.caretEffect === "thin" ? "thin" : "classic"}
+            onChange={(caretEffect) => {
+              update({ display: { caretEffect } });
+            }}
+          />
+        </LookRow>
+      ) : (
+        <>
+          <div
+            role="radiogroup"
+            aria-label="Caret effect style"
+            className={cx(
+              "grid gap-2",
+              styles.length > 4 ? "grid-cols-3 sm:grid-cols-6" : "grid-cols-2 sm:grid-cols-4",
+            )}
+          >
+            {styles.map((fx) => {
+              const selected = display.caretFx === fx;
+              return (
+                <button
+                  key={fx}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  disabled={disabled}
+                  onClick={() => {
+                    update({ display: { caretFx: fx } });
+                  }}
+                  className={cx(
+                    "flex flex-col items-center gap-1 rounded-xl bg-bg px-1 pt-2 pb-1.5 text-[11px] transition-colors disabled:opacity-50",
+                    selected ? "ring-2 ring-accent" : "ring-1 ring-border hover:ring-fg-subtle",
+                  )}
+                >
+                  <FxSample fx={fx} level={3} intensity={display.caretFxIntensity} still={still} />
+                  {FX_LABEL[fx]}
+                </button>
+              );
+            })}
+          </div>
+
+          {group && (
+            <div className="rounded-xl bg-bg p-3 ring-1 ring-border/60">
+              <p className="mb-2 text-xs text-fg-muted">
+                {FX_LABEL[display.caretFx]} at each level (wpm)
+              </p>
+              <div className="grid grid-cols-4 gap-2 text-center">
+                {LEVEL_NAMES[group].map((name, index) => {
+                  const level = index + 1;
+                  const current = !display.caretFxAuto && display.caretFxLevel === level;
+                  return (
+                    <div
+                      key={name}
+                      className={cx(
+                        "flex flex-col items-center gap-0.5 rounded-lg py-1.5",
+                        current && "bg-accent-soft",
+                      )}
+                    >
+                      <FxSample
+                        fx={display.caretFx}
+                        level={level}
+                        intensity={display.caretFxIntensity}
+                        still={still}
+                        size="text-xl"
+                      />
+                      <span className="text-[11px] font-medium">
+                        {level}. {name}
+                      </span>
+                      <span className="text-[10px] text-fg-subtle tabular-nums">
+                        {display.caretFxAuto ? ranges[index] : current ? "fixed" : "\u00a0"}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          <LookRow
+            label="Grow with typing speed"
+            hint="Moves through the four levels as your live speed passes each threshold. The same speeds are your milestones."
+          >
+            <Toggle
+              label="Grow with typing speed"
+              checked={display.caretFxAuto}
+              onChange={(caretFxAuto) => {
+                update({ display: { caretFxAuto } });
+              }}
+            />
+          </LookRow>
+          {display.caretFxAuto ? (
+            <ThresholdInputs
+              value={thresholds}
+              onChange={(caretFxThresholds) => {
+                update({ display: { caretFxThresholds } });
+              }}
+            />
+          ) : (
+            <LookRow label="Level" hint="Always shown at this level.">
+              <SegmentedControl
+                label="Caret effect level"
+                options={[
+                  { value: "1", label: "1" },
+                  { value: "2", label: "2" },
+                  { value: "3", label: "3" },
+                  { value: "4", label: "4" },
+                ]}
+                value={String(display.caretFxLevel)}
+                onChange={(level) => {
+                  update({ display: { caretFxLevel: Number(level) } });
+                }}
+              />
+            </LookRow>
+          )}
+          <LookRow label="Intensity" hint="How bright and large the effect is at every level.">
+            <SettledSlider
+              label="Caret effect intensity"
+              value={display.caretFxIntensity}
+              min={TYPING_DISPLAY_LIMITS.caretFxIntensity.min}
+              max={TYPING_DISPLAY_LIMITS.caretFxIntensity.max}
+              step={5}
+              format={(intensity) => `${String(intensity)}%`}
+              onSettle={(caretFxIntensity) => {
+                update({ display: { caretFxIntensity } });
+              }}
+            />
+          </LookRow>
+        </>
+      )}
+      {disabled && <p className="text-xs text-fg-muted">Pick a caret shape to use an effect.</p>}
+    </div>
+  );
+}
+
 export function CaretSection({ value, update }: LookSectionProps) {
-  const still = useMotion(value.display) === null;
-  const shape = value.caretStyle === "OFF" ? "BAR" : value.caretStyle;
   return (
     <div className="divide-y divide-border">
       <div role="radiogroup" aria-label="Caret style" className="grid grid-cols-4 gap-2 pb-3">
@@ -589,42 +849,7 @@ export function CaretSection({ value, update }: LookSectionProps) {
           );
         })}
       </div>
-      <div className="flex flex-col gap-2 py-3">
-        <p className="text-sm font-medium">Effect</p>
-        <div
-          role="radiogroup"
-          aria-label="Caret effect"
-          className="grid grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))] gap-2"
-        >
-          {CARET_EFFECT_OPTIONS.map((effect) => {
-            const selected = value.display.caretEffect === effect.value;
-            return (
-              <button
-                key={effect.value}
-                type="button"
-                role="radio"
-                aria-checked={selected}
-                disabled={value.caretStyle === "OFF"}
-                onClick={() => {
-                  update({ display: { caretEffect: effect.value } });
-                }}
-                className={cx(
-                  "flex flex-col items-center gap-1 rounded-xl px-1 pt-2 pb-1.5 text-[11px] transition-colors disabled:opacity-50",
-                  selected
-                    ? "bg-accent-soft ring-2 ring-accent"
-                    : "ring-1 ring-border hover:bg-surface-muted",
-                )}
-              >
-                <EffectSample effect={effect.value} shape={shape} still={still} />
-                {effect.label}
-              </button>
-            );
-          })}
-        </div>
-        {value.caretStyle === "OFF" && (
-          <p className="text-xs text-fg-muted">Pick a caret shape to use an effect.</p>
-        )}
-      </div>
+      <CaretFxPanel value={value} update={update} />
       <LookRow label="Smooth caret" hint="Glides from letter to letter instead of jumping.">
         <Toggle
           label="Smooth caret"
@@ -831,16 +1056,16 @@ export function StatsSection({ value, update }: LookSectionProps) {
 }
 
 const PATTERN_LABEL: Record<BackgroundPattern, string> = {
-  dots: "Dots",
-  grid: "Grid",
+  contour: "Contour",
+  flow: "Flow",
+  constellation: "Constellation",
+  mesh: "Mesh",
   blueprint: "Blueprint",
-  diagonal: "Diagonal",
-  crosshatch: "Crosshatch",
-  hexagons: "Hexagons",
-  topography: "Topography",
-  waves: "Waves",
-  circuit: "Circuit",
+  isometric: "Isometric",
+  halftone: "Halftone",
+  rings: "Rings",
   grain: "Grain",
+  dots: "Dots",
 };
 
 /** The pattern styles as small live swatches, and how strongly the chosen one shows. */
@@ -880,13 +1105,10 @@ function PatternPicker({
                   : "text-fg-muted ring-border hover:text-fg hover:ring-fg-subtle",
               )}
             >
-              <span className="relative isolate block h-10 w-full overflow-hidden rounded-lg bg-bg">
-                <span
-                  aria-hidden="true"
-                  className="tl-pattern"
-                  data-pattern={pattern}
-                  style={layer?.style}
-                />
+              <span className="relative isolate block h-12 w-full overflow-hidden rounded-lg bg-bg">
+                <span aria-hidden="true" className="tl-backdrop" style={layer?.style}>
+                  <span className="tl-pattern" data-pattern={pattern} />
+                </span>
               </span>
               {PATTERN_LABEL[pattern]}
             </button>

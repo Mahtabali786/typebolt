@@ -346,82 +346,162 @@
   --tl-chart-raw: #7aa8f0;
 }
 
-/* Background patterns (Settings → Theme → Background pattern): one still layer behind the
-   test in the theme's text colour, at the chosen strength (--tl-pattern-alpha). Drawn once;
-   nothing here moves, so typing never repaints it. */
-.tl-pattern {
-  --tl-pattern-color: color-mix(in srgb, var(--tl-fg) var(--tl-pattern-alpha, 9%), transparent);
+/* Background patterns (Settings → Theme → Background pattern): a still backdrop over the
+   whole page in the theme's colours. Each drawing is strongest around the edges of the screen
+   and fades to a trace in the middle (the --tl-edge mask), so the text stays clear; a soft
+   glow sits in two corners. Strength sets --tl-pattern-alpha. Nothing here moves. */
+.tl-backdrop {
+  --tl-pattern-color: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--tl-fg) 72%, var(--tl-accent)) var(--tl-pattern-alpha, 8%),
+    transparent
+  );
+  --tl-edge: radial-gradient(
+    125% 115% at 50% 46%,
+    rgb(0 0 0 / 0.1) 0%,
+    rgb(0 0 0 / 0.16) 34%,
+    rgb(0 0 0 / 0.62) 66%,
+    #000 100%
+  );
   pointer-events: none;
   position: absolute;
   inset: 0;
   z-index: -1;
+  overflow: hidden;
   border-radius: inherit;
 }
-.tl-pattern[data-pattern="dots"] {
-  background-image: radial-gradient(var(--tl-pattern-color) 1px, transparent 1.2px);
-  background-size: 18px 18px;
+.tl-backdrop-fixed {
+  position: fixed;
+  border-radius: 0;
 }
-.tl-pattern[data-pattern="grid"] {
+/* The corner glows: the accent top-left, the second chart colour bottom-right. */
+.tl-backdrop::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: calc(var(--tl-pattern-glow, 0.5));
+  background:
+    radial-gradient(
+      42% 48% at 0% 0%,
+      color-mix(in srgb, var(--tl-accent) 16%, transparent),
+      transparent 72%
+    ),
+    radial-gradient(
+      46% 52% at 100% 100%,
+      color-mix(in srgb, var(--tl-chart-raw) 13%, transparent),
+      transparent 72%
+    );
+}
+.tl-pattern {
+  position: absolute;
+  inset: 0;
+  mask-image: var(--tl-edge);
+}
+.tl-pattern[data-pattern="dots"] {
+  background-image: radial-gradient(var(--tl-pattern-color) 1px, transparent 1.3px);
+  background-size: 20px 20px;
+}
+.tl-pattern[data-pattern="halftone"] {
+  /* Two offset grids of dots: a fine screen that thins towards the centre. */
   background-image:
-    linear-gradient(var(--tl-pattern-color) 1px, transparent 1px),
-    linear-gradient(90deg, var(--tl-pattern-color) 1px, transparent 1px);
-  background-size: 28px 28px;
+    radial-gradient(var(--tl-pattern-color) 1.4px, transparent 1.7px),
+    radial-gradient(var(--tl-pattern-color) 0.8px, transparent 1.1px);
+  background-size: 16px 16px;
+  background-position:
+    0 0,
+    8px 8px;
 }
 .tl-pattern[data-pattern="blueprint"] {
-  --minor: color-mix(in srgb, var(--tl-pattern-color) 45%, transparent);
+  --minor: color-mix(in srgb, var(--tl-pattern-color) 42%, transparent);
   background-image:
     linear-gradient(var(--tl-pattern-color) 1px, transparent 1px),
     linear-gradient(90deg, var(--tl-pattern-color) 1px, transparent 1px),
     linear-gradient(var(--minor) 1px, transparent 1px),
     linear-gradient(90deg, var(--minor) 1px, transparent 1px);
   background-size:
-    120px 120px,
-    120px 120px,
-    24px 24px,
-    24px 24px;
+    128px 128px,
+    128px 128px,
+    16px 16px,
+    16px 16px;
+  background-position: center;
 }
-.tl-pattern[data-pattern="diagonal"] {
-  background-image: repeating-linear-gradient(
-    45deg,
-    var(--tl-pattern-color) 0 1px,
-    transparent 1px 14px
-  );
-}
-.tl-pattern[data-pattern="crosshatch"] {
+.tl-pattern[data-pattern="isometric"] {
   background-image:
-    repeating-linear-gradient(45deg, var(--tl-pattern-color) 0 1px, transparent 1px 16px),
-    repeating-linear-gradient(-45deg, var(--tl-pattern-color) 0 1px, transparent 1px 16px);
+    repeating-linear-gradient(30deg, var(--tl-pattern-color) 0 1px, transparent 1px 28px),
+    repeating-linear-gradient(150deg, var(--tl-pattern-color) 0 1px, transparent 1px 28px),
+    repeating-linear-gradient(90deg, var(--tl-pattern-color) 0 1px, transparent 1px 48.5px);
 }
-/* Line drawings: the shape is a mask over the pattern colour. */
+.tl-pattern[data-pattern="rings"] {
+  /* Ripples spreading from two corners. */
+  background-image:
+    repeating-radial-gradient(circle at 0% 0%, var(--tl-pattern-color) 0 1px, transparent 1px 30px),
+    repeating-radial-gradient(
+      circle at 100% 100%,
+      var(--tl-pattern-color) 0 1px,
+      transparent 1px 30px
+    );
+}
+.tl-pattern[data-pattern="mesh"] {
+  /* Soft colour fields instead of lines, with a little grain. */
+  mask-image: none;
+  background:
+    radial-gradient(
+      38% 46% at 8% 12%,
+      color-mix(in srgb, var(--tl-accent) calc(var(--tl-pattern-alpha) * 1.3), transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      34% 42% at 94% 20%,
+      color-mix(in srgb, var(--tl-chart-raw) calc(var(--tl-pattern-alpha) * 1.1), transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      44% 50% at 82% 96%,
+      color-mix(in srgb, var(--tl-accent) calc(var(--tl-pattern-alpha) * 1), transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      30% 36% at 14% 92%,
+      color-mix(in srgb, var(--tl-success) calc(var(--tl-pattern-alpha) * 0.7), transparent),
+      transparent 70%
+    );
+}
+/* Line drawings (public/patterns): the drawing is a mask over the pattern colour, combined
+   with the edge fade. */
 .tl-pattern:is(
-  [data-pattern="hexagons"],
-  [data-pattern="topography"],
-  [data-pattern="waves"],
-  [data-pattern="circuit"],
+  [data-pattern="contour"],
+  [data-pattern="flow"],
+  [data-pattern="constellation"],
   [data-pattern="grain"]
 ) {
   background-color: var(--tl-pattern-color);
-  mask-repeat: repeat;
+  mask-composite: intersect;
+  mask-repeat: no-repeat, no-repeat;
+  mask-position: center;
+  mask-size:
+    cover,
+    100% 100%;
 }
-.tl-pattern[data-pattern="hexagons"] {
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='100' viewBox='0 0 56 100'%3E%3Cpath fill='none' stroke='black' stroke-width='1' d='M28 66L0 50V16L28 0l28 16v34L28 66v34M0 100v-17l28-16 28 16v17'/%3E%3C/svg%3E");
-  mask-size: 42px 75px;
+.tl-pattern[data-pattern="contour"] {
+  mask-image: url("/patterns/contour.svg"), var(--tl-edge);
 }
-.tl-pattern[data-pattern="topography"] {
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200' viewBox='0 0 200 200'%3E%3Cg fill='none' stroke='black' stroke-width='1'%3E%3Cpath d='M30 110c-10-40 30-80 70-70s70 30 60 70-50 60-90 50-30-20-40-50z'/%3E%3Cpath d='M55 108c-4-26 20-48 45-42s42 20 36 44-30 36-55 30-22-12-26-32z'/%3E%3Cpath d='M80 106c-2-12 9-22 20-19s19 9 16 20-14 16-24 13-10-6-12-14z'/%3E%3Cpath d='M-20 30c30-20 60 10 90-5s40-40 80-20 60 10 70-5'/%3E%3Cpath d='M-10 190c30-15 70 5 100-10s60-25 90-5 30 10 40 0'/%3E%3C/g%3E%3C/svg%3E");
-  mask-size: 260px 260px;
+.tl-pattern[data-pattern="flow"] {
+  mask-image: url("/patterns/flow.svg"), var(--tl-edge);
 }
-.tl-pattern[data-pattern="waves"] {
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='24' viewBox='0 0 120 24'%3E%3Cpath fill='none' stroke='black' stroke-width='1' d='M0 12q15-12 30 0t30 0 30 0 30 0'/%3E%3C/svg%3E");
-  mask-size: 96px 19px;
-}
-.tl-pattern[data-pattern="circuit"] {
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 80 80'%3E%3Cg fill='none' stroke='black' stroke-width='1'%3E%3Cpath d='M0 20h22l10 10v20M40 0v12l12 12h28M80 56H58l-8 8v16M20 80V62l-8-8H0'/%3E%3C/g%3E%3Cg fill='black'%3E%3Ccircle cx='32' cy='52' r='2.4'/%3E%3Ccircle cx='52' cy='24' r='2.4'/%3E%3Ccircle cx='58' cy='56' r='2.4'/%3E%3Ccircle cx='12' cy='54' r='2.4'/%3E%3C/g%3E%3C/svg%3E");
-  mask-size: 96px 96px;
+.tl-pattern[data-pattern="constellation"] {
+  mask-image: url("/patterns/constellation.svg"), var(--tl-edge);
 }
 .tl-pattern[data-pattern="grain"] {
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 2.2 -1'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url%28%23n%29'/%3E%3C/svg%3E");
-  mask-size: 160px 160px;
+  background-color: color-mix(
+    in srgb,
+    var(--tl-fg) calc(var(--tl-pattern-alpha) * 1.2),
+    transparent
+  );
+  mask-image: url("/patterns/grain.svg"), var(--tl-edge);
+  mask-repeat: repeat, no-repeat;
+  mask-size:
+    180px 180px,
+    100% 100%;
 }
 
 /* Caret blink while waiting; speeds come from Settings → Typing → Caret. */
@@ -444,6 +524,8 @@
  */
 .tl-caret {
   background: var(--tl-accent);
+  /* Its own layer: the glide changes only its transform, so the text never repaints for it. */
+  will-change: transform;
 }
 .tl-caret::before,
 .tl-caret::after {
@@ -454,256 +536,764 @@
   opacity: 0.9;
 }
 
-/* Soft glow: a diffused halo, no flicker. */
-.tl-caret[data-fx="soft-glow"] {
-  box-shadow: 0 0 10px color-mix(in srgb, var(--tl-accent) 55%, transparent);
-}
-.tl-caret[data-fx="soft-glow"]::after {
-  content: "";
-  inset: -8px -10px;
-  border-radius: 999px;
-  background: radial-gradient(
-    closest-side,
-    color-mix(in srgb, var(--tl-accent) 22%, transparent),
-    transparent
-  );
+:root {
+  /* The flame caret's shapes: its body, its core and a side tongue. */
+  --cfx-flame-outer: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 160'%3E%3Cpath d='M52 0C60 30 86 50 89 90C92 128 74 154 50 159C25 154 8 128 11 94C13 70 26 58 31 38C39 52 39 64 45 72C51 50 45 26 52 0Z'/%3E%3C/svg%3E");
+  --cfx-flame-core: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 160'%3E%3Cpath d='M50 34C58 64 77 88 77 116C77 141 65 157 50 157C35 157 23 141 23 116C23 92 41 70 50 34Z'/%3E%3C/svg%3E");
+  --cfx-flame-tongue: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 120'%3E%3Cpath d='M38 0C44 30 58 56 56 84C54 106 42 118 30 118C16 118 6 104 8 84C10 62 30 46 38 0Z'/%3E%3C/svg%3E");
 }
 
-.tl-caret[data-fx="pulse"]::after {
-  content: "";
-  inset: -1px -3px;
-  border-radius: 999px;
-  background: var(--tl-accent);
-  filter: blur(3px);
-  animation: tl-fx-breathe 1.2s ease-in-out infinite;
+/*
+ * Caret effects (Settings → Caret): flames, energy and special effects, drawn on the caret
+ * itself (.tl-caret[data-cfx]) with six layers (.cfx-1 … .cfx-6) and a halo (::before).
+ * Layers animate only transform and opacity. data-level (1–4) follows the typing speed:
+ * each level scales the effect (--lv), quickens it (--spd), brightens it (--glow) and
+ * switches on more layers: 1–2 at level 1, 1–3 at level 2, 1–5 at level 3, all at level 4.
+ * --k is the player's intensity. --c1 (hot), --c2 (main) and --c3 (deep) are the effect's
+ * colours.
+ */
+.tl-caret[data-cfx="flame-red"] {
+  --c1: #ffe6c0;
+  --c2: #ff6236;
+  --c3: #b8102a;
+}
+.tl-caret:is([data-cfx="flame-orange"], [data-cfx="flame-rainbow"]) {
+  --c1: #fff4c8;
+  --c2: #ffae2b;
+  --c3: #ec4a10;
+}
+.tl-caret[data-cfx="flame-blue"] {
+  --c1: #f0feff;
+  --c2: #3fe3ff;
+  --c3: #1f56ff;
+}
+.tl-caret[data-cfx="flame-purple"] {
+  --c1: #f6e6ff;
+  --c2: #c77dff;
+  --c3: #5f1fd0;
+}
+.tl-caret[data-cfx="flame-white"] {
+  --c1: #ffffff;
+  --c2: #e6edff;
+  --c3: #8f9dc8;
+}
+.tl-caret[data-cfx="spark"] {
+  --c1: #f4feff;
+  --c2: #6be6ff;
+  --c3: #2f7bff;
+}
+.tl-caret[data-cfx="lightning"] {
+  --c1: #fbfdff;
+  --c2: #a5ddff;
+  --c3: #5b6bff;
+}
+.tl-caret[data-cfx="neon"] {
+  --c1: #fff0fc;
+  --c2: #ff4fd8;
+  --c3: #8b5cf6;
+}
+.tl-caret[data-cfx="pulse"] {
+  --c1: #eef6ff;
+  --c2: #60a5fa;
+  --c3: #2563eb;
+}
+.tl-caret[data-cfx="trail"] {
+  --c1: color-mix(in srgb, var(--tl-accent) 35%, #fff);
+  --c2: var(--tl-accent);
+  --c3: color-mix(in srgb, var(--tl-accent) 70%, #000);
+}
+.tl-caret[data-cfx="rainbow"] {
+  --c1: #ffffff;
+  --c2: #f472b6;
+  --c3: #9b5de5;
+}
+.tl-caret[data-cfx="firefly"] {
+  --c1: #f9ffd9;
+  --c2: #d4f57a;
+  --c3: #65a30d;
+}
+.tl-caret[data-cfx="plasma"] {
+  --c1: #fdf4ff;
+  --c2: #e879f9;
+  --c3: #7c3aed;
 }
 
-.tl-caret[data-fx="neon"] {
-  background: color-mix(in srgb, var(--tl-accent) 35%, #fff);
+.tl-caret[data-cfx] {
+  --lv: 0.64;
+  --spd: 1.3;
+  --glow: 0.4;
+  --k: 0.7;
+  --s: calc(var(--lv) * (0.6 + 0.4 * var(--k)));
+}
+.tl-caret[data-level="2"] {
+  --lv: 0.84;
+  --spd: 1;
+  --glow: 0.6;
+}
+.tl-caret[data-level="3"] {
+  --lv: 1.05;
+  --spd: 0.8;
+  --glow: 0.85;
+}
+.tl-caret[data-level="4"] {
+  --lv: 1.4;
+  --spd: 0.6;
+  --glow: 1;
+}
+
+.tl-caret[data-cfx] {
+  --halo: color-mix(in srgb, var(--c2) 50%, transparent);
+  overflow: visible;
+  /* The caret line: hot at the top, deep at the foot, glowing more with each level. */
+  background: linear-gradient(to top, var(--c3), var(--c2) 45%, var(--c1));
   box-shadow:
-    0 0 2px #fff,
-    0 0 6px var(--tl-accent),
-    0 0 14px var(--tl-accent);
+    0 0 1px var(--c1),
+    0 0 calc(3px + 9px * var(--glow) * var(--k)) color-mix(in srgb, var(--c2) 75%, transparent);
+  transition: box-shadow 0.45s ease;
 }
-.tl-caret[data-fx="neon"]::after {
-  content: "";
-  inset: -5px -7px;
-  border-radius: 999px;
-  background: radial-gradient(
-    closest-side,
-    color-mix(in srgb, var(--tl-accent) 45%, transparent),
-    transparent
-  );
-  animation: tl-fx-flicker 3.2s linear infinite;
-}
-
-.tl-caret[data-fx="gradient"] {
-  background: transparent;
-  box-shadow: 0 0 10px color-mix(in srgb, #ec4899 40%, transparent);
-}
-.tl-caret[data-fx="gradient"]::before {
-  content: "";
-  inset: 0;
-  border-radius: inherit;
-  background: linear-gradient(135deg, #22d3ee, var(--tl-accent), #ec4899, #22d3ee);
-  background-size: 300% 300%;
-  animation: tl-fx-shift 2.4s linear infinite;
-}
-
-.tl-caret[data-fx="flame"] {
-  --fx-core: #fff4b8;
-  --fx-mid: #ff9f1c;
-  --fx-edge: #e63900;
-}
-.tl-caret[data-fx="blue-flame"] {
-  --fx-core: #e6fbff;
-  --fx-mid: #38bdf8;
-  --fx-edge: #1d4ed8;
-}
-.tl-caret:is([data-fx="flame"], [data-fx="blue-flame"]) {
-  background: linear-gradient(to top, var(--fx-edge), var(--fx-mid) 55%, var(--fx-core));
-  box-shadow:
-    0 0 5px var(--fx-mid),
-    0 0 14px color-mix(in srgb, var(--fx-edge) 55%, transparent);
-}
-/* Two tongues of flame rising from the caret, flickering out of step. */
-.tl-caret:is([data-fx="flame"], [data-fx="blue-flame"])::before,
-.tl-caret:is([data-fx="flame"], [data-fx="blue-flame"])::after {
-  content: "";
+.tl-caret[data-cfx] .cfx {
+  position: absolute;
+  display: block;
+  pointer-events: none;
   left: 50%;
-  transform-origin: 50% 100%;
-  border-radius: 50% 50% 45% 45% / 65% 65% 35% 35%;
+  top: 50%;
+  translate: -50% -50%;
+  scale: var(--s);
+  transition: scale 0.45s cubic-bezier(0.34, 1.4, 0.64, 1);
 }
-.tl-caret:is([data-fx="flame"], [data-fx="blue-flame"])::before {
-  bottom: calc(100% - 0.12em);
+/* The halo every effect sits in. */
+.tl-caret[data-cfx]::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 1.7em;
+  height: 2em;
+  translate: -50% -50%;
+  scale: var(--s);
+  border-radius: 50%;
+  background: radial-gradient(closest-side, var(--halo), transparent);
+  opacity: calc(var(--glow) * var(--k));
+  transition:
+    scale 0.45s ease,
+    opacity 0.45s ease;
+}
+/* Layers above the level are off (display, not opacity: their animations set opacity). */
+.tl-caret[data-level="1"] :is(.cfx-3, .cfx-4, .cfx-5, .cfx-6),
+.tl-caret[data-level="2"] :is(.cfx-4, .cfx-5, .cfx-6),
+.tl-caret[data-level="3"] .cfx-6 {
+  display: none;
+}
+
+/* Shared shapes. A glow column around the caret. */
+.tl-caret[data-cfx]:where(:not([data-cfx^="flame"])) .cfx-1 {
+  width: 0.55em;
+  height: 1.5em;
+  border-radius: 50%;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--c2) 60%, transparent),
+    transparent
+  );
+  animation: cfx-hum calc(2.2s * var(--spd)) ease-in-out infinite;
+}
+/* Electric spark's four-point stars. */
+.tl-caret[data-cfx="spark"] :is(.cfx-2, .cfx-3, .cfx-4) {
   width: 0.42em;
-  height: 0.58em;
-  margin-left: -0.21em;
-  background: radial-gradient(
-    ellipse at 50% 80%,
-    var(--fx-core) 0 20%,
-    var(--fx-mid) 45%,
-    color-mix(in srgb, var(--fx-edge) 70%, transparent) 66%,
-    transparent 72%
-  );
-  animation: tl-fx-flame 0.55s ease-in-out infinite alternate;
+  height: 0.42em;
+  background:
+    linear-gradient(90deg, transparent 46%, var(--c1) 46% 54%, transparent 54%),
+    linear-gradient(0deg, transparent 46%, var(--c1) 46% 54%, transparent 54%),
+    radial-gradient(closest-side, var(--c2), transparent 60%);
+  mask: radial-gradient(closest-side, #000 25%, transparent);
 }
-.tl-caret:is([data-fx="flame"], [data-fx="blue-flame"])::after {
-  bottom: calc(100% - 0.08em);
-  width: 0.24em;
-  height: 0.38em;
-  margin-left: -0.12em;
-  background: radial-gradient(ellipse at 50% 85%, #fff 0 25%, var(--fx-core) 50%, transparent 72%);
-  animation: tl-fx-flame 0.37s ease-in-out infinite alternate-reverse;
-}
-/* An underline is short: smaller flames along it. */
-.tl-caret[data-shape="UNDERLINE"]:is([data-fx="flame"], [data-fx="blue-flame"])::before {
-  height: 0.36em;
-}
-.tl-caret[data-shape="UNDERLINE"]:is([data-fx="flame"], [data-fx="blue-flame"])::after {
-  height: 0.24em;
-}
-
-.tl-caret[data-fx="electric"] {
-  background: #e0f2fe;
-  box-shadow:
-    0 0 3px #7dd3fc,
-    0 0 10px #38bdf8,
-    0 0 18px rgb(56 189 248 / 0.5);
-}
-/* A bolt that strikes along the caret now and then, and sparks around it. */
-.tl-caret[data-fx="electric"]::before {
-  content: "";
-  top: -12%;
-  bottom: -12%;
-  left: 50%;
+/* Electric spark's jagged arcs. */
+.tl-caret[data-cfx="spark"] :is(.cfx-5, .cfx-6) {
   width: 0.5em;
-  margin-left: -0.25em;
-  background: #7dd3fc;
-  clip-path: polygon(58% 0, 18% 50%, 46% 50%, 28% 100%, 84% 40%, 54% 40%, 74% 0);
-  opacity: 0;
-  animation: tl-fx-zap 1.3s linear infinite;
-}
-.tl-caret[data-fx="electric"]::after {
-  content: "";
-  inset: -6px -9px;
-  background: radial-gradient(circle, #e0f2fe 0 1px, transparent 1.6px) 0 0 / 7px 9px;
-  mask: radial-gradient(closest-side, #000, transparent);
-  opacity: 0;
-  animation: tl-fx-sparks 0.9s linear infinite;
-}
-
-.tl-caret[data-fx="cyberpunk"] {
-  background: #ff2a6d;
-  box-shadow:
-    -2px 0 0 #00e5ff,
-    2px 0 0 #fcee0a,
-    0 0 12px rgb(255 42 109 / 0.45);
-}
-/* Glitch: a slice of the caret jumps sideways in split colours. */
-.tl-caret[data-fx="cyberpunk"]::before {
-  content: "";
-  inset: 0 -3px;
-  background: linear-gradient(90deg, #00e5ff 0 50%, #ff2a6d 50%);
-  opacity: 0;
-  animation: tl-fx-glitch 2.2s linear infinite;
-}
-
-.tl-caret[data-fx="comet"] {
-  box-shadow: 0 0 8px var(--tl-accent);
-}
-/* A tail over the letters just typed. */
-.tl-caret[data-fx="comet"]::before {
-  content: "";
-  top: 30%;
-  bottom: 30%;
-  right: 100%;
-  width: 1.6em;
-  border-radius: 999px 0 0 999px;
-  background: linear-gradient(
-    to left,
-    color-mix(in srgb, var(--tl-accent) 50%, transparent),
-    transparent
+  height: 0.9em;
+  background: linear-gradient(to bottom, var(--c1), var(--c2));
+  clip-path: polygon(
+    40% 0,
+    58% 0,
+    38% 34%,
+    66% 34%,
+    30% 70%,
+    52% 70%,
+    22% 100%,
+    30% 64%,
+    8% 64%,
+    46% 28%,
+    20% 28%
   );
+  animation: cfx-arc calc(0.7s * var(--spd)) steps(1, end) infinite;
 }
-.tl-caret[data-fx="comet"]:is([data-shape="UNDERLINE"], [data-shape="BLOCK"])::before {
-  top: 0;
+
+/* --- Flames: the flame is the caret. No line: a living flame stands at the typing
+   position, rooted at the text's baseline, and grows with speed. --- */
+.tl-caret[data-cfx^="flame"] {
+  background: none;
+  box-shadow: none;
+  /* A flame doesn't blink. */
+  animation: none !important;
+}
+/* Rainbow: the whole flame runs through the spectrum. */
+.tl-caret[data-cfx="flame-rainbow"] {
+  animation: cfx-hue calc(2.6s * var(--spd)) linear infinite !important;
+}
+.tl-caret[data-cfx^="flame"]::before {
+  top: auto;
+  bottom: -0.15em;
+  height: 1.7em;
+  translate: -50% 0;
+  transform-origin: 50% 100%;
+}
+.tl-caret[data-cfx^="flame"] .cfx {
+  top: auto;
   bottom: 0;
+  translate: -50% 0;
+  transform-origin: 50% 100%;
+  mask-size: 100% 100%;
+  mask-repeat: no-repeat;
 }
-[dir="rtl"] .tl-caret[data-fx="comet"]::before {
-  right: auto;
-  left: 100%;
-  border-radius: 0 999px 999px 0;
+/* The body: deep colour at the edges, warming to the root, a soft tip. */
+.tl-caret[data-cfx^="flame"] .cfx-1 {
+  width: 0.46em;
+  height: 1.08em;
+  mask-image: var(--cfx-flame-outer);
+  background:
+    radial-gradient(
+      ellipse 60% 42% at 50% 82%,
+      color-mix(in srgb, var(--c2) 85%, #fff) 0%,
+      transparent 100%
+    ),
+    linear-gradient(
+      to top,
+      var(--c2) 0%,
+      var(--c3) 58%,
+      color-mix(in srgb, var(--c3) 30%, transparent) 100%
+    );
+  opacity: calc(0.78 + 0.22 * var(--glow));
+  animation: cfx-flame calc(0.7s * var(--spd)) ease-in-out infinite alternate;
+}
+/* The bright core. */
+.tl-caret[data-cfx^="flame"] .cfx-2 {
+  width: 0.24em;
+  height: 0.66em;
+  bottom: 0.02em;
+  mask-image: var(--cfx-flame-core);
   background: linear-gradient(
-    to right,
-    color-mix(in srgb, var(--tl-accent) 50%, transparent),
-    transparent
+    to top,
+    #fff 0%,
+    var(--c1) 45%,
+    color-mix(in srgb, var(--c2) 60%, transparent) 100%
+  );
+  animation: cfx-flame calc(0.47s * var(--spd)) ease-in-out infinite alternate-reverse;
+}
+/* The glowing edge: a larger, blurred flame behind (level 2 and up). */
+.tl-caret[data-cfx^="flame"] .cfx-3 {
+  z-index: -1;
+  width: 0.72em;
+  height: 1.38em;
+  mask-image: var(--cfx-flame-outer);
+  background: radial-gradient(
+    ellipse 50% 70% at 50% 85%,
+    color-mix(in srgb, var(--c2) 80%, transparent),
+    color-mix(in srgb, var(--c3) 40%, transparent) 55%,
+    transparent 80%
+  );
+  opacity: calc(0.35 + 0.35 * var(--glow));
+  animation: cfx-flame calc(1s * var(--spd)) ease-in-out infinite alternate-reverse;
+}
+/* A second tongue licking up beside the first (level 3 and up). */
+.tl-caret[data-cfx^="flame"] .cfx-4 {
+  width: 0.22em;
+  height: 0.72em;
+  left: 76%;
+  mask-image: var(--cfx-flame-tongue);
+  background: linear-gradient(to top, var(--c2), var(--c3) 60%, transparent);
+  animation: cfx-lick calc(0.9s * var(--spd)) ease-in-out infinite;
+}
+/* A few sparks drifting up (level 3); a stream of embers at level 4. */
+.tl-caret[data-cfx^="flame"] :is(.cfx-5, .cfx-6) {
+  width: 0.6em;
+  height: 1.4em;
+  bottom: 0.45em;
+  mask: none;
+  background:
+    radial-gradient(circle at 30% 80%, var(--c1) 0 0.03em, transparent 0.05em),
+    radial-gradient(circle at 70% 45%, var(--c2) 0 0.028em, transparent 0.05em);
+  animation: cfx-embers calc(1.3s * var(--spd)) linear infinite;
+}
+.tl-caret[data-cfx^="flame"] .cfx-6 {
+  width: 0.9em;
+  height: 1.8em;
+  background:
+    radial-gradient(circle at 20% 70%, var(--c1) 0 0.035em, transparent 0.055em),
+    radial-gradient(circle at 76% 58%, var(--c2) 0 0.03em, transparent 0.05em),
+    radial-gradient(circle at 44% 30%, var(--c1) 0 0.025em, transparent 0.045em),
+    radial-gradient(circle at 62% 12%, var(--c2) 0 0.022em, transparent 0.04em),
+    radial-gradient(circle at 34% 48%, #fff 0 0.02em, transparent 0.035em);
+  animation-duration: calc(0.95s * var(--spd));
+  animation-delay: -0.4s;
+}
+/* Blue flame: electric blue and cyan, with a white-hot core and arcs crackling off it. */
+.tl-caret[data-cfx="flame-blue"] .cfx-2 {
+  background: linear-gradient(
+    to top,
+    #fff 0%,
+    #dffcff 40%,
+    color-mix(in srgb, #3fe3ff 70%, transparent) 100%
   );
 }
+.tl-caret[data-cfx="flame-blue"] :is(.cfx-5, .cfx-6) {
+  width: 0.36em;
+  height: 0.62em;
+  bottom: 0.3em;
+  background: linear-gradient(to bottom, #fff, #3fe3ff);
+  clip-path: polygon(
+    40% 0,
+    58% 0,
+    38% 34%,
+    66% 34%,
+    30% 70%,
+    52% 70%,
+    22% 100%,
+    30% 64%,
+    8% 64%,
+    46% 28%,
+    20% 28%
+  );
+  animation: cfx-arc calc(0.8s * var(--spd)) steps(1, end) infinite;
+}
+.tl-caret[data-cfx="flame-blue"] .cfx-5 {
+  left: 8%;
+}
+.tl-caret[data-cfx="flame-blue"] .cfx-6 {
+  left: 92%;
+  rotate: y 180deg;
+  animation-delay: -0.35s;
+}
 
+/* --- Energy -------------------------------------------------------------------------------- */
+/* Electric spark: sparks crackle off a charged line, and arcs jump at speed. */
+.tl-caret[data-cfx="spark"] :is(.cfx-2, .cfx-3, .cfx-4) {
+  opacity: 0;
+  animation: cfx-spark calc(0.9s * var(--spd)) ease-out infinite;
+}
+.tl-caret[data-cfx="spark"] .cfx-2 {
+  translate: -150% -130%;
+}
+.tl-caret[data-cfx="spark"] .cfx-3 {
+  translate: 60% -20%;
+  animation-delay: -0.45s;
+}
+.tl-caret[data-cfx="spark"] .cfx-4 {
+  translate: -150% 80%;
+  animation-delay: -0.7s;
+}
+.tl-caret[data-cfx="spark"] .cfx-5 {
+  translate: 10% -75%;
+}
+.tl-caret[data-cfx="spark"] .cfx-6 {
+  translate: -110% -10%;
+  rotate: y 180deg;
+  animation-delay: -0.3s;
+}
+/* Lightning bolt: a bolt strikes down the caret; branches fork off it; the air flashes. */
+.tl-caret[data-cfx="lightning"] :is(.cfx-2, .cfx-3, .cfx-4, .cfx-5) {
+  background: linear-gradient(to bottom, var(--c1), var(--c2));
+  opacity: 0.15;
+  animation: cfx-strike calc(1.5s * var(--spd)) linear infinite;
+}
+.tl-caret[data-cfx="lightning"] :is(.cfx-2, .cfx-3) {
+  width: 0.5em;
+  height: 1.3em;
+  clip-path: polygon(60% 0, 18% 52%, 47% 52%, 30% 100%, 84% 42%, 55% 42%, 76% 0);
+}
+.tl-caret[data-cfx="lightning"] .cfx-3 {
+  scale: calc(var(--s) * 0.7);
+  rotate: 180deg;
+  animation-delay: -0.75s;
+}
+.tl-caret[data-cfx="lightning"] :is(.cfx-4, .cfx-5) {
+  width: 0.34em;
+  height: 0.6em;
+  clip-path: polygon(0 0, 100% 45%, 55% 52%, 100% 100%, 20% 55%, 52% 48%);
+  animation-delay: -0.2s;
+}
+.tl-caret[data-cfx="lightning"] .cfx-4 {
+  translate: -120% -40%;
+}
+.tl-caret[data-cfx="lightning"] .cfx-5 {
+  translate: 20% -10%;
+  rotate: y 180deg;
+  animation-delay: -0.95s;
+}
+.tl-caret[data-cfx="lightning"] .cfx-6 {
+  width: 2em;
+  height: 2.4em;
+  border-radius: 50%;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--c1) 55%, transparent),
+    transparent
+  );
+  opacity: 0;
+  animation: cfx-strike calc(1.5s * var(--spd)) linear infinite;
+}
+/* Neon energy glow: a humming neon tube in a haze, with a halo ring at speed. */
+.tl-caret[data-cfx="neon"] {
+  background: #fff6fd;
+  box-shadow:
+    0 0 1px #fff,
+    0 0 4px var(--c2),
+    0 0 calc(6px + 12px * var(--glow) * var(--k)) color-mix(in srgb, var(--c2) 70%, transparent);
+}
+.tl-caret[data-cfx="neon"] .cfx-2 {
+  width: 0.14em;
+  height: 1.3em;
+  border-radius: 999px;
+  background: linear-gradient(to bottom, transparent, #fff 20% 80%, transparent);
+  opacity: 0.75;
+}
+.tl-caret[data-cfx="neon"] .cfx-3 {
+  width: 1.1em;
+  height: 2.1em;
+  border-radius: 50%;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--c3) 40%, transparent),
+    transparent
+  );
+  animation: cfx-hum calc(3.1s * var(--spd)) ease-in-out infinite reverse;
+}
+.tl-caret[data-cfx="neon"] .cfx-4 {
+  width: 0.9em;
+  height: 1.6em;
+  border-radius: 50%;
+  border: 1.5px solid color-mix(in srgb, var(--c2) 80%, #fff);
+  box-shadow:
+    0 0 6px var(--c2),
+    inset 0 0 6px var(--c2);
+  animation: cfx-hum calc(1.8s * var(--spd)) ease-in-out infinite;
+}
+.tl-caret[data-cfx="neon"] .cfx-5 {
+  width: 0.5em;
+  height: 1.5em;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, #fff, transparent);
+  animation: cfx-buzz calc(1.7s * var(--spd)) steps(1, end) infinite;
+}
+.tl-caret[data-cfx="neon"] .cfx-6 {
+  width: 1em;
+  height: 1em;
+  border-radius: 50%;
+  border: 1.5px solid var(--c2);
+  box-shadow: 0 0 8px var(--c2);
+  opacity: 0;
+  animation: cfx-ripple calc(1.4s * var(--spd)) ease-out infinite;
+}
+/* Electric pulse: rings of charge ripple out; a shockwave at full speed. */
+.tl-caret[data-cfx="pulse"] :is(.cfx-2, .cfx-3, .cfx-4, .cfx-5, .cfx-6) {
+  width: 1.1em;
+  height: 1.1em;
+  border-radius: 50%;
+  border: 1.5px solid color-mix(in srgb, var(--c2) 80%, #fff);
+  opacity: 0;
+  animation: cfx-ripple calc(1.6s * var(--spd)) cubic-bezier(0.2, 0.6, 0.3, 1) infinite;
+}
+.tl-caret[data-cfx="pulse"] .cfx-3 {
+  animation-delay: calc(-0.4s * var(--spd));
+}
+.tl-caret[data-cfx="pulse"] .cfx-4 {
+  animation-delay: calc(-0.8s * var(--spd));
+}
+.tl-caret[data-cfx="pulse"] .cfx-5 {
+  animation-delay: calc(-1.2s * var(--spd));
+}
+.tl-caret[data-cfx="pulse"] .cfx-6 {
+  width: 1.6em;
+  height: 1.6em;
+  border-width: 3px;
+  border-color: color-mix(in srgb, var(--c1) 70%, transparent);
+  animation-duration: calc(2.2s * var(--spd));
+  animation-delay: -0.6s;
+}
+
+/* --- Special ------------------------------------------------------------------------------- */
+/* Particle trail: a tail of glowing particles over the letters just typed, longer with speed. */
+.tl-caret[data-cfx="trail"] :is(.cfx-2, .cfx-3, .cfx-4, .cfx-5, .cfx-6) {
+  width: 0.2em;
+  height: 0.2em;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff 0 22%, var(--c2) 55%, transparent 72%);
+  animation: cfx-twinkle calc(1.2s * var(--spd)) ease-in-out infinite;
+}
+.tl-caret[data-cfx="trail"] .cfx-2 {
+  translate: -250% -110%;
+}
+.tl-caret[data-cfx="trail"] .cfx-3 {
+  translate: -470% -10%;
+  opacity: 0.75;
+  animation-delay: -0.3s;
+}
+.tl-caret[data-cfx="trail"] .cfx-4 {
+  translate: -700% -130%;
+  width: 0.17em;
+  height: 0.17em;
+  opacity: 0.6;
+  animation-delay: -0.6s;
+}
+.tl-caret[data-cfx="trail"] .cfx-5 {
+  translate: -950% 0%;
+  width: 0.15em;
+  height: 0.15em;
+  opacity: 0.45;
+  animation-delay: -0.9s;
+}
+.tl-caret[data-cfx="trail"] .cfx-6 {
+  translate: -1250% -90%;
+  width: 0.13em;
+  height: 0.13em;
+  opacity: 0.32;
+  animation-delay: -0.45s;
+}
+[dir="rtl"] .tl-caret[data-cfx="trail"] .cfx {
+  rotate: y 180deg;
+}
+/* Rainbow glow: the spectrum turns around a white-hot line. */
+.tl-caret[data-cfx="rainbow"] {
+  background: linear-gradient(to top, #ff4d6d, #ffb703, #7ae582, #4cc9f0, #9b5de5);
+  animation: cfx-hue calc(3s * var(--spd)) linear infinite !important;
+}
+.tl-caret[data-cfx="rainbow"] .cfx-1 {
+  background: conic-gradient(#ff4d6d, #ffb703, #7ae582, #4cc9f0, #9b5de5, #ff4d6d);
+  mask: radial-gradient(closest-side, #000 15%, transparent);
+  opacity: calc(0.3 + 0.3 * var(--glow));
+  animation: cfx-spin calc(2.4s * var(--spd)) linear infinite;
+}
+.tl-caret[data-cfx="rainbow"] .cfx-2 {
+  width: 0.12em;
+  height: 1.1em;
+  border-radius: 999px;
+  background: linear-gradient(to bottom, transparent, #fff 25% 75%, transparent);
+  opacity: 0.7;
+}
+.tl-caret[data-cfx="rainbow"] :is(.cfx-3, .cfx-6) {
+  width: 1.2em;
+  height: 2em;
+  border-radius: 50%;
+  background: conic-gradient(from 90deg, #9b5de5, #4cc9f0, #7ae582, #ffb703, #ff4d6d, #9b5de5);
+  mask: radial-gradient(closest-side, transparent 50%, #000 62%, transparent 74%);
+  opacity: 0.45;
+  animation: cfx-spin calc(4s * var(--spd)) linear infinite reverse;
+}
+.tl-caret[data-cfx="rainbow"] .cfx-4 {
+  width: 0.7em;
+  height: 1.7em;
+  background:
+    radial-gradient(circle at 20% 20%, #fff 0 0.03em, transparent 0.05em),
+    radial-gradient(circle at 80% 40%, #ffe066 0 0.03em, transparent 0.05em),
+    radial-gradient(circle at 30% 85%, #7ae582 0 0.03em, transparent 0.05em);
+  animation: cfx-glimmer calc(1.2s * var(--spd)) ease-in-out infinite;
+}
+.tl-caret[data-cfx="rainbow"] .cfx-5 {
+  width: 1.7em;
+  height: 2.4em;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgb(255 255 255 / 0.28), transparent);
+  animation: cfx-hum calc(1.4s * var(--spd)) ease-in-out infinite;
+}
+.tl-caret[data-cfx="rainbow"] .cfx-6 {
+  width: 1.8em;
+  height: 2.6em;
+  opacity: 0.3;
+  animation-direction: normal;
+  animation-duration: calc(6s * var(--spd));
+}
+/* Firefly: soft lights drift around the caret, glowing and dimming; more at speed. */
+.tl-caret[data-cfx="firefly"] :is(.cfx-2, .cfx-3, .cfx-4, .cfx-5, .cfx-6) {
+  width: 0.24em;
+  height: 0.24em;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff 0 18%, var(--c2) 42%, transparent 72%);
+  animation:
+    cfx-drift-a calc(3.2s * var(--spd)) ease-in-out infinite,
+    cfx-glimmer calc(1.6s * var(--spd)) ease-in-out infinite;
+}
+.tl-caret[data-cfx="firefly"] .cfx-3 {
+  animation-name: cfx-drift-b, cfx-glimmer;
+  animation-delay:
+    -1.1s,
+    -0.5s;
+}
+.tl-caret[data-cfx="firefly"] .cfx-4 {
+  animation-name: cfx-drift-c, cfx-glimmer;
+  animation-delay:
+    -2s,
+    -0.9s;
+}
+.tl-caret[data-cfx="firefly"] .cfx-5 {
+  width: 0.18em;
+  height: 0.18em;
+  animation-name: cfx-drift-b, cfx-glimmer;
+  animation-direction: reverse, normal;
+  animation-delay:
+    -0.6s,
+    -1.2s;
+}
+.tl-caret[data-cfx="firefly"] .cfx-6 {
+  width: 0.2em;
+  height: 0.2em;
+  animation-name: cfx-drift-c, cfx-glimmer;
+  animation-direction: reverse, normal;
+  animation-delay:
+    -1.6s,
+    -0.2s;
+}
+/* Plasma orb: a swirling orb of charge with tendrils and rings around it. */
+.tl-caret[data-cfx="plasma"] .cfx-1 {
+  width: 0.85em;
+  height: 0.85em;
+  border-radius: 50%;
+  background: conic-gradient(var(--c1), var(--c3), #22d3ee, var(--c2), var(--c1));
+  mask: radial-gradient(closest-side, #000 35%, rgb(0 0 0 / 0.5) 60%, transparent);
+  opacity: 0.8;
+  animation: cfx-spin calc(1.4s * var(--spd)) linear infinite;
+}
+.tl-caret[data-cfx="plasma"] .cfx-2 {
+  width: 0.36em;
+  height: 0.36em;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff 0 30%, var(--c1) 55%, transparent 72%);
+  animation: cfx-hum calc(0.9s * var(--spd)) ease-in-out infinite;
+}
+.tl-caret[data-cfx="plasma"] .cfx-3 {
+  width: 1.3em;
+  height: 1.3em;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 45deg,
+    transparent,
+    #22d3ee 10%,
+    transparent 22%,
+    var(--c2) 48%,
+    transparent 60%,
+    #22d3ee 78%,
+    transparent 90%
+  );
+  mask: radial-gradient(closest-side, transparent 55%, #000 66%, transparent 76%);
+  animation: cfx-spin calc(2.2s * var(--spd)) linear infinite reverse;
+}
+.tl-caret[data-cfx="plasma"] .cfx-4 {
+  width: 1.1em;
+  height: 1.1em;
+  border-radius: 50%;
+  background: repeating-conic-gradient(var(--c1) 0 3deg, transparent 3deg 40deg);
+  mask: radial-gradient(closest-side, transparent 30%, #000 45%, transparent);
+  opacity: 0.55;
+  animation: cfx-spin calc(1.1s * var(--spd)) linear infinite;
+}
+.tl-caret[data-cfx="plasma"] .cfx-5 {
+  width: 1.65em;
+  height: 1.65em;
+  border-radius: 50%;
+  border: 1px dashed color-mix(in srgb, var(--c2) 65%, transparent);
+  animation: cfx-spin calc(3s * var(--spd)) linear infinite;
+}
+.tl-caret[data-cfx="plasma"] .cfx-6 {
+  width: 1.2em;
+  height: 1.2em;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--c2) 70%, transparent);
+  opacity: 0;
+  animation: cfx-ripple calc(1.5s * var(--spd)) ease-out infinite;
+}
+
+/* Motion off or reduced: every effect holds still. */
+.tl-caret[data-still] .cfx,
+.tl-caret[data-still][data-cfx],
 .tl-caret[data-still]::before,
 .tl-caret[data-still]::after {
-  animation: none;
+  animation: none !important;
 }
 @media (prefers-reduced-motion: reduce) {
+  .tl-caret .cfx,
+  .tl-caret[data-cfx],
   .tl-caret::before,
   .tl-caret::after {
     animation: none !important;
   }
 }
 
-@keyframes tl-fx-breathe {
-  0%,
-  100% {
-    opacity: 0.15;
-    transform: scale(0.8);
-  }
-  50% {
-    opacity: 0.55;
-    transform: scale(1.25);
-  }
-}
-@keyframes tl-fx-flicker {
-  0%,
-  18%,
-  22%,
-  61%,
-  65%,
-  100% {
-    opacity: 1;
-  }
-  20%,
-  63% {
-    opacity: 0.35;
-  }
-}
-@keyframes tl-fx-shift {
-  to {
-    background-position: 300% 300%;
-  }
-}
-@keyframes tl-fx-flame {
+@keyframes cfx-flame {
   0% {
-    opacity: 0.85;
-    transform: scale(0.92, 0.85) skewX(-5deg);
+    transform: skewX(-4deg) scale(1, 1);
   }
-  50% {
-    opacity: 1;
-    transform: scale(1.05, 1.08) skewX(3deg);
+  30% {
+    transform: skewX(3deg) scale(0.95, 1.06);
+  }
+  65% {
+    transform: skewX(-2deg) scale(1.04, 0.96);
   }
   100% {
-    opacity: 0.9;
-    transform: scale(0.97, 1.15) skewX(6deg);
+    transform: skewX(4deg) scale(0.97, 1.08);
   }
 }
-@keyframes tl-fx-zap {
+@keyframes cfx-lick {
   0%,
-  7%,
-  15%,
-  45%,
-  53%,
-  70%,
-  76%,
+  100% {
+    transform: translate(0, 0) scale(0.7, 0.6);
+    opacity: 0;
+  }
+  40% {
+    transform: translate(-0.04em, -0.08em) scale(1, 1);
+    opacity: 0.9;
+  }
+  70% {
+    transform: translate(0.03em, -0.2em) scale(0.8, 0.9);
+    opacity: 0.4;
+  }
+}
+@keyframes cfx-embers {
+  0% {
+    transform: translateY(0.3em);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-0.9em);
+    opacity: 0;
+  }
+}
+@keyframes cfx-hue {
+  to {
+    filter: hue-rotate(360deg);
+  }
+}
+@keyframes cfx-spark {
+  0%,
+  100% {
+    opacity: 0;
+    transform: scale(0.3) rotate(0deg);
+  }
+  10% {
+    opacity: 1;
+    transform: scale(1.15) rotate(25deg);
+  }
+  24% {
+    opacity: 0.75;
+    transform: scale(0.8) rotate(45deg);
+  }
+  36% {
+    opacity: 0;
+    transform: scale(0.4) rotate(60deg);
+  }
+}
+@keyframes cfx-arc {
+  0%,
   100% {
     opacity: 0;
   }
@@ -711,53 +1301,123 @@
     opacity: 1;
     transform: scaleX(1);
   }
-  49% {
-    opacity: 0.9;
-    transform: scaleX(-1) translateY(6%);
-  }
-  73% {
-    opacity: 1;
-    transform: scaleX(1) translateY(-4%);
-  }
-}
-@keyframes tl-fx-sparks {
-  0%,
-  100% {
-    opacity: 0;
-    transform: translate(0, 0);
-  }
-  30% {
-    opacity: 0.85;
-    transform: translate(1px, -2px);
-  }
-  60% {
+  18% {
     opacity: 0.4;
-    transform: translate(-2px, 1px);
+    transform: scaleX(-1);
+  }
+  26% {
+    opacity: 0.9;
+    transform: scaleX(1) skewY(8deg);
+  }
+  34% {
+    opacity: 0;
   }
 }
-@keyframes tl-fx-glitch {
+@keyframes cfx-strike {
   0%,
-  9%,
-  17%,
-  57%,
-  61%,
+  100% {
+    opacity: 0.12;
+  }
+  4% {
+    opacity: 1;
+  }
+  8% {
+    opacity: 0.3;
+  }
+  12% {
+    opacity: 0.95;
+  }
+  24% {
+    opacity: 0.12;
+  }
+}
+@keyframes cfx-hum {
+  0%,
+  100% {
+    transform: scale(0.92);
+    opacity: 0.75;
+  }
+  50% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+}
+@keyframes cfx-buzz {
+  0%,
   100% {
     opacity: 0;
   }
-  10% {
-    opacity: 1;
-    clip-path: inset(10% 0 70% 0);
-    transform: translateX(-2px);
+  42% {
+    opacity: 0.55;
   }
-  13% {
-    opacity: 1;
-    clip-path: inset(60% 0 20% 0);
-    transform: translateX(3px);
+  44% {
+    opacity: 0;
   }
-  59% {
+  47% {
+    opacity: 0.4;
+  }
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes cfx-ripple {
+  0% {
+    transform: scale(0.25);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+}
+@keyframes cfx-twinkle {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  50% {
+    transform: translateY(-0.08em) scale(0.65);
+  }
+}
+@keyframes cfx-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes cfx-glimmer {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
     opacity: 1;
-    clip-path: inset(40% 0 40% 0);
-    transform: translateX(2px);
+  }
+}
+@keyframes cfx-drift-a {
+  0%,
+  100% {
+    transform: translate(-0.45em, -0.5em);
+  }
+  50% {
+    transform: translate(0.4em, -0.2em);
+  }
+}
+@keyframes cfx-drift-b {
+  0%,
+  100% {
+    transform: translate(0.42em, 0.45em);
+  }
+  50% {
+    transform: translate(-0.3em, 0.1em);
+  }
+}
+@keyframes cfx-drift-c {
+  0%,
+  100% {
+    transform: translate(-0.2em, 0.7em);
+  }
+  50% {
+    transform: translate(0.3em, -0.75em);
   }
 }
 
@@ -1435,4 +2095,31 @@
   to {
     transform: translateY(4px);
   }
+}
+
+/*
+ * Every dropdown: our own chevron, drawn in the text colour and set in from the right edge,
+ * with room for it in the padding (the native arrow sat against the edge). Outside @layer on
+ * purpose, so it wins over padding utilities.
+ */
+select:not([multiple], [size]) {
+  appearance: none;
+  padding-inline-end: 2.25rem;
+  background-image:
+    linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position:
+    calc(100% - 1.05rem) 52%,
+    calc(100% - 0.75rem) 52%;
+  background-size: 0.3rem 0.3rem;
+  background-repeat: no-repeat;
+}
+[dir="rtl"] select:not([multiple], [size]) {
+  background-position:
+    0.75rem 52%,
+    1.05rem 52%;
+}
+select:not([multiple], [size]) option {
+  background-color: var(--tl-surface);
+  color: var(--tl-fg);
 }

@@ -52,8 +52,11 @@ export function SpeedChart({ history }: { history: SpeedSample[] }) {
   for (let tick = scale.low; tick <= scale.high + 1e-9; tick += scale.step) tickValues.push(tick);
   const plotWidth = width - MARGIN.left - MARGIN.right;
   const plotHeight = HEIGHT - MARGIN.top - MARGIN.bottom;
+  // The lines run the plot's full width: the first sample sits on the vertical axis.
+  const firstSecond = history[0]?.second ?? 0;
   const lastSecond = history.at(-1)?.second ?? 1;
-  const x = (second: number) => MARGIN.left + (second / lastSecond) * plotWidth;
+  const span = Math.max(1e-6, lastSecond - firstSecond);
+  const x = (second: number) => MARGIN.left + ((second - firstSecond) / span) * plotWidth;
   const y = (value: number) =>
     MARGIN.top +
     plotHeight -
@@ -68,7 +71,7 @@ export function SpeedChart({ history }: { history: SpeedSample[] }) {
   const timeStep = TIME_STEPS.find((step) => lastSecond / step <= 6) ?? 600;
   const timeTicks: number[] = [];
   for (let second = timeStep; second < lastSecond - timeStep * 0.25; second += timeStep) {
-    timeTicks.push(second);
+    if (second > firstSecond + timeStep * 0.25) timeTicks.push(second);
   }
   // The first seconds of a cumulative speed swing widely: the peak is taken after them.
   const settled = history.length > 6 ? history.slice(2) : history;
@@ -79,8 +82,30 @@ export function SpeedChart({ history }: { history: SpeedSample[] }) {
     x(history[0]?.second ?? 0),
   )},${String(baseline)}Z`;
 
+  // The average's badge (46×18) goes where it is farthest from both lines, just above or
+  // below the average line, so the lines (which now start at the axis) never run under it.
+  const averageBadge = (() => {
+    let best = { x: MARGIN.left + 6, y: y(average) + 10, room: -Infinity };
+    const lineYs = (left: number, right: number) =>
+      history
+        .filter((sample) => x(sample.second) >= left - 6 && x(sample.second) <= right + 6)
+        .flatMap((sample) => [y(sample.wpm), y(sample.raw)]);
+    for (let left = MARGIN.left + 6; left <= width - MARGIN.right - 52; left += 12) {
+      const ys = lineYs(left, left + 46);
+      for (const top of [y(average) + 8, y(average) - 26]) {
+        if (top < MARGIN.top || top + 18 > baseline) continue;
+        const room = Math.min(
+          ...ys.map((lineY) => Math.max(top - lineY, lineY - (top + 18), -1)),
+          99,
+        );
+        if (room > best.room) best = { x: left, y: top, room };
+      }
+    }
+    return best;
+  })();
+
   const pick = (clientX: number, rect: DOMRect) => {
-    const second = ((clientX - rect.left - MARGIN.left) / plotWidth) * lastSecond;
+    const second = firstSecond + ((clientX - rect.left - MARGIN.left) / plotWidth) * span;
     let best = 0;
     history.forEach((sample, index) => {
       if (Math.abs(sample.second - second) < Math.abs((history[best]?.second ?? 0) - second))
@@ -176,8 +201,9 @@ export function SpeedChart({ history }: { history: SpeedSample[] }) {
             >
               <defs>
                 <linearGradient id={gradient} x1="0" x2="0" y1="0" y2="1">
-                  <stop offset="0%" stopColor="var(--color-accent)" stopOpacity={0.24} />
-                  <stop offset="100%" stopColor="var(--color-accent)" stopOpacity={0} />
+                  <stop offset="0%" stopColor="var(--color-accent)" stopOpacity={0.16} />
+                  <stop offset="70%" stopColor="var(--color-accent)" stopOpacity={0.05} />
+                  <stop offset="100%" stopColor="var(--color-accent)" stopOpacity={0.02} />
                 </linearGradient>
               </defs>
 
@@ -258,7 +284,7 @@ export function SpeedChart({ history }: { history: SpeedSample[] }) {
                 strokeWidth={1.5}
                 className="stroke-fg-muted"
               />
-              <g transform={`translate(${String(MARGIN.left + 6)} ${String(y(average) + 10)})`}>
+              <g transform={`translate(${String(averageBadge.x)} ${String(averageBadge.y)})`}>
                 <rect width={46} height={18} rx={5} className="fill-fg-muted" />
                 <text
                   x={23}

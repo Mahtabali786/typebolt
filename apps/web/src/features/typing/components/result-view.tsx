@@ -2,15 +2,16 @@
 
 import type { KeyboardLayout, TypingResult } from "@typinglab/shared";
 import { gsap } from "gsap";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { cx } from "@/lib/cx";
 
 import type { SavingState } from "../hooks/use-result-saving";
-import { confetti } from "../lib/confetti";
+import type { CelebrationOptions } from "../lib/celebrations";
 import { weakestKeys } from "../lib/insights";
 import type { MotionPreset } from "../lib/motion";
+import { CelebrationCanvas, type CelebrationHandle } from "./celebration-canvas";
 import { GridBoard } from "./grid-board";
 import { ResultStatus } from "./result-status";
 import { SpeedChart } from "./speed-chart";
@@ -50,8 +51,14 @@ export interface ResultViewProps {
   nextLabel?: string;
   /** Reveal animation (null or absent: none). */
   motion?: MotionPreset | null;
-  /** Confetti for a new best (Settings → Motion → Particle effects). */
+  /** A celebration for a new best (Settings → Motion → Particle effects), where `records` isn't given. */
   particles?: boolean;
+  /**
+   * New personal records this result set (Settings → Milestones → Personal-record
+   * celebrations): each celebrates around its figure. Null: records aren't celebrated.
+   */
+  records?: { wpm: boolean; accuracy: boolean } | null;
+  celebration?: CelebrationOptions;
 }
 
 /** The result of one test: headline numbers, speed over time and where the errors were. */
@@ -65,11 +72,25 @@ export function ResultView({
   nextLabel = "Next test",
   motion = null,
   particles = true,
+  records,
+  celebration = { intensity: "medium", durationMs: 1400 },
 }: ResultViewProps) {
   const [copied, setCopied] = useState(false);
   const root = useRef<HTMLElement>(null);
   const headline = useRef<HTMLParagraphElement>(null);
+  const accuracyFigure = useRef<HTMLParagraphElement>(null);
+  const stage = useRef<CelebrationHandle>(null);
   const celebrated = useRef(false);
+  const recordTimers = useRef<number[]>([]);
+  useEffect(
+    () => () => {
+      for (const timer of recordTimers.current) window.clearTimeout(timer);
+      recordTimers.current = [];
+      // Cancelled before it played (a remount): it may play again.
+      celebrated.current = false;
+    },
+    [],
+  );
 
   // The reveal: sections rise in one after another, the speed counts up, the chart draws.
   useLayoutEffect(() => {
@@ -114,14 +135,42 @@ export function ResultView({
     };
   }, [motion, result]);
 
-  // A new personal best gets confetti (once).
-  const isBest = saving.status === "saved" && saving.submission.personalBest.isNew;
-  useLayoutEffect(() => {
-    if (!isBest || !motion || !particles || celebrated.current || !headline.current?.parentElement)
-      return;
+  // A new personal record celebrates around its figure (once): speed, then accuracy. The
+  // account's own record (once saved) counts as a new speed record too.
+  const accountBest = saving.status === "saved" && saving.submission.personalBest.isNew;
+  const speedRecord =
+    records === undefined
+      ? particles && accountBest
+      : records !== null && (records.wpm || accountBest);
+  const accuracyRecord = records?.accuracy ?? false;
+  useEffect(() => {
+    if (!motion || celebrated.current || (!speedRecord && !accuracyRecord)) return;
     celebrated.current = true;
-    confetti(headline.current.parentElement);
-  }, [isBest, motion, particles]);
+    const at = (element: HTMLElement | null) => {
+      if (!element) return null;
+      const box = element.getBoundingClientRect();
+      return { clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 };
+    };
+    // After the figures have risen into place.
+    let delay = 450;
+    if (speedRecord) {
+      recordTimers.current.push(
+        window.setTimeout(() => {
+          const point = at(headline.current);
+          if (point) stage.current?.play("record-wpm", point, celebration);
+        }, delay),
+      );
+      delay += 600;
+    }
+    if (accuracyRecord) {
+      recordTimers.current.push(
+        window.setTimeout(() => {
+          const point = at(accuracyFigure.current);
+          if (point) stage.current?.play("record-accuracy", point, celebration);
+        }, delay),
+      );
+    }
+  }, [motion, speedRecord, accuracyRecord, celebration]);
   const weak = weakestKeys(result.keyStats);
   const anyErrors = weak.some((key) => key.errorRate > 0);
   const slowest = Math.max(1, ...weak.map((key) => key.averageLatencyMs));
@@ -143,7 +192,12 @@ export function ResultView({
         data-enter
         className="grid items-stretch gap-6 lg:grid-cols-[minmax(0,13rem)_minmax(0,1fr)]"
       >
-        <div className="flex flex-row flex-wrap gap-x-10 gap-y-6 lg:flex-col lg:justify-center">
+        <div className="relative flex flex-row flex-wrap gap-x-10 gap-y-6 lg:flex-col lg:justify-center">
+          {/* Record celebrations stay around the figures. */}
+          <CelebrationCanvas
+            ref={stage}
+            style={{ left: -48, top: -48, width: "calc(100% + 96px)", height: "calc(100% + 96px)" }}
+          />
           <div className="relative">
             <h2 id="result-heading" className="text-sm text-fg-muted">
               wpm
@@ -157,7 +211,10 @@ export function ResultView({
           </div>
           <div>
             <p className="text-sm text-fg-muted">accuracy</p>
-            <p className="text-5xl leading-none font-bold tracking-tight text-accent tabular-nums">
+            <p
+              ref={accuracyFigure}
+              className="text-5xl leading-none font-bold tracking-tight text-accent tabular-nums"
+            >
               {Math.round(result.accuracy)}%
             </p>
           </div>

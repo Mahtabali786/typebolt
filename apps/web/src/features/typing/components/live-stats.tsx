@@ -39,7 +39,11 @@ export function RollingNumber({
       node.textContent = "–";
       return;
     }
-    if (!motion) {
+    // Motion off, or a small change (the live speed while typing): straight to the value. A
+    // roll rewrites the text every frame, and that repaint on every frame of a test slowed
+    // each keystroke's way to the screen.
+    if (!motion || Math.abs(value - shown.current.value) <= 12) {
+      gsap.killTweensOf(shown.current);
       shown.current.value = value;
       node.textContent = format(value);
       return;
@@ -237,27 +241,37 @@ export function ProgressLine({
   animation?: ProgressAnimation;
 }) {
   const bar = useRef<HTMLDivElement>(null);
-  const clock = useRef<gsap.core.Tween | null>(null);
+  // The clock glide runs on the compositor (Web Animations on transform): no main-thread
+  // work and no repaint per frame while typing.
+  const clock = useRef<{ animation: Animation; end: number } | null>(null);
   useLayoutEffect(() => {
     const element = bar.current;
     if (!element) return;
     const scaleX = Math.min(1, Math.max(0, progress));
     if (remainingMs !== null && remainingMs > 0 && animation !== "instant") {
-      const shown = Number(gsap.getProperty(element, "scaleX"));
+      const end = performance.now() + remainingMs;
       // Already gliding to the end on time: leave it alone (no restarts, no stutter).
-      if (clock.current?.isActive() && Math.abs(shown - scaleX) < 0.01) return;
-      clock.current?.kill();
-      gsap.set(element, { scaleX });
-      clock.current = gsap.to(element, {
-        scaleX: 1,
-        duration: remainingMs / 1000,
-        ease: "none",
-        overwrite: true,
-      });
+      if (
+        clock.current?.animation.playState === "running" &&
+        Math.abs(clock.current.end - end) < 250
+      )
+        return;
+      clock.current?.animation.cancel();
+      gsap.killTweensOf(element);
+      const glide = element.animate(
+        [{ transform: `scaleX(${String(scaleX)})` }, { transform: "scaleX(1)" }],
+        { duration: remainingMs, easing: "linear", fill: "forwards" },
+      );
+      clock.current = { animation: glide, end };
       return;
     }
-    clock.current?.kill();
-    clock.current = null;
+    if (clock.current) {
+      // Hand the bar back where the glide left it.
+      const matrix = new DOMMatrixReadOnly(getComputedStyle(element).transform);
+      gsap.set(element, { scaleX: matrix.a });
+      clock.current.animation.cancel();
+      clock.current = null;
+    }
     if (!motion || animation === "instant") gsap.set(element, { scaleX, overwrite: true });
     else if (animation === "spring") {
       gsap.to(element, { scaleX, duration: 0.6, ease: "back.out(2.5)", overwrite: true });
@@ -265,13 +279,16 @@ export function ProgressLine({
   }, [progress, remainingMs, motion, animation]);
   useEffect(
     () => () => {
-      clock.current?.kill();
+      clock.current?.animation.cancel();
     },
     [],
   );
   return (
     <div aria-hidden="true" className="h-1 overflow-hidden rounded-full bg-surface-muted">
-      <div ref={bar} className="h-full origin-left scale-x-0 rounded-full bg-accent" />
+      <div
+        ref={bar}
+        className="h-full origin-left scale-x-0 rounded-full bg-accent will-change-transform"
+      />
     </div>
   );
 }

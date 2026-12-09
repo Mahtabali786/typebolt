@@ -101,11 +101,9 @@ export function animateCorrect(
       );
       break;
     case "color":
-      // One keyframe: the colour eases from the accent to the character's own colour.
-      animateElement(element, "land", [{ color: "var(--tl-accent)", offset: 0 }], {
-        duration: land.duration * 1800,
-        easing: "ease-out",
-      });
+      // The character simply takes its typed colour, at once (as the fastest typing sites
+      // do): a colour fade can't run on the compositor, and repainting the text every frame
+      // while typing delayed each keystroke reaching the screen.
       break;
     case "fade":
       if (!effectsFade) {

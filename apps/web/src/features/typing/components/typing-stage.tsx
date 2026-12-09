@@ -2,13 +2,14 @@
 
 import type { TypingDisplay } from "@typinglab/shared";
 import { gsap } from "gsap";
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 import { cx } from "@/lib/cx";
 
 import { TYPING_FONT_VARIABLES } from "../lib/fonts";
 import type { MotionPreset } from "../lib/motion";
-import { stageTheme, patternLayer } from "../lib/themes";
+import { patternLayer, stageTheme } from "../lib/themes";
 import { BackgroundEffect } from "./background-effect";
 
 /**
@@ -78,15 +79,7 @@ export function TypingStage({
         className,
       )}
     >
-      {pattern && (
-        // On the test's own page the pattern covers the whole window; elsewhere, the stage.
-        <div
-          aria-hidden="true"
-          className={cx("tl-pattern", bare && "fixed")}
-          data-pattern={pattern.pattern}
-          style={pattern.style}
-        />
-      )}
+      {pattern && <PatternBackdrop pattern={pattern} page={bare} />}
       <BackgroundEffect
         effect={display.backgroundEffect}
         motion={display.motion}
@@ -96,4 +89,35 @@ export function TypingStage({
       {children}
     </div>
   );
+}
+
+/**
+ * The pattern backdrop: over the whole window on the test's own page (in <body>, behind
+ * everything), or within the stage elsewhere.
+ */
+function PatternBackdrop({
+  pattern,
+  page,
+}: {
+  pattern: NonNullable<ReturnType<typeof patternLayer>>;
+  page: boolean;
+}) {
+  const [body, setBody] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!page) return;
+    queueMicrotask(() => {
+      setBody(document.body);
+    });
+  }, [page]);
+  const layer = (
+    <div
+      aria-hidden="true"
+      className={cx("tl-backdrop", page && "tl-backdrop-fixed")}
+      style={pattern.style}
+    >
+      <div className="tl-pattern" data-pattern={pattern.pattern} />
+    </div>
+  );
+  if (!page) return layer;
+  return body ? createPortal(layer, body) : null;
 }

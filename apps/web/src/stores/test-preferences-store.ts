@@ -53,9 +53,12 @@ interface TestPreferencesState {
   device: DeviceSoundSettings;
   /** This browser's best WPM per test configuration (`configKeyFor`), for the pace caret. */
   bests: Record<string, number>;
+  /** This browser's best accuracy (percent) per test configuration. */
+  accuracyBests: Record<string, number>;
   setSetup: (patch: Partial<TestSetup>) => void;
   setGuest: (patch: GuestTypingPatch) => void;
   recordBest: (configKey: string, wpm: number) => void;
+  recordAccuracy: (configKey: string, accuracy: number) => void;
   setDevice: (patch: { sound?: Partial<SoundSettings> }) => void;
 }
 
@@ -67,7 +70,7 @@ export const DEFAULT_GUEST_SETTINGS: GuestTypingSettings = {
   stopOnError: false,
   quickRestart: true,
   hideUiWhileTyping: true,
-  soundOnKeypress: false,
+  soundOnKeypress: true,
   display: DEFAULT_TYPING_DISPLAY,
 };
 
@@ -81,6 +84,14 @@ export const useTestPreferencesStore = create<TestPreferencesState>()(
       guest: DEFAULT_GUEST_SETTINGS,
       device: { sound: DEFAULT_SOUND },
       bests: {},
+      accuracyBests: {},
+      recordAccuracy: (configKey, accuracy) => {
+        set((state) =>
+          accuracy > (state.accuracyBests[configKey] ?? 0)
+            ? { accuracyBests: { ...state.accuracyBests, [configKey]: accuracy } }
+            : state,
+        );
+      },
       recordBest: (configKey, wpm) => {
         set((state) =>
           wpm > (state.bests[configKey] ?? 0)
@@ -120,6 +131,7 @@ export const useTestPreferencesStore = create<TestPreferencesState>()(
           ...stored,
           setup: setup.success ? normalizeSetup(setup.data) : current.setup,
           bests: repairBests(stored.bests),
+          accuracyBests: repairBests(stored.accuracyBests),
           // Stored display settings are repaired field by field, never trusted.
           guest: {
             ...current.guest,
