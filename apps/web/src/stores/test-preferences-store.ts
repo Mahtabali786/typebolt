@@ -51,13 +51,16 @@ interface TestPreferencesState {
   setup: TestSetup;
   guest: GuestTypingSettings;
   device: DeviceSoundSettings;
+  /** This browser's best WPM per test configuration (`configKeyFor`), for the pace caret. */
+  bests: Record<string, number>;
   setSetup: (patch: Partial<TestSetup>) => void;
   setGuest: (patch: GuestTypingPatch) => void;
+  recordBest: (configKey: string, wpm: number) => void;
   setDevice: (patch: { sound?: Partial<SoundSettings> }) => void;
 }
 
 export const DEFAULT_GUEST_SETTINGS: GuestTypingSettings = {
-  caretStyle: "UNDERLINE",
+  caretStyle: "BAR",
   smoothCaret: true,
   boardMode: "GUIDE",
   keyboardLayout: "qwerty-us",
@@ -77,6 +80,14 @@ export const useTestPreferencesStore = create<TestPreferencesState>()(
       setup: DEFAULT_TEST_SETUP,
       guest: DEFAULT_GUEST_SETTINGS,
       device: { sound: DEFAULT_SOUND },
+      bests: {},
+      recordBest: (configKey, wpm) => {
+        set((state) =>
+          wpm > (state.bests[configKey] ?? 0)
+            ? { bests: { ...state.bests, [configKey]: wpm } }
+            : state,
+        );
+      },
       setSetup: (patch) => {
         set((state) => ({ setup: normalizeSetup({ ...state.setup, ...patch }) }));
       },
@@ -108,6 +119,7 @@ export const useTestPreferencesStore = create<TestPreferencesState>()(
           ...current,
           ...stored,
           setup: setup.success ? normalizeSetup(setup.data) : current.setup,
+          bests: repairBests(stored.bests),
           // Stored display settings are repaired field by field, never trusted.
           guest: {
             ...current.guest,
@@ -129,3 +141,14 @@ export const useTestPreferencesStore = create<TestPreferencesState>()(
     },
   ),
 );
+
+/** Stored bests: only finite, positive numbers survive. */
+function repairBests(value: unknown): Record<string, number> {
+  if (!value || typeof value !== "object") return {};
+  return Object.fromEntries(
+    Object.entries(value).filter(
+      (entry): entry is [string, number] =>
+        typeof entry[1] === "number" && Number.isFinite(entry[1]) && entry[1] > 0,
+    ),
+  );
+}

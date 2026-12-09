@@ -29,7 +29,8 @@ describe("typing effects", () => {
   });
 
   it("plays gently with reduced motion and not at all with motion or effects off", () => {
-    const display = DEFAULT_TYPING_DISPLAY;
+    // Effects are off by default; turned on here (as a race's settings can).
+    const display = { ...DEFAULT_TYPING_DISPLAY, typingEffects: true };
     expect(effectMode(display, false)).toBe("full");
     expect(effectMode(display, true)).toBe("gentle");
     expect(effectMode({ ...display, reducedMotion: true }, false)).toBe("gentle");
@@ -38,7 +39,7 @@ describe("typing effects", () => {
   });
 
   it("tells rivals the player's effect", () => {
-    const display = DEFAULT_TYPING_DISPLAY;
+    const display = { ...DEFAULT_TYPING_DISPLAY, typingEffects: true };
     expect(raceEffectOf(display)).toBe(display.typingEffect);
     expect(raceEffectOf({ ...display, typingEffectRandom: true })).toBe("random");
     expect(raceEffectOf({ ...display, typingEffects: false })).toBe("none");

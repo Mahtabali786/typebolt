@@ -147,7 +147,7 @@ type ModeSettings = Omit<Appearance, "theme" | "accent" | "mode">;
 
 /**
  * The experience modes. Performance: nothing moves in the background, nothing follows the
- * pointer. Balanced (default): the site as it is, with a few quiet race touches. Immersive:
+ * pointer. Balanced: the site as it is, with a few quiet race touches. Immersive:
  * a living background and interactive light. Focus: nothing but the text and a lit line.
  */
 export const EXPERIENCE_PRESETS: Record<Exclude<ExperienceMode, "custom">, ModeSettings> = {
@@ -206,11 +206,12 @@ export const EXPERIENCE_PRESETS: Record<Exclude<ExperienceMode, "custom">, ModeS
   },
 };
 
+/** Default: a flat, quiet page (no background layers or light effects), for focused typing. */
 export const DEFAULT_APPEARANCE: Appearance = {
   theme: "default",
   accent: null,
-  mode: "balanced",
-  ...EXPERIENCE_PRESETS.balanced,
+  mode: "performance",
+  ...EXPERIENCE_PRESETS.performance,
 };
 
 const d = DEFAULT_APPEARANCE;

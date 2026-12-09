@@ -23,6 +23,18 @@ export const TYPING_THEMES = [
   "mono",
   "night",
   "contrast",
+  // Professional: light
+  "paper",
+  "slate",
+  "sand",
+  "blush",
+  "sage",
+  // Professional: dark
+  "graphite",
+  "midnight",
+  "carbon",
+  "espresso",
+  "deep-sea",
 ] as const;
 export type TypingTheme = (typeof TYPING_THEMES)[number];
 
@@ -312,6 +324,8 @@ const fields = {
   showProgress: z.boolean(),
   /** The on-screen keyboard under the test. Hidden until the player turns it on. */
   showKeyboard: z.boolean(),
+  /** A second, faint caret that moves at your personal-best speed for this test setup. */
+  paceCaret: z.boolean(),
   /** Keyboard guide keys tinted by the finger that presses them. */
   fingerColors: z.boolean(),
   raceCharacter: z.enum(RACE_CHARACTERS),
@@ -348,29 +362,34 @@ export type TypingDisplay = {
   [K in Exclude<keyof typeof fields, "appearance">]: z.output<(typeof fields)[K]>;
 } & { appearance: Appearance };
 
+/**
+ * Defaults: a quiet, minimal test in the style of the fastest typing sites. A dark neutral
+ * theme, Roboto Mono at 32 px with 1.6 line spacing, three lines, a smooth line caret, the
+ * four live stats, letters that simply change colour (no animations or effects), no keyboard.
+ */
 export const DEFAULT_TYPING_DISPLAY: TypingDisplay = {
-  theme: "app",
+  theme: "graphite",
   accent: null,
-  font: "jetbrains-mono",
-  fontSize: 24,
-  lineHeight: 1.75,
+  font: "roboto-mono",
+  fontSize: 32,
+  lineHeight: 1.6,
   fontWeight: 400,
   letterSpacing: 0,
   wordSpacing: 0,
   visibleLines: 3,
   textWidth: "normal",
-  motion: "playful",
-  correctAnimation: "pop",
-  incorrectAnimation: "bounce",
-  wordAnimation: "pop",
+  motion: "minimal",
+  correctAnimation: "color",
+  incorrectAnimation: "flash",
+  wordAnimation: "none",
   caretMotion: "smooth",
-  streakEffect: "pop",
+  streakEffect: "none",
   progressAnimation: "smooth",
-  errorFeedback: "shake",
+  errorFeedback: "none",
   backgroundEffect: "none",
   motionIntensity: "medium",
   reducedMotion: false,
-  particleEffects: true,
+  particleEffects: false,
   caretBlink: "normal",
   caretEffect: "classic",
   backgroundPattern: false,
@@ -380,13 +399,14 @@ export const DEFAULT_TYPING_DISPLAY: TypingDisplay = {
   showStreak: true,
   showProgress: true,
   showKeyboard: false,
+  paceCaret: true,
   fingerColors: true,
   raceCharacter: "runner",
   raceAnimation: "bouncy",
   raceTrail: true,
   raceDust: true,
   raceSpeedLines: true,
-  typingEffects: true,
+  typingEffects: false,
   typingEffect: "particle-dissolve",
   typingEffectRandom: false,
   typingEffectSpeed: 100,
@@ -394,7 +414,7 @@ export const DEFAULT_TYPING_DISPLAY: TypingDisplay = {
   particleDensity: 50,
   keystrokeEffect: "none",
   rivalEffects: true,
-  handAnimation: "realistic",
+  handAnimation: "keys",
   handTone: "theme",
   handSpeed: 100,
   handIntensity: 60,
@@ -658,6 +678,7 @@ export const typingDisplaySchema = z.preprocess(
       showStreak: fields.showStreak.catch(d.showStreak),
       showProgress: fields.showProgress.catch(d.showProgress),
       showKeyboard: fields.showKeyboard.catch(d.showKeyboard),
+      paceCaret: fields.paceCaret.catch(d.paceCaret),
       fingerColors: fields.fingerColors.catch(d.fingerColors),
       raceCharacter: fields.raceCharacter.catch(d.raceCharacter),
       raceAnimation: fields.raceAnimation.catch(d.raceAnimation),

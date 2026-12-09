@@ -59,8 +59,9 @@ export function useErrorAnalytics(filters: AnalyticsFilters) {
   });
 }
 
-export function usePersonalBests() {
+export function usePersonalBests({ enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({
+    enabled,
     queryKey: analyticsKeys.personalBests,
     queryFn: ({ signal }) =>
       apiRequest("/analytics/personal-bests", z.array(personalBestSchema), { signal }),

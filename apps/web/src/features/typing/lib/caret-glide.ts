@@ -10,17 +10,21 @@ export interface GlideBox {
 type Axis = keyof GlideBox;
 const AXES: readonly Axis[] = ["x", "y", "width", "height"];
 
+/** How long the caret takes to reach a new character, in ms. */
+export const CARET_GLIDE_MS = 100;
+
 /**
- * Moves an element toward a target box with a critically damped spring that keeps its
- * velocity when the target changes. A tween restarts from rest on every keystroke, so fast
- * typing reads as a series of stops; the spring carries its speed into the next character,
- * and the caret flows along the line instead.
+ * Moves the caret to each new character in a straight line at an even speed, over a fixed
+ * time, always starting from wherever it is. When keys come faster than the glide, each new
+ * glide picks up from the caret's current spot, so it slides along the line at the typing
+ * speed instead of stopping and starting (an eased tween would slow down at every letter).
  */
 export class CaretGlide {
   private readonly current: GlideBox = { x: 0, y: 0, width: 0, height: 0 };
-  private readonly velocity: GlideBox = { x: 0, y: 0, width: 0, height: 0 };
+  private from: GlideBox = { x: 0, y: 0, width: 0, height: 0 };
   private target: GlideBox = { x: 0, y: 0, width: 0, height: 0 };
-  private smoothTime = 0.07;
+  private startedAt = 0;
+  private durationMs = CARET_GLIDE_MS;
   private running = false;
   private readonly setX: (value: number) => void;
   private readonly setY: (value: number) => void;
@@ -30,11 +34,12 @@ export class CaretGlide {
     this.setY = gsap.quickSetter(element, "y", "px") as (value: number) => void;
   }
 
-  /** Glide toward a box; `duration` is the preset's caret time, roughly the settle time. */
-  to(box: GlideBox, duration: number): void {
+  /** Glide to a box over `durationMs` (default: the standard glide). */
+  to(box: GlideBox, durationMs = CARET_GLIDE_MS): void {
+    this.from = { ...this.current };
     this.target = { ...box };
-    // Tight enough that the caret never trails the typing; the carried speed keeps it fluid.
-    this.smoothTime = Math.min(0.08, Math.max(0.02, duration * 0.26));
+    this.startedAt = performance.now();
+    this.durationMs = Math.max(1, durationMs);
     if (!this.running) {
       this.running = true;
       gsap.killTweensOf(this.element, "x,y,width,height");
@@ -47,7 +52,6 @@ export class CaretGlide {
     this.stop();
     Object.assign(this.current, box);
     Object.assign(this.target, box);
-    for (const axis of AXES) this.velocity[axis] = 0;
     this.write();
   }
 
@@ -57,27 +61,13 @@ export class CaretGlide {
     gsap.ticker.remove(this.step);
   }
 
-  private readonly step = (_time: number, deltaMs: number): void => {
-    // A long frame (tab in the background) shouldn't fling the caret.
-    const dt = Math.min(deltaMs, 64) / 1000;
-    const omega = 2 / this.smoothTime;
-    const k = omega * dt;
-    const decay = 1 / (1 + k + 0.48 * k * k + 0.235 * k * k * k);
-    let settled = true;
+  private readonly step = (): void => {
+    const progress = Math.min(1, (performance.now() - this.startedAt) / this.durationMs);
     for (const axis of AXES) {
-      const change = this.current[axis] - this.target[axis];
-      const temp = (this.velocity[axis] + omega * change) * dt;
-      this.velocity[axis] = (this.velocity[axis] - omega * temp) * decay;
-      this.current[axis] = this.target[axis] + (change + temp) * decay;
-      if (Math.abs(this.current[axis] - this.target[axis]) > 0.25) settled = false;
-      else if (Math.abs(this.velocity[axis]) > 4) settled = false;
-    }
-    if (settled) {
-      Object.assign(this.current, this.target);
-      for (const axis of AXES) this.velocity[axis] = 0;
-      this.stop();
+      this.current[axis] = this.from[axis] + (this.target[axis] - this.from[axis]) * progress;
     }
     this.write();
+    if (progress >= 1) this.stop();
   };
 
   private write(): void {

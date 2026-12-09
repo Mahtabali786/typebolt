@@ -55,6 +55,76 @@ export const TYPING_THEME_INFO: Record<
     accent: "#ffd400",
     text: "#ffffff",
   },
+  paper: {
+    label: "Paper",
+    background: "#f7f5f0",
+    card: "#fffefb",
+    accent: "#2b4c7e",
+    text: "#1d2433",
+  },
+  slate: {
+    label: "Slate",
+    background: "#eef1f5",
+    card: "#ffffff",
+    accent: "#3a5bd9",
+    text: "#18202b",
+  },
+  sand: {
+    label: "Sand",
+    background: "#f4efe6",
+    card: "#fcf9f3",
+    accent: "#0f7a73",
+    text: "#2d261c",
+  },
+  blush: {
+    label: "Blush",
+    background: "#f8efef",
+    card: "#fffafa",
+    accent: "#9c2f52",
+    text: "#33191f",
+  },
+  sage: {
+    label: "Sage",
+    background: "#eef2ec",
+    card: "#fbfcfa",
+    accent: "#4a6b3f",
+    text: "#1e2a1f",
+  },
+  graphite: {
+    label: "Graphite",
+    background: "#1c1d20",
+    card: "#242529",
+    accent: "#e2a23b",
+    text: "#e6e6e3",
+  },
+  midnight: {
+    label: "Midnight",
+    background: "#0f1524",
+    card: "#161d30",
+    accent: "#4cc3e8",
+    text: "#e4eaf6",
+  },
+  carbon: {
+    label: "Carbon",
+    background: "#101112",
+    card: "#17181a",
+    accent: "#5ad17d",
+    text: "#ededec",
+  },
+  espresso: {
+    label: "Espresso",
+    background: "#1d1714",
+    card: "#261e1a",
+    accent: "#d9955a",
+    text: "#f1e7df",
+  },
+  "deep-sea": {
+    label: "Deep sea",
+    background: "#0c1a1c",
+    card: "#122427",
+    accent: "#3fd1b5",
+    text: "#e0f0ee",
+  },
 };
 
 /** Whether each test theme is light or dark (decides the page's light/dark on the test page). */
@@ -65,6 +135,16 @@ export const TYPING_THEME_SCHEME: Record<Exclude<TypingTheme, "app">, "light" | 
   mono: "light",
   night: "dark",
   contrast: "dark",
+  paper: "light",
+  slate: "light",
+  sand: "light",
+  blush: "light",
+  sage: "light",
+  graphite: "dark",
+  midnight: "dark",
+  carbon: "dark",
+  espresso: "dark",
+  "deep-sea": "dark",
 };
 
 /** Readable text on a solid accent: dark on light accents, white on dark ones. */

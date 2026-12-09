@@ -2,6 +2,7 @@
 
 import {
   buildTest,
+  configKeyFor,
   DEFAULT_TEST_SETUP,
   describeSetup,
   type TestSetup,
@@ -29,6 +30,7 @@ import { useAppearanceStore } from "@/stores/appearance-store";
 import { useTestPreferencesStore } from "@/stores/test-preferences-store";
 
 import { useFullscreen } from "../hooks/use-fullscreen";
+import { usePaceBest } from "../hooks/use-pace-best";
 import { useResultSaving } from "../hooks/use-result-saving";
 import { useTypingPreferences } from "../hooks/use-typing-preferences";
 import { useTypingInput } from "../hooks/use-typing-input";
@@ -296,6 +298,15 @@ export function TypingTest({
   const result = session.result;
   const keyPress = keyPressOf(look, motion !== null);
 
+  // The pace caret runs at the personal best for this exact setup; a finished test that beats
+  // it raises the bar for the next one.
+  const paceBest = usePaceBest(built.setup, isAuthenticated);
+  const recordBest = useTestPreferencesStore((state) => state.recordBest);
+  useEffect(() => {
+    const configKey = configKeyFor(built.setup);
+    if (result && configKey && !display.blind) recordBest(configKey, result.wpm);
+  }, [result, built.setup, display.blind, recordBest]);
+
   // The completion sound, once per finished test.
   const soundOn = preferences.soundOnKeypress && !preferences.sound.silent;
   const completionSound = useRef(preferences.sound);
@@ -332,45 +343,42 @@ export function TypingTest({
     setSettingsTab(tab);
   };
 
-  // The test's settings: in the site header on the test's own page (they fade out with it
-  // while typing), here with the test elsewhere and in fullscreen, where there is no header.
-  const settingsBar = (
-    <div className="flex items-start gap-2 transition-opacity duration-300 focus-within:opacity-100 hover:opacity-100 typing:opacity-0">
-      <div className="min-w-0 flex-1">
-        <TestToolbar setup={built.setup} onChange={setSetup} />
-      </div>
-      <div className="flex shrink-0 gap-1.5">
-        <IconButton label="Themes" onClick={openSettings("theme")}>
-          <path d="M12 3a9 9 0 0 0 0 18c.9 0 1.5-.7 1.5-1.5 0-.4-.2-.8-.4-1.1-.3-.3-.4-.6-.4-1 0-.8.7-1.5 1.5-1.5H16a5 5 0 0 0 5-5c0-4.4-4-7.9-9-7.9Zm-5.5 9a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Zm3-4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Zm5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Zm3 4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Z" />
-        </IconButton>
-        <IconButton label="Test settings" onClick={openSettings("font")}>
-          <path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3h-4l-.4 2.7a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1L11 21h4l.4-2.7c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5L19.4 13ZM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z" />
-        </IconButton>
-        {page && (
-          <IconButton
-            label={full ? "Exit fullscreen" : "Fullscreen"}
-            onClick={() => {
-              toggleFullscreen();
-              input.current?.focus();
-            }}
-          >
-            <path
-              d={
-                full
-                  ? "M8 4h2v6H4V8h4V4Zm6 0h2v4h4v2h-6V4ZM4 14h6v6H8v-4H4v-2Zm10 0h6v2h-4v4h-2v-6Z"
-                  : "M4 4h6v2H6v4H4V4Zm10 0h6v6h-2V6h-4V4ZM4 14h2v4h4v2H4v-6Zm14 0h2v6h-6v-2h4v-4Z"
-              }
-            />
-          </IconButton>
-        )}
-      </div>
-    </div>
+  // One settings button: in the site header on the test's own page (it fades out with the
+  // header while typing), beside the test elsewhere and in fullscreen, where there is no header.
+  const settingsButton = (
+    <IconButton label="Settings" onClick={openSettings("theme")}>
+      <path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3h-4l-.4 2.7a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1L11 21h4l.4-2.7c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5L19.4 13ZM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z" />
+    </IconButton>
   );
 
   return (
     <TypingStage display={look} motion={motion} bare={page}>
       <div ref={layout} className={cx("flex flex-col", page ? "gap-6" : "gap-5")}>
-        <HeaderSlot inline={!page || full}>{settingsBar}</HeaderSlot>
+        <div className="flex items-start gap-2 transition-opacity duration-300 focus-within:opacity-100 hover:opacity-100 typing:opacity-0">
+          <div className="min-w-0 flex-1">
+            <TestToolbar setup={built.setup} onChange={setSetup} />
+          </div>
+          <div className="flex shrink-0 gap-1.5">
+            <HeaderSlot inline={!page || full}>{settingsButton}</HeaderSlot>
+            {page && (
+              <IconButton
+                label={full ? "Exit fullscreen" : "Fullscreen"}
+                onClick={() => {
+                  toggleFullscreen();
+                  input.current?.focus();
+                }}
+              >
+                <path
+                  d={
+                    full
+                      ? "M8 4h2v6H4V8h4V4Zm6 0h2v4h4v2h-6V4ZM4 14h6v6H8v-4H4v-2Zm10 0h6v2h-4v4h-2v-6Z"
+                      : "M4 4h6v2H6v4H4V4Zm10 0h6v6h-2V6h-4V4ZM4 14h2v4h4v2H4v-6Zm14 0h2v6h-6v-2h4v-4Z"
+                  }
+                />
+              </IconButton>
+            )}
+          </div>
+        </div>
 
         <div data-enter className="flex flex-col gap-3">
           <TestStats session={session} look={look} blind={display.blind} motion={motion} />
@@ -420,6 +428,7 @@ export function TypingTest({
               look={look}
               motion={motion}
               composition={composition}
+              paceWpm={look.paceCaret ? paceBest : null}
             />
           </div>
           {previewActive ? (
@@ -657,5 +666,5 @@ function HeaderSlot({ inline, children }: { inline: boolean; children: ReactNode
     });
   }, [inline]);
   if (inline || !slot) return inline ? <>{children}</> : null;
-  return createPortal(<div className="pb-3">{children}</div>, slot);
+  return createPortal(children, slot);
 }

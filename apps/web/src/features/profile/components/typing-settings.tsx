@@ -101,7 +101,7 @@ export function TypingSettings() {
             </SettingRow>
             <SettingRow
               label="Focus mode"
-              description="Everything but the text and live stats fades out while you type. Move the mouse to bring it back."
+              description="The test's options fade out while you type, leaving the text and live stats. Move the mouse to bring them back."
             >
               <Toggle
                 label="Focus mode"

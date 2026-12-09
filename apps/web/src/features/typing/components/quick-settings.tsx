@@ -7,6 +7,7 @@ import {
   useEffect,
   useLayoutEffect,
   useRef,
+  useState,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
@@ -19,9 +20,12 @@ import {
 import { Select } from "@/components/ui/select";
 import { Toggle } from "@/components/ui/toggle";
 import { cx } from "@/lib/cx";
+import { useAppearanceStore } from "@/stores/appearance-store";
+import { DEFAULT_GUEST_SETTINGS } from "@/stores/test-preferences-store";
 
 import type { TypingPreferences, TypingPreferencesPatch } from "../hooks/use-typing-preferences";
 import { useMotion } from "../lib/motion";
+import { DEFAULT_SOUND } from "../lib/sound/settings";
 import {
   CaretSection,
   FontSection,
@@ -225,7 +229,7 @@ export const QuickSettings = memo(function QuickSettings({
         </Row>
         <Row
           label="Focus mode"
-          hint="Everything but the text and live stats fades out while you type. Move the mouse to bring it back."
+          hint="The test's options fade out while you type, leaving the text and live stats. Move the mouse to bring them back."
         >
           <Toggle
             label="Focus mode"
@@ -253,7 +257,7 @@ export const QuickSettings = memo(function QuickSettings({
         <div className="px-6 pt-5">
           <div className="flex items-center justify-between">
             <h2 id="quick-settings-title" className="text-lg font-semibold">
-              Test settings
+              Settings
             </h2>
             <button
               type="button"
@@ -314,7 +318,60 @@ export const QuickSettings = memo(function QuickSettings({
         >
           {open && panels[current]}
         </div>
+        <div className="flex items-center justify-end gap-2 border-t border-border px-6 py-3">
+          {open && <ResetDefaults update={update} />}
+        </div>
       </div>
     </dialog>
   );
 });
+
+/**
+ * Puts every setting in this pop-up back to its default (theme, font, caret, motion, display,
+ * sound, behaviour and light mode), after a second click to confirm.
+ */
+function ResetDefaults({ update }: { update: (patch: TypingPreferencesPatch) => void }) {
+  const [confirming, setConfirming] = useState(false);
+  const setLightMode = useAppearanceStore((state) => state.setLightMode);
+  if (!confirming) {
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          setConfirming(true);
+        }}
+        className="rounded-full px-3.5 py-1.5 text-xs font-medium text-fg-muted ring-1 ring-border hover:text-fg"
+      >
+        Reset to defaults
+      </button>
+    );
+  }
+  return (
+    <>
+      <span className="mr-auto text-xs text-fg-muted">
+        Reset every setting here to its default?
+      </span>
+      <button
+        type="button"
+        onClick={() => {
+          setConfirming(false);
+        }}
+        className="rounded-full px-3.5 py-1.5 text-xs font-medium text-fg-muted ring-1 ring-border hover:text-fg"
+      >
+        Cancel
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          const { display, ...rest } = DEFAULT_GUEST_SETTINGS;
+          update({ ...rest, display, sound: DEFAULT_SOUND });
+          setLightMode("auto");
+          setConfirming(false);
+        }}
+        className="rounded-full bg-accent px-3.5 py-1.5 text-xs font-medium text-accent-fg hover:opacity-90"
+      >
+        Reset
+      </button>
+    </>
+  );
+}

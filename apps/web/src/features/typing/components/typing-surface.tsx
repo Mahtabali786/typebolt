@@ -109,6 +109,8 @@ export interface TypingSurfaceProps {
    * canvas repaint, too much for the typing test and exams.
    */
   effects?: boolean;
+  /** The pace caret: a faint caret moving at this many WPM from the first keystroke. */
+  paceWpm?: number | null | undefined;
   /** Receives the fast keystroke path (see `patch`), for a parent rendering off the keystroke. */
   fast?: Ref<FastText | null> | undefined;
 }
@@ -175,10 +177,9 @@ function caretBox(
     return { x, y: y + height - thickness, width, height: thickness };
   }
   if (style === "BLOCK") return { x, y, width, height };
-  const bar = thin
-    ? Math.max(1, Math.round(fontPx * 0.05))
-    : Math.max(2, Math.round(fontPx * 0.09));
-  const tall = height * 0.86;
+  // A rounded line a tenth of the text size wide and a little taller than the letters.
+  const bar = thin ? Math.max(1, fontPx * 0.05) : Math.max(2, fontPx * 0.1);
+  const tall = fontPx * 1.2;
   return {
     // On the logical start side of the character (right side for right-to-left text).
     x: rtl ? x + width - bar / 2 : x - bar / 2,
@@ -206,6 +207,7 @@ export function TypingSurface({
   ghosts,
   fast,
   effects: effectsOn = false,
+  paceWpm = null,
 }: TypingSurfaceProps) {
   const inner = useRef<HTMLDivElement>(null);
   const caret = useRef<HTMLDivElement>(null);
@@ -281,6 +283,8 @@ export function TypingSurface({
 
   // Where each word starts in typed characters (a word plus its separator), so another
   // racer's typed count maps to a character on screen.
+  // Characters carry their position (`data-at`) when another caret needs to find them.
+  const positioned = ghosts !== undefined || paceWpm !== null;
   const wordStarts = useMemo(() => {
     const starts: number[] = [];
     let total = 0;
@@ -319,6 +323,52 @@ export function TypingSurface({
       document.fonts.removeEventListener("loadingdone", relayout);
     };
   }, []);
+
+  // The pace caret: where someone typing at the personal-best speed would be now. It steps
+  // one character per character-time, gliding linearly into the next, so it moves at an even
+  // speed; the page doesn't re-render for it. Synced to the test's clock on each keystroke.
+  const pace = useRef<HTMLDivElement>(null);
+  const paceStart = useRef<number | null>(null);
+  const paceRunning = paceWpm !== null && status === "running" && !display.blind;
+  useEffect(() => {
+    paceStart.current = paceRunning ? performance.now() - snapshot.elapsedMs : null;
+  }, [paceRunning, snapshot]);
+  useEffect(() => {
+    const element = pace.current;
+    const root = inner.current;
+    if (!element || !root || !paceRunning) return;
+    const perChar = 60000 / (paceWpm * 5);
+    let shown = -1;
+    let line = Number.NaN;
+    let frame = 0;
+    const tick = () => {
+      frame = requestAnimationFrame(tick);
+      const start = paceStart.current;
+      if (start === null) return;
+      // Glide toward the next character, arriving as the clock reaches it.
+      const at = Math.floor((performance.now() - start) / perChar) + 1;
+      if (at === shown) return;
+      const target = root.querySelector<HTMLElement>(`[data-at="${String(at)}"]`);
+      const box = target ? layoutBox(target, root) : null;
+      if (!box) {
+        element.style.visibility = "hidden";
+        shown = at;
+        return;
+      }
+      const glide = box.y === line && at === shown + 1;
+      element.style.transition = glide ? `transform ${String(perChar)}ms linear` : "none";
+      element.style.visibility = "visible";
+      element.style.transform = `translate(${String(rtl ? box.x + box.width : box.x)}px, ${String(box.y)}px)`;
+      element.style.height = `${String(box.height)}px`;
+      shown = at;
+      line = box.y;
+    };
+    frame = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(frame);
+      element.style.visibility = "hidden";
+    };
+  }, [paceRunning, paceWpm, rtl]);
 
   // Racer cursors: placed on the character each one will type next; hidden when that
   // character is outside the rendered window.
@@ -439,7 +489,7 @@ export function TypingSurface({
     if (glide && motion.caret.ease.startsWith("steps")) {
       glider.current.stop();
       gsap.to(element, { ...box, ...motion.caret, overwrite: true });
-    } else if (glide && sameLine) glider.current.to(box, motion.caret.duration);
+    } else if (glide && sameLine) glider.current.to(box);
     else glider.current.jump(box);
     last.current.placed = true;
   };
@@ -594,7 +644,7 @@ export function TypingSurface({
       index === snapshot.words.length - 1,
       isCurrent ? (composition ?? "") : "",
       hideUntyped,
-      ghosts ? (wordStarts[index] ?? 0) : null,
+      positioned ? (wordStarts[index] ?? 0) : null,
       isCode,
       display.reverse,
       display.blind,
@@ -612,7 +662,7 @@ export function TypingSurface({
         isLast={index === snapshot.words.length - 1}
         composition={isCurrent ? (composition ?? "") : ""}
         hideUntyped={hideUntyped}
-        wordStart={ghosts ? (wordStarts[index] ?? 0) : null}
+        wordStart={positioned ? (wordStarts[index] ?? 0) : null}
         isCode={isCode}
         reverse={display.reverse}
         blind={display.blind}
@@ -678,6 +728,14 @@ export function TypingSurface({
             )}
             style={caretAnimation ? { animation: caretAnimation } : undefined}
           />
+          {paceWpm !== null && (
+            <div
+              ref={pace}
+              aria-hidden="true"
+              title={`Personal best pace: ${String(Math.round(paceWpm))} wpm`}
+              className="pointer-events-none invisible absolute top-0 left-0 w-[0.1em] rounded-full bg-fg-subtle opacity-70"
+            />
+          )}
           {ghosts?.map((ghost) => (
             <div
               key={ghost.key}
@@ -840,9 +898,12 @@ function Separator({
       <span className="me-[0.6em]">{mark}</span>
     );
   }
+  // One monospace space wide (0.6em). The zero-width space gives the box a line's height and
+  // the letters' baseline (a lone space collapsed to nothing, so a caret on it vanished).
   return (
-    <span {...at} className="inline-block min-w-[0.55em]">
-      {preview}{" "}
+    <span {...at} className="inline-block min-w-[0.6em]">
+      {preview}
+      {"\u200B"}
     </span>
   );
 }

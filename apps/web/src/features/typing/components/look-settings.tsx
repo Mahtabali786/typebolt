@@ -784,6 +784,18 @@ export function StatsSection({ value, update }: LookSectionProps) {
           />
         </LookRow>
       ))}
+      <LookRow
+        label="Pace caret"
+        hint="A faint second caret that moves at your personal best for this test, to race against."
+      >
+        <Toggle
+          label="Pace caret"
+          checked={value.display.paceCaret}
+          onChange={(paceCaret) => {
+            update({ display: { paceCaret } });
+          }}
+        />
+      </LookRow>
       <LookRow label="Show keyboard" hint="The keyboard under the test. Off by default.">
         <Toggle
           label="Show keyboard"

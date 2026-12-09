@@ -10,8 +10,7 @@ import { ThemeToggle } from "./theme-toggle";
 
 export function SiteHeader() {
   return (
-    // Fades out during a test when focus mode is on; moving the mouse brings it back.
-    <div className="transition-opacity duration-300 focus-within:opacity-100 hover:opacity-100 typing:opacity-0">
+    <div>
       <header className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-4 px-6">
         <div className="flex items-center gap-6">
           <Logo />
@@ -61,14 +60,14 @@ export function SiteHeader() {
           </nav>
         </div>
         <div className="flex items-center gap-3">
+          {/* A page's own controls (the typing test's settings button), filled by a portal. */}
+          <div id={HEADER_TOOLBAR_ID} className="flex items-center empty:hidden" />
           <div className="hidden sm:block">
             <ThemeToggle />
           </div>
           <UserMenu />
         </div>
       </header>
-      {/* A page's own controls in the header (the typing test's settings), filled by a portal. */}
-      <div id={HEADER_TOOLBAR_ID} className="mx-auto w-full max-w-6xl px-6 empty:hidden" />
       <AnnouncementBanner />
       <VerifyEmailBanner />
     </div>
