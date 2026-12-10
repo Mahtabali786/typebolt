@@ -16,6 +16,7 @@ enum UserStatus {
 enum AuthProvider {
   GOOGLE
   GITHUB
+  MICROSOFT
 }
 
 enum VerificationPurpose {

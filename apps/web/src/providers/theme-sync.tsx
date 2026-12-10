@@ -14,15 +14,15 @@ import {
 const DARK_QUERY = "(prefers-color-scheme: dark)";
 
 /**
- * Light or dark, and the site theme. A named theme (Settings → Appearance) decides light or
- * dark itself; the default theme follows the Light/Dark/System choice. On the typing test
- * page a test theme other than "Site default" takes over the whole page, so the test and
- * everything around it share one palette.
+ * Light or dark, and the theme. The theme chosen in the settings (a test theme other than
+ * "Site default") is the whole app's theme, on every page. Otherwise a named site theme
+ * (Settings → Appearance) decides light or dark itself, and the default theme follows the
+ * Light/Dark/System choice.
  */
 function applyTheme(theme: Theme): void {
-  const { appearance, testPage, testTheme } = useAppearanceStore.getState();
+  const { appearance, testTheme } = useAppearanceStore.getState();
   const appTheme = appearance.theme;
-  const pageTheme = testPage && testTheme.theme !== "app" ? testTheme.theme : null;
+  const pageTheme = testTheme.theme !== "app" ? testTheme.theme : null;
   const root = document.documentElement;
   const dark = pageTheme
     ? TYPING_THEME_SCHEME[pageTheme] === "dark"
@@ -70,7 +70,6 @@ export function ThemeSync() {
     const unsubscribeAppearance = useAppearanceStore.subscribe((state, previous) => {
       if (
         state.appearance.theme !== previous.appearance.theme ||
-        state.testPage !== previous.testPage ||
         state.testTheme.theme !== previous.testTheme.theme
       ) {
         sync(usePreferencesStore.getState().theme);
@@ -94,7 +93,7 @@ const TEST_SCHEMES = JSON.stringify(TYPING_THEME_SCHEME);
 
 /**
  * Inline script that applies the theme before first paint (avoids a light/dark flash, and a
- * flash of the default theme before the appearance settings load, and of the site theme before the typing test's theme on the test page). Dependency-free because
+ * flash of the default theme before the appearance settings load, and of the site theme before the chosen theme). Dependency-free because
  * it runs before React; reads the same storage keys as the stores.
  */
-export const themeInitScript = `(function(){try{var e=document.documentElement;var s=JSON.parse(localStorage.getItem("${PREFERENCES_STORAGE_KEY}")||"{}");var t=(s.state&&s.state.theme)||"system";var d=t==="dark"||(t==="system"&&matchMedia("${DARK_QUERY}").matches);var a=JSON.parse(localStorage.getItem("${APPEARANCE_STORAGE_KEY}")||"{}");var p=(a.state&&a.state.appearance)||{};var m=${SCHEMES};if(p.theme&&m[p.theme]){e.dataset.appTheme=p.theme;d=m[p.theme]==="dark"}var c=p.accent;var q=(a.state&&a.state.testTheme)||{};var n=${TEST_SCHEMES};if(location.pathname==="/typing-test"){if(n[q.theme]){e.dataset.typingTheme=q.theme;d=n[q.theme]==="dark";c=null}if(q.accent)c=q.accent}if(typeof c==="string"&&/^#[0-9a-f]{6}$/i.test(c)){e.style.setProperty("--tl-accent",c)}e.classList.toggle("dark",d);e.style.colorScheme=d?"dark":"light"}catch(_){}})();`;
+export const themeInitScript = `(function(){try{var e=document.documentElement;var s=JSON.parse(localStorage.getItem("${PREFERENCES_STORAGE_KEY}")||"{}");var t=(s.state&&s.state.theme)||"system";var d=t==="dark"||(t==="system"&&matchMedia("${DARK_QUERY}").matches);var a=JSON.parse(localStorage.getItem("${APPEARANCE_STORAGE_KEY}")||"{}");var p=(a.state&&a.state.appearance)||{};var m=${SCHEMES};if(p.theme&&m[p.theme]){e.dataset.appTheme=p.theme;d=m[p.theme]==="dark"}var c=p.accent;var q=(a.state&&a.state.testTheme)||{};var n=${TEST_SCHEMES};if(n[q.theme]){e.dataset.typingTheme=q.theme;d=n[q.theme]==="dark";c=null}if(q.accent)c=q.accent;if(typeof c==="string"&&/^#[0-9a-f]{6}$/i.test(c)){e.style.setProperty("--tl-accent",c)}e.classList.toggle("dark",d);e.style.colorScheme=d?"dark":"light"}catch(_){}})();`;

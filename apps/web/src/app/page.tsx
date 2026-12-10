@@ -1,69 +1,45 @@
-import type { Metadata } from "next";
-import Link from "next/link";
-
 import { SiteHeader } from "@/components/site-header";
-import { ButtonLink } from "@/components/ui/button";
-import { HomeChallenges } from "@/features/challenges/components/home-challenges";
-import { SystemStatus } from "@/features/system/components/system-status";
-import { TEST_VARIANTS, TYPING_LESSONS, TYPING_PRACTICE } from "@/features/seo/landing-pages";
-import { WordsPreview } from "@/features/typing/components/words-preview";
+import { TestAmbient } from "@/features/appearance/components/test-ambient";
+import { JsonLd } from "@/features/seo/components/json-ld";
+import { TYPING_TEST } from "@/features/seo/landing-pages";
+import { landingMetadata } from "@/features/seo/metadata";
+import { TypingTestClient } from "@/features/typing/components/typing-test-client";
+import { absoluteUrl, SITE_NAME } from "@/lib/site";
 
-export const metadata: Metadata = { alternates: { canonical: "/" } };
+// The root layout's title template doesn't reach a page in its own folder: name the site here.
+export const metadata = {
+  ...landingMetadata(TYPING_TEST),
+  title: { absolute: `${TYPING_TEST.title} · ${SITE_NAME}` },
+};
 
-const EXPLORE = [...TEST_VARIANTS, TYPING_PRACTICE, TYPING_LESSONS];
+const application = {
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  name: `${SITE_NAME} typing test`,
+  url: absoluteUrl(TYPING_TEST.path),
+  description: TYPING_TEST.description,
+  applicationCategory: "EducationalApplication",
+  operatingSystem: "Any",
+  browserRequirements: "Requires JavaScript",
+  offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+};
 
+/**
+ * The home page is the typing test, and nothing else: the visitor's last setup on the page's own quiet
+ * background, in the test's theme, with a fullscreen mode that drops the header too.
+ */
 export default function HomePage() {
   return (
-    <>
-      <SiteHeader />
-      <main className="mx-auto w-full max-w-6xl px-6 pt-16 pb-24">
-        <section className="mx-auto max-w-2xl text-center">
-          <h1 className="mt-6 text-5xl font-bold tracking-tight text-balance sm:text-6xl">
-            Type with intent.
-          </h1>
-          <p className="mt-5 text-lg text-pretty text-fg-muted">
-            TypeBolt measures every keystroke, shows you exactly where you hesitate, and turns it
-            into practice that makes you faster.
-          </p>
-          <div className="mt-8 flex flex-wrap justify-center gap-3">
-            <ButtonLink href="/typing-test" className="h-11 px-6">
-              Start typing ↵
-            </ButtonLink>
-            <ButtonLink href="/signup" variant="secondary" className="h-11 px-6">
-              Create an account
-            </ButtonLink>
-          </div>
-          <p className="mt-3 text-xs text-fg-muted">
-            Free · no sign-up needed · works with any keyboard layout
-          </p>
-        </section>
-
-        <div className="mx-auto mt-14 grid max-w-4xl gap-5 md:grid-cols-[1.6fr_1fr]">
-          <WordsPreview />
-          <SystemStatus />
-        </div>
-
-        <section aria-labelledby="explore-heading" className="mx-auto mt-20 max-w-4xl">
-          <h2 id="explore-heading" className="text-xl font-semibold tracking-tight">
-            Tests and training
-          </h2>
-          <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {EXPLORE.map((page) => (
-              <li key={page.path}>
-                <Link
-                  href={page.path}
-                  className="block h-full rounded-lg border border-border p-4 hover:bg-surface-muted"
-                >
-                  <span className="font-medium">{page.heading}</span>
-                  <span className="mt-1 block text-sm text-fg-muted">{page.description}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
-
-        <HomeChallenges />
+    <div className="flex min-h-dvh flex-col overflow-x-clip">
+      <div className="tt-chrome">
+        <SiteHeader />
+      </div>
+      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center px-4 py-8 sm:px-8 sm:py-12">
+        <h1 className="sr-only">{TYPING_TEST.heading}</h1>
+        <TestAmbient />
+        <TypingTestClient page />
       </main>
-    </>
+      <JsonLd data={application} />
+    </div>
   );
 }

@@ -92,12 +92,6 @@ export function TypingTest({
   const motion = useMotion(preferences.display);
   const { full, toggle: toggleFullscreen } = useFullscreen();
 
-  // On its own page the whole page follows the test's theme (ThemeSync, AppearanceSync).
-  const testTheme = preferences.display.theme;
-  const testAccent = preferences.display.accent;
-  useEffect(() => {
-    useAppearanceStore.getState().setTestTheme({ theme: testTheme, accent: testAccent });
-  }, [testTheme, testAccent]);
   useEffect(() => {
     if (!page) return;
     const store = useAppearanceStore.getState();

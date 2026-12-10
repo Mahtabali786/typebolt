@@ -75,7 +75,7 @@ export default async function SharedResultPage({ params }: PageProps<"/r/[attemp
           <Logo />
         </footer>
       </article>
-      <ButtonLink href="/typing-test">Take a typing test</ButtonLink>
+      <ButtonLink href="/">Take a typing test</ButtonLink>
     </main>
   );
 }

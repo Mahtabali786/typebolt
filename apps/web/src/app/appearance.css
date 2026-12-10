@@ -1423,47 +1423,34 @@ svg.kh.kh-tone-theme {
  * so a dark theme gives a dark board and a light one a light board.
  */
 .kb-case {
-  --kb-gap: calc(var(--u) * 0.11);
-  --kb-cap: color-mix(in srgb, var(--tl-surface) 94%, var(--tl-fg) 6%);
-  --kb-mod: color-mix(in srgb, var(--tl-surface) 80%, var(--tl-fg) 20%);
-  --kb-skirt: color-mix(in srgb, var(--tl-surface) 66%, var(--tl-fg) 34%);
-  --kb-legend: color-mix(in srgb, var(--tl-fg) 88%, transparent);
+  --kb-gap: calc(var(--u) * 0.12);
+  /*
+   * Every colour comes from the theme: the case is the theme's surface, keys are a step
+   * lifted from it with a darker front edge, legends are the theme's text. Light themes give
+   * light keys with ink legends, dark themes dark keys with bright legends.
+   */
+  --kb-case: color-mix(in srgb, var(--tl-surface) 96%, var(--tl-fg) 4%);
+  --kb-cap: color-mix(in srgb, var(--tl-surface-muted, var(--tl-surface)) 82%, var(--tl-fg) 18%);
+  --kb-mod: color-mix(in srgb, var(--tl-surface-muted, var(--tl-surface)) 90%, var(--tl-fg) 10%);
+  --kb-edge: color-mix(in srgb, var(--tl-bg, var(--tl-surface)) 70%, black 30%);
+  --kb-legend: var(--tl-fg);
+  --kb-legend-mod: var(--tl-fg-muted, var(--tl-fg));
   display: inline-block;
   /* Cached as one layer: only the key that changes is repainted, never the whole board. */
   will-change: transform;
-  padding: calc(var(--u) * 0.38);
-  border-radius: calc(var(--u) * 0.5);
-  /* The case carries a hint of the theme's accent, so the board belongs to the theme. */
-  background: linear-gradient(
-    180deg,
-    color-mix(
-      in srgb,
-      color-mix(in srgb, var(--tl-surface) 88%, var(--tl-fg) 12%) 90%,
-      var(--tl-accent)
-    ),
-    color-mix(
-      in srgb,
-      color-mix(in srgb, var(--tl-surface) 74%, var(--tl-fg) 26%) 88%,
-      var(--tl-accent)
-    )
-  );
+  padding: calc(var(--u) * 0.32);
+  border-radius: calc(var(--u) * 0.42);
+  background: var(--kb-case);
+  border: 1px solid var(--tl-border, color-mix(in srgb, var(--tl-fg) 12%, transparent));
   box-shadow:
-    inset 0 1px 0 color-mix(in srgb, white 35%, transparent),
-    inset 0 -2px 0 color-mix(in srgb, var(--tl-fg) 18%, transparent),
-    0 1px 0 color-mix(in srgb, var(--tl-fg) 10%, transparent),
-    0 18px 36px -16px var(--tl-shadow),
-    0 34px 60px -30px var(--tl-shadow);
+    inset 0 1px 0 color-mix(in srgb, white 6%, transparent),
+    0 1px 2px color-mix(in srgb, black 12%, transparent),
+    0 18px 40px -24px var(--tl-shadow, rgb(0 0 0 / 0.35));
 }
 .kb-plate {
   display: flex;
   flex-direction: column;
   gap: var(--kb-gap);
-  padding: calc(var(--u) * 0.16);
-  border-radius: calc(var(--u) * 0.26);
-  background: color-mix(in srgb, var(--tl-surface) 55%, var(--tl-fg) 45%);
-  box-shadow:
-    inset 0 2px 6px color-mix(in srgb, black 35%, transparent),
-    inset 0 -1px 0 color-mix(in srgb, white 12%, transparent);
 }
 .kb-row {
   display: flex;
@@ -1475,60 +1462,42 @@ svg.kh.kh-tone-theme {
   flex: none;
   width: calc(var(--u) * var(--w, 1) + var(--kb-gap) * (var(--w, 1) - 1));
   height: var(--u);
-  border-radius: calc(var(--u) * 0.16);
-  /* The skirt: the cap's sides, darker towards the bottom. */
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--face) 85%, var(--tl-fg) 15%),
-    var(--kb-skirt)
-  );
-  /* Crisp edges only: a blurred shadow under each of ~60 keys was costly to repaint. */
+  border-radius: calc(var(--u) * 0.18);
+  background: var(--face);
+  /* A crisp front edge for depth; no blur (cheap to repaint across ~60 keys). */
   box-shadow:
-    0 calc(var(--u) * 0.05) 0 color-mix(in srgb, black 28%, var(--kb-skirt)),
-    0 calc(var(--u) * 0.08) 0 color-mix(in srgb, black 12%, transparent);
+    inset 0 1px 0 color-mix(in srgb, white 9%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--tl-fg) 7%, transparent),
+    0 calc(var(--u) * 0.06) 0 color-mix(in srgb, var(--face) 55%, var(--kb-edge));
   transition: background-color 0.2s;
 }
 .kb-key[data-mod] {
   --face: var(--kb-mod);
 }
 .kb-key[style*="--tint"] {
-  --face: color-mix(in srgb, var(--tint) 55%, var(--kb-cap));
-}
-/* The cap's face: dished, lit from the top, smaller than the skirt. */
-.kb-key::before {
-  content: "";
-  position: absolute;
-  inset: calc(var(--u) * 0.05) calc(var(--u) * 0.09) calc(var(--u) * 0.15);
-  border-radius: calc(var(--u) * 0.12);
-  background:
-    radial-gradient(
-      ellipse 80% 60% at 50% 35%,
-      color-mix(in srgb, white 14%, transparent),
-      transparent 70%
-    ),
-    linear-gradient(180deg, color-mix(in srgb, var(--face) 88%, white 12%), var(--face));
-  box-shadow:
-    inset 0 1px 0 color-mix(in srgb, white 30%, transparent),
-    inset 0 -1px 1px color-mix(in srgb, black 10%, transparent);
+  --face: color-mix(in srgb, var(--tint) 60%, var(--kb-cap));
 }
 .kb-legend {
   position: absolute;
-  inset: calc(var(--u) * 0.05) calc(var(--u) * 0.09) calc(var(--u) * 0.15);
+  inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   font-family: var(--font-mono), ui-monospace, monospace;
-  font-size: calc(var(--u) * 0.34);
+  font-size: calc(var(--u) * 0.36);
+  font-weight: 500;
   color: var(--kb-legend);
   line-height: 1;
 }
 .kb-key[data-mod] .kb-legend {
   justify-content: flex-start;
   align-items: flex-end;
-  padding: 0 0 calc(var(--u) * 0.12) calc(var(--u) * 0.14);
+  padding: 0 0 calc(var(--u) * 0.14) calc(var(--u) * 0.16);
   font-family: var(--font-sans), system-ui, sans-serif;
   font-size: calc(var(--u) * 0.24);
+  font-weight: 400;
   letter-spacing: 0.02em;
+  color: var(--kb-legend-mod);
 }
 .kb-key[style*="--tint"] .kb-legend {
   color: #2c2c2a;
@@ -1537,19 +1506,19 @@ svg.kh.kh-tone-theme {
 .kb-homing::after {
   content: "";
   position: absolute;
-  bottom: calc(var(--u) * 0.12);
+  bottom: calc(var(--u) * 0.16);
   width: calc(var(--u) * 0.22);
   height: 2px;
   border-radius: 2px;
   background: currentColor;
-  opacity: 0.55;
+  opacity: 0.6;
 }
-/* The next key: an accent cap with a soft glow from beneath. */
+/* The next key: an accent cap with a soft glow. */
 .kb-key[data-target] {
   --face: var(--tl-accent);
-  --kb-skirt: color-mix(in srgb, var(--tl-accent) 70%, black 30%);
   box-shadow:
-    0 calc(var(--u) * 0.05) 0 color-mix(in srgb, var(--tl-accent) 55%, black 45%),
+    inset 0 1px 0 color-mix(in srgb, white 20%, transparent),
+    0 calc(var(--u) * 0.06) 0 color-mix(in srgb, var(--tl-accent) 55%, black 45%),
     0 0 calc(var(--u) * 0.45) color-mix(in srgb, var(--tl-accent) 45%, transparent);
   z-index: 1;
 }
@@ -1562,8 +1531,11 @@ svg.kh.kh-tone-theme {
  * with more errors; slow keys carry an accent bar along their front edge; keys not typed in
  * the test step back. Hover a key for its numbers.
  */
+.kb-case[data-heat-map] .kb-key:not([data-used]) {
+  --face: color-mix(in srgb, var(--kb-cap) 55%, var(--kb-case));
+}
 .kb-case[data-heat-map] .kb-key:not([data-used]) .kb-legend {
-  opacity: 0.35;
+  opacity: 0.55;
 }
 .kb-key[data-heat="1"] {
   --face: color-mix(in srgb, var(--tl-error) 22%, var(--kb-cap));
@@ -1572,12 +1544,10 @@ svg.kh.kh-tone-theme {
   --face: color-mix(in srgb, var(--tl-error) 42%, var(--kb-cap));
 }
 .kb-key[data-heat="3"] {
-  --face: color-mix(in srgb, var(--tl-error) 66%, var(--kb-cap));
-  --kb-skirt: color-mix(in srgb, var(--tl-error) 60%, black 40%);
+  --face: color-mix(in srgb, var(--tl-error) 70%, var(--kb-cap));
 }
 .kb-key[data-heat="4"] {
   --face: var(--tl-error);
-  --kb-skirt: color-mix(in srgb, var(--tl-error) 60%, black 40%);
 }
 .kb-key[data-heat="3"] .kb-legend,
 .kb-key[data-heat="4"] .kb-legend {
@@ -1628,10 +1598,9 @@ svg.kh.kh-tone-theme {
 .kb-key[data-used]:hover .kb-tip {
   display: flex;
 }
-.kb-key[data-used]:hover::before {
-  box-shadow:
-    inset 0 0 0 2px color-mix(in srgb, var(--tl-accent) 70%, transparent),
-    inset 0 1px 0 color-mix(in srgb, white 30%, transparent);
+.kb-key[data-used]:hover {
+  outline: 2px solid var(--tl-accent);
+  outline-offset: 1px;
 }
 /* The legend's samples. */
 .kb-swatch {

@@ -80,6 +80,20 @@ const envSchema = z
     AI_COACH_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120_000).default(45_000),
     /** AI reports per user per rolling 24 hours (rules-based reports are unlimited). */
     AI_COACH_DAILY_LIMIT: z.coerce.number().int().min(0).max(100).default(3),
+
+    /**
+     * Sign-in with Google, GitHub and Microsoft (OAuth 2.0). Each provider is on when both its
+     * client ID and secret are set; its redirect URI is
+     * {APP_URL}/api/v1/auth/oauth/{google|github|microsoft}/callback (docs/DEPLOYMENT.md).
+     */
+    GOOGLE_CLIENT_ID: z.string().min(1).optional(),
+    GOOGLE_CLIENT_SECRET: z.string().min(1).optional(),
+    GITHUB_CLIENT_ID: z.string().min(1).optional(),
+    GITHUB_CLIENT_SECRET: z.string().min(1).optional(),
+    MICROSOFT_CLIENT_ID: z.string().min(1).optional(),
+    MICROSOFT_CLIENT_SECRET: z.string().min(1).optional(),
+    /** "common" (personal and work accounts), "consumers", "organizations" or a tenant ID. */
+    MICROSOFT_TENANT: z.string().min(1).default("common"),
   })
   .transform((value) => ({
     ...value,

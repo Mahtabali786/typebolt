@@ -23,6 +23,8 @@ export const COOKIE_NAMES = {
   /** Non-secret marker that a session may exist; lets the web proxy gate pages without the token. */
   session: `${hostPrefix}tl_session`,
   csrf: `${hostPrefix}tl_csrf`,
+  /** The provider sign-in in progress (state and PKCE verifier), for ten minutes. */
+  oauth: `${hostPrefix}tl_oauth`,
 } as const;
 
 const REFRESH_PATH = `${API_PREFIX}/auth`;
@@ -91,3 +93,23 @@ export function setCsrfCookie(res: Response, token: string): void {
 }
 
 export { DAY_MS };
+
+const OAUTH_STATE_MS = 10 * 60_000;
+
+/**
+ * The provider sign-in in progress. Always SameSite=Lax: the browser must send it back on
+ * the provider's redirect to the callback (a top-level GET from another site), even where
+ * the session cookies are Strict.
+ */
+export function setOAuthStateCookie(res: Response, value: string): void {
+  res.cookie(COOKIE_NAMES.oauth, value, {
+    ...base,
+    sameSite: "lax",
+    httpOnly: true,
+    maxAge: OAUTH_STATE_MS,
+  });
+}
+
+export function clearOAuthStateCookie(res: Response): void {
+  res.clearCookie(COOKIE_NAMES.oauth, { ...base, sameSite: "lax", httpOnly: true });
+}

@@ -96,17 +96,14 @@ export function AppearanceSync() {
   // Variables and accent on <html>, whenever the appearance changes.
   useEffect(() => {
     const apply = () => {
-      const { appearance: current, testPage, testTheme } = useAppearanceStore.getState();
+      const { appearance: current, testTheme } = useAppearanceStore.getState();
       const style = document.documentElement.style;
       style.setProperty("--fx-speed", String(current.speed / 100));
       style.setProperty("--fx-intensity", String(current.intensity / 100));
       style.setProperty("--fx-opacity", String(current.backgroundOpacity / 100));
-      // On the test page the test's accent wins; a test theme brings its own accent.
-      const accent = !testPage
-        ? current.accent
-        : testTheme.theme === "app"
-          ? (testTheme.accent ?? current.accent)
-          : testTheme.accent;
+      // The chosen accent wins everywhere; a chosen theme brings its own accent.
+      const accent =
+        testTheme.theme === "app" ? (testTheme.accent ?? current.accent) : testTheme.accent;
       if (accent) {
         style.setProperty("--tl-accent", accent);
         style.setProperty("--tl-accent-fg", inkFor(accent));
@@ -122,11 +119,7 @@ export function AppearanceSync() {
     };
     apply();
     return useAppearanceStore.subscribe((state, previous) => {
-      if (
-        state.appearance !== previous.appearance ||
-        state.testPage !== previous.testPage ||
-        state.testTheme !== previous.testTheme
-      ) {
+      if (state.appearance !== previous.appearance || state.testTheme !== previous.testTheme) {
         apply();
       }
     });

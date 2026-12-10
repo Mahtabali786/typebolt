@@ -12,6 +12,7 @@ import { useZodForm } from "@/hooks/use-zod-form";
 import { useLogin } from "../api";
 import { useNextPath, useRedirectIfAuthenticated } from "../hooks";
 import { AuthCard } from "./auth-card";
+import { OAuthButtons, OAuthErrorNotice } from "./oauth-buttons";
 
 export function LoginForm() {
   useRedirectIfAuthenticated();
@@ -36,6 +37,10 @@ export function LoginForm() {
         </>
       }
     >
+      <div className="mb-5 flex flex-col gap-4">
+        <OAuthErrorNotice />
+        <OAuthButtons next={next} />
+      </div>
       <form
         noValidate
         className="flex flex-col gap-4"
@@ -56,7 +61,6 @@ export function LoginForm() {
           label="Email or username"
           name="identifier"
           autoComplete="username"
-          autoFocus
           value={form.values.identifier}
           error={form.errors.identifier}
           onChange={(event) => {

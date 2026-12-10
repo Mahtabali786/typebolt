@@ -62,7 +62,7 @@ export function toSessionUser(account: AccountRow): SessionUser {
 }
 
 /** Creates a refresh-token session (new family unless continuing one) and signs an access token. */
-async function issueTokens(
+export async function issueTokens(
   account: Pick<AccountRow, "id" | "role">,
   meta: ClientMeta,
   db: Db = prisma,

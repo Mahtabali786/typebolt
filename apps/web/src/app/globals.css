@@ -2129,3 +2129,14 @@ html[data-signed-in] .tl-when-signed-out,
 html:not([data-signed-in]) .tl-when-signed-in {
   display: none;
 }
+
+/* The sign-in panel's quote caret, blinking while it waits (components/typing-quote.tsx). */
+@keyframes tl-quote-caret {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0;
+  }
+}

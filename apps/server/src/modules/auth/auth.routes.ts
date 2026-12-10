@@ -2,6 +2,7 @@ import { Router } from "express";
 
 import { authController } from "./auth.controller.js";
 import { authLimits } from "./auth.rate-limits.js";
+import { oauthController } from "./oauth.controller.js";
 
 export const authRoutes = Router()
   .get("/session", authController.session)
@@ -20,4 +21,8 @@ export const authRoutes = Router()
     authController.forgotPassword,
   )
   .post("/password/reset", authLimits.reset, authController.resetPassword)
-  .post("/password/change", authLimits.changePassword, authController.changePassword);
+  .post("/password/change", authLimits.changePassword, authController.changePassword)
+  // Sign-in with Google, GitHub and Microsoft (OAuth 2.0, authorization code + PKCE).
+  .get("/oauth/providers", oauthController.providers)
+  .get("/oauth/:provider/start", authLimits.oauth, oauthController.start)
+  .get("/oauth/:provider/callback", authLimits.oauth, oauthController.callback);

@@ -1,4 +1,4 @@
-import type { Prisma, VerificationPurpose } from "../../generated/prisma/client.js";
+import type { AuthProvider, Prisma, VerificationPurpose } from "../../generated/prisma/client.js";
 import { prisma } from "../../services/database.js";
 
 /** Accepts the root client or a transaction client, so services can compose atomic flows. */
@@ -68,6 +68,63 @@ export const authRepository = {
         profile: { create: { displayName: data.username } },
         settings: { create: {} },
         preferences: { create: {} },
+      },
+      select: accountSelect,
+    });
+  },
+
+  // --- Sign-in providers (OAuth) ---------------------------------------------------------
+
+  /** The account a provider identity is linked to, if any. */
+  findAccountByProvider(provider: AuthProvider, providerAccountId: string, db: Db = prisma) {
+    return db.authAccount
+      .findUnique({
+        where: { provider_providerAccountId: { provider, providerAccountId } },
+        select: { user: { select: accountSelect } },
+      })
+      .then((link) => link?.user ?? null);
+  },
+
+  linkProvider(
+    data: {
+      userId: string;
+      provider: AuthProvider;
+      providerAccountId: string;
+      providerEmail: string | null;
+    },
+    db: Db = prisma,
+  ) {
+    return db.authAccount.create({ data });
+  },
+
+  /** An account created through a provider: no password, the provider identity linked. */
+  createOAuthAccount(
+    data: {
+      email: string;
+      username: string;
+      displayName: string;
+      emailVerified: boolean;
+      provider: AuthProvider;
+      providerAccountId: string;
+    },
+    db: Db = prisma,
+  ) {
+    return db.user.create({
+      data: {
+        email: data.email,
+        username: data.username,
+        passwordHash: null,
+        emailVerifiedAt: data.emailVerified ? new Date() : null,
+        profile: { create: { displayName: data.displayName } },
+        settings: { create: {} },
+        preferences: { create: {} },
+        authAccounts: {
+          create: {
+            provider: data.provider,
+            providerAccountId: data.providerAccountId,
+            providerEmail: data.email,
+          },
+        },
       },
       select: accountSelect,
     });

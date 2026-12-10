@@ -63,4 +63,6 @@ export const authLimits = {
   refresh: limiter("refresh", MINUTE, 60 * ipScale, byIp),
   usernameCheck: limiter("username", MINUTE, 60 * ipScale, byIp),
   changePassword: limiter("change-password", HOUR, 10 * ipScale, byIp),
+  /** Provider sign-ins (start and callback each count). */
+  oauth: limiter("oauth", 15 * MINUTE, 40 * ipScale, byIp),
 };

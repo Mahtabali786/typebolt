@@ -227,10 +227,7 @@ export function ResultStatus({ saving }: { saving: SavingState }) {
     case "guest":
       return (
         <p className="text-sm text-fg-muted">
-          <Link
-            href="/signup?next=/typing-test"
-            className="font-medium text-accent hover:underline"
-          >
+          <Link href="/signup?next=/" className="font-medium text-accent hover:underline">
             Create an account
           </Link>{" "}
           to save results, track personal bests and see your progress.

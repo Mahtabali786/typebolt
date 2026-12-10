@@ -20,7 +20,7 @@ describe("landing pages", () => {
   });
 
   it("use clean lowercase paths", () => {
-    for (const page of LANDING_PAGES) expect(page.path).toMatch(/^\/[a-z0-9-]+(\/[a-z0-9-]+)*$/);
+    for (const page of LANDING_PAGES) expect(page.path).toMatch(/^\/([a-z0-9-]+(\/[a-z0-9-]+)*)?$/);
     expect(TEST_VARIANT_SLUGS).toContain("1-minute");
   });
 

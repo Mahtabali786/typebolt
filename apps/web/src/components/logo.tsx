@@ -21,6 +21,21 @@ export function BoltMark({ size = 22, className }: { size?: number; className?: 
   );
 }
 
+/** The bolt and the wordmark at display size, not a link (e.g. the sign-in page's panel). */
+export function BrandLockup({ className }: { className?: string }) {
+  return (
+    <span
+      className={`inline-flex items-center gap-[0.18em] font-extrabold tracking-tight italic ${className ?? ""}`}
+    >
+      <BoltMark size={0} className="size-[1.15em]" />
+      <span>
+        <span className="text-fg">Type</span>
+        <span style={{ color: BOLT }}>Bolt</span>
+      </span>
+    </span>
+  );
+}
+
 /** The bolt and the wordmark ("Type" in ink, "Bolt" in the theme's accent), linking home. */
 export function Logo() {
   return (

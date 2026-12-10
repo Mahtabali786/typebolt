@@ -14,6 +14,7 @@ import { useZodForm } from "@/hooks/use-zod-form";
 import { useRegister, useUsernameAvailability } from "../api";
 import { useNextPath, useRedirectIfAuthenticated } from "../hooks";
 import { AuthCard } from "./auth-card";
+import { OAuthButtons } from "./oauth-buttons";
 import { PasswordStrengthMeter } from "./password-strength-meter";
 
 function UsernameStatus({ username }: { username: string }) {
@@ -63,6 +64,9 @@ export function RegisterForm() {
         </>
       }
     >
+      <div className="mb-5">
+        <OAuthButtons next={next} verb="Sign up" />
+      </div>
       <form
         noValidate
         className="flex flex-col gap-4"
@@ -84,7 +88,6 @@ export function RegisterForm() {
           name="email"
           type="email"
           autoComplete="email"
-          autoFocus
           value={form.values.email}
           error={form.errors.email}
           onChange={(event) => {

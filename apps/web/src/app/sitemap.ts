@@ -10,7 +10,7 @@ import { absoluteUrl } from "@/lib/site";
 export const revalidate = 3600;
 
 /**
- * Public, indexable pages only: the home page, the landing pages, the course and exam
+ * Public, indexable pages only: the home page (the typing test), the landing pages, the course and exam
  * catalogues and leaderboards. Accounts, profiles, results and rooms are excluded.
  */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
@@ -26,7 +26,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   return [
     entry("/", 1, "weekly"),
-    ...LANDING_PAGES.map((page) => entry(page.path, page.path === "/typing-test" ? 0.9 : 0.8)),
+    ...LANDING_PAGES.filter((page) => page.path !== "/").map((page) => entry(page.path, 0.8)),
     entry("/academy", 0.7, "weekly"),
     ...(courses ?? []).map((course) => entry(`/academy/${course.slug}`, 0.6)),
     entry("/exams", 0.7, "weekly"),

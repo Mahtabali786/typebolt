@@ -104,3 +104,28 @@ export type AuthSession = z.infer<typeof authSessionSchema>;
 
 /** Generic acknowledgement for flows that must not reveal whether an account exists. */
 export const acceptedSchema = z.object({ accepted: z.literal(true) });
+
+/** Sign-in providers (OAuth 2.0), in the order their buttons appear. */
+export const OAUTH_PROVIDERS = ["google", "github", "microsoft"] as const;
+export type OAuthProvider = (typeof OAUTH_PROVIDERS)[number];
+
+/** Which providers this deployment has credentials for. */
+export const oauthProvidersSchema = z.object({
+  providers: z.array(z.enum(OAUTH_PROVIDERS)),
+});
+export type OAuthProviders = z.infer<typeof oauthProvidersSchema>;
+
+/**
+ * Why a provider sign-in came back without a session, as `?oauth=` on the sign-in page.
+ * The page explains each in words; anything else reads as "failed".
+ */
+export const OAUTH_ERRORS = [
+  "unavailable",
+  "cancelled",
+  "failed",
+  "no_email",
+  "email_in_use",
+  "suspended",
+  "closed",
+] as const;
+export type OAuthError = (typeof OAUTH_ERRORS)[number];

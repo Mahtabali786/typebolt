@@ -37,8 +37,9 @@ export interface LandingPage {
 
 const HUB = "/typing-test";
 
+/** The typing test itself: the home page. Its variants keep their /typing-test/… paths. */
 export const TYPING_TEST: LandingPage = {
-  path: HUB,
+  path: "/",
   title: "Free typing test: check your WPM and accuracy",
   description:
     "Take a free online typing test and get your words per minute, accuracy, consistency and the keys that slow you down. No sign-up needed.",
@@ -434,7 +435,7 @@ export const TYPING_PRACTICE: LandingPage = {
       ],
     },
   ],
-  related: ["/typing-lessons", HUB, `${HUB}/1-minute`, `${HUB}/numbers`],
+  related: ["/typing-lessons", "/", `${HUB}/1-minute`, `${HUB}/numbers`],
 };
 
 export const TYPING_LESSONS: LandingPage = {
@@ -471,7 +472,7 @@ export const TYPING_LESSONS: LandingPage = {
       ],
     },
   ],
-  related: ["/typing-practice", HUB, `${HUB}/1-minute`, `${HUB}/code`],
+  related: ["/typing-practice", "/", `${HUB}/1-minute`, `${HUB}/code`],
 };
 
 export const LANDING_PAGES: readonly LandingPage[] = [
