@@ -14,14 +14,17 @@ import { raceActions } from "../lib/race-actions";
  * replays them against the race text and computes everyone's live progress, speed and
  * position from them. A batch carries only the events after the last acknowledged one; a
  * lost acknowledgement or a reconnect simply resends from where the server says it is.
- * Returns the server's reason when it rejected the progress.
+ * Returns the server's reason when it rejected the progress, and when (local clock) the
+ * server last accepted new keystrokes: its inactivity timer runs from then.
  */
 export function useLiveProgress(
   socket: AppSocket,
   session: TypingSession | null,
   active: boolean,
-): string | null {
+): { rejected: string | null; lastAcceptedAt: number | null } {
   const [rejected, setRejected] = useState<string | null>(null);
+  // Tied to its session, so a new race (a new session) starts with no activity yet.
+  const [accepted, setAccepted] = useState<{ session: TypingSession; at: number } | null>(null);
   const acked = useRef(0);
   const inFlight = useRef(false);
 
@@ -40,6 +43,7 @@ export function useLiveProgress(
       actions
         .progress(from, events.slice(from, from + RACE_LIMITS.maxProgressEvents))
         .then(({ received }) => {
+          if (received > from) setAccepted({ session, at: Date.now() });
           acked.current = received;
         })
         .catch((error: unknown) => {
@@ -63,5 +67,8 @@ export function useLiveProgress(
     };
   }, [socket, session, active, rejected]);
 
-  return rejected;
+  return {
+    rejected,
+    lastAcceptedAt: accepted?.session === session ? accepted.at : null,
+  };
 }

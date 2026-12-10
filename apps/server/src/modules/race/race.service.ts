@@ -793,7 +793,7 @@ export class RaceService {
         );
       for (const player of idle) await this.removeInactive(room, player.userId);
       if (racing()) {
-        this.schedule(room, "inactivity", Math.min(5000, this.timings.inactiveMs / 2), check);
+        this.schedule(room, "inactivity", Math.min(1000, this.timings.inactiveMs / 2), check);
       }
     };
     this.schedule(room, "inactivity", Math.min(5000, this.timings.inactiveMs / 2), check);

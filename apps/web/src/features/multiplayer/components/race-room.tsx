@@ -29,6 +29,7 @@ import {
   lobbyStatus,
   racePhase,
   racerCursors,
+  serverNow,
   type RacePhase,
 } from "../lib/race";
 import { RaceFinish, type FinishAction } from "./race-finish";
@@ -95,8 +96,6 @@ function GuestJoin({ code }: { code: string }) {
 
 /** How long "GO!" stays up after the start. */
 const GO_MS = 800;
-/** The big centre countdown shows for the last seconds only. */
-const OVERLAY_MS = 3000;
 
 /** Everyone in the room as overlapping avatars; the player's own one is ringed. */
 function PlayerStack({ players, me }: { players: RoomState["players"]; me: string | undefined }) {
@@ -144,10 +143,59 @@ function StartBar({ room, now }: { room: RoomState; now: number }) {
   );
 }
 
+/** The idle warning shows for the last seconds before the server removes the racer. */
+const WARN_MS = 15_000;
+
 /**
- * The countdown, over the page: 3, 2, 1 on the server's clock, so every player sees the same
- * number at the same moment, then "GO!" for a moment as typing opens. Nothing is shown while
- * racing: there is no running clock.
+ * "Are you still there?": pinned to the top while the racer has typed nothing for a while,
+ * counting down to the moment the server takes them out of the race. Typing clears it.
+ */
+function InactivityWarning({ remainingMs }: { remainingMs: number }) {
+  const seconds = Math.max(0, Math.ceil(remainingMs / 1000));
+  const share = Math.min(1, Math.max(0, remainingMs / WARN_MS));
+  return (
+    <div className="pointer-events-none fixed inset-x-0 top-0 z-50 flex justify-center px-4 pt-3">
+      <div
+        role="alert"
+        className="pointer-events-auto w-full max-w-xl animate-[tl-drop-in_0.3s_ease-out_both] overflow-hidden rounded-xl border border-warning/50 bg-surface/80 shadow-2xl backdrop-blur-xl"
+      >
+        <div className="flex items-center gap-4 px-4 py-3">
+          <span
+            aria-hidden="true"
+            className="flex size-9 shrink-0 items-center justify-center rounded-full bg-warning/15 text-warning"
+          >
+            <svg viewBox="0 0 20 20" className="size-5 fill-current">
+              <path d="M10 2.5 1.5 17h17L10 2.5Zm-.9 5h1.8l-.2 5h-1.4l-.2-5Zm.9 8.1a1.05 1.05 0 1 1 0-2.1 1.05 1.05 0 0 1 0 2.1Z" />
+            </svg>
+          </span>
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="font-semibold">Are you still there?</span>
+            <span className="text-sm text-fg-muted">
+              Type to stay in the race. Inactive racers are removed and their result isn&apos;t
+              saved.
+            </span>
+          </span>
+          <span className="flex flex-col items-center leading-none">
+            <span className="text-2xl font-bold text-warning tabular-nums">{seconds}</span>
+            <span className="text-[10px] text-fg-muted">seconds</span>
+          </span>
+        </div>
+        <div aria-hidden="true" className="h-1 bg-warning/15">
+          <span
+            className="block h-full bg-warning transition-[width] duration-200 ease-linear"
+            style={{ width: `${String(share * 100)}%` }}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The countdown, over the page from the moment it starts (the second player is in): a
+ * frosted backdrop and a glass card counting down on the server's clock, so every player
+ * sees the same number at the same moment; then "GO!" while the glass clears and typing
+ * opens. It never takes clicks: the text below can be clicked to get ready.
  */
 function CountdownOverlay({
   phase,
@@ -155,6 +203,8 @@ function CountdownOverlay({
   now,
   animate,
   cinematic,
+  players,
+  me,
 }: {
   phase: RacePhase;
   startsAt: number | null;
@@ -162,12 +212,16 @@ function CountdownOverlay({
   animate: boolean;
   /** Letterbox bars and a vignette during the countdown, opening at GO (Appearance). */
   cinematic: boolean;
+  players: RoomState["players"];
+  me: string | undefined;
 }) {
   const go = phase.kind === "racing" && startsAt !== null && now - startsAt < GO_MS;
-  // The header counts the longer waits ("Starts in 9"); the big numbers are the last three.
-  const final = phase.kind === "countdown" && phase.remainingMs <= OVERLAY_MS;
-  if (!final && !go) return null;
+  if (phase.kind !== "countdown" && !go) return null;
   const label = phase.kind === "countdown" ? String(countdownSeconds(phase.remainingMs)) : "GO!";
+  // How much of the current second is left: the ring sweeps it away.
+  const secondLeft = phase.kind === "countdown" ? (phase.remainingMs % 1000 || 1000) / 1000 : 0;
+  const r = 66;
+  const circumference = 2 * Math.PI * r;
   return (
     <div
       role="timer"
@@ -175,6 +229,14 @@ function CountdownOverlay({
       aria-label={phase.kind === "countdown" ? `Starting in ${label}` : "Go"}
       className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center"
     >
+      <span
+        aria-hidden="true"
+        className={cx(
+          "absolute inset-0 bg-bg/40 backdrop-blur-md transition-opacity duration-500",
+          animate && "animate-[tl-fade-in_0.35s_ease-out_both]",
+        )}
+        style={{ opacity: go ? 0 : 1 }}
+      />
       {cinematic && animate && (
         <>
           <span className="rt-vignette" style={{ opacity: go ? 0 : 1 }} />
@@ -188,19 +250,58 @@ function CountdownOverlay({
           />
         </>
       )}
-      <span
-        // A new element per number: each one pops in on its own.
-        key={label}
+      <div
         className={cx(
-          "flex size-36 items-center justify-center rounded-full font-black tracking-tight tabular-nums shadow-2xl ring-1 backdrop-blur-md",
-          go
-            ? "bg-success/90 text-5xl text-white ring-success/40"
-            : "bg-surface/85 text-7xl text-fg ring-border",
-          animate && "animate-[tl-count_0.9s_cubic-bezier(0.22,1,0.36,1)_both]",
+          "relative flex flex-col items-center gap-5 rounded-[2rem] border border-white/10 bg-surface/55 px-12 pt-8 pb-7 shadow-2xl ring-1 ring-black/10 backdrop-blur-2xl transition-[opacity,transform] duration-500",
+          go && "scale-105 opacity-0 delay-300",
+          animate && "animate-[tl-fade-up_0.4s_cubic-bezier(0.22,1,0.36,1)_both]",
         )}
       >
-        {label}
-      </span>
+        <span className="text-xs font-semibold tracking-[0.25em] text-fg-muted uppercase">
+          {go ? "Type!" : "Race starts in"}
+        </span>
+        <span className="relative flex size-40 items-center justify-center">
+          <svg viewBox="0 0 160 160" className="absolute inset-0 -rotate-90" aria-hidden="true">
+            <circle
+              cx="80"
+              cy="80"
+              r={r}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="6"
+              className="text-fg/10"
+            />
+            <circle
+              key={label}
+              cx="80"
+              cy="80"
+              r={r}
+              fill="none"
+              stroke={go ? "var(--tl-success)" : "var(--tl-accent)"}
+              strokeWidth="6"
+              strokeLinecap="round"
+              strokeDasharray={circumference}
+              strokeDashoffset={circumference * (1 - (go ? 1 : secondLeft))}
+              className="transition-[stroke-dashoffset] duration-100 ease-linear"
+            />
+          </svg>
+          <span
+            // A new element per number: each one pops in on its own.
+            key={label}
+            className={cx(
+              "relative font-black tracking-tight tabular-nums drop-shadow-sm",
+              go ? "text-6xl text-success" : "text-8xl text-fg",
+              animate && "animate-[tl-count_0.9s_cubic-bezier(0.22,1,0.36,1)_both]",
+            )}
+          >
+            {label}
+          </span>
+        </span>
+        <span className="flex items-center gap-3 text-sm text-fg-muted">
+          <PlayerStack players={players} me={me} />
+          {players.length} {players.length === 1 ? "racer" : "racers"}
+        </span>
+      </div>
     </div>
   );
 }
@@ -255,7 +356,7 @@ export function RaceRoomView({ code }: { code: string }) {
 
   const phase = room ? racePhase(room, now) : null;
   const [session, setSession] = useState<TypingSession | null>(null);
-  const rejected = useLiveProgress(socket, session, phase?.kind === "racing");
+  const { rejected, lastAcceptedAt } = useLiveProgress(socket, session, phase?.kind === "racing");
   const [cursorsOn] = useRacerCursors();
   const textLength = useMemo(
     () => (assignment ? graphemes(assignment.setup.customText.trim()).length : 0),
@@ -323,6 +424,8 @@ export function RaceRoomView({ code }: { code: string }) {
       now={now}
       animate={motion !== null}
       cinematic={raceEffects.includes("start-cinematic")}
+      players={room.players.filter((player) => player.outcome !== "LEFT")}
+      me={me}
     />
   );
   const language = LANGUAGES[room.settings.language].name;
@@ -568,8 +671,18 @@ export function RaceRoomView({ code }: { code: string }) {
     );
   }
 
+  // Typed nothing for a while: warn before the server takes the racer out.
+  const activityAt = Math.max(
+    room.startsAt ?? now,
+    lastAcceptedAt === null ? 0 : serverNow(clock?.offsetMs, lastAcceptedAt),
+  );
+  const idleLeftMs = activityAt + RACE_LIMITS.inactiveMs - now;
+  const idle =
+    phase.kind === "racing" && (session?.result ?? null) === null && idleLeftMs <= WARN_MS;
+
   return (
     <div className="flex flex-col gap-6">
+      {idle && <InactivityWarning remainingMs={idleLeftMs} />}
       <IssuedTestRunner
         key={assignment.attemptId}
         test={assignment}

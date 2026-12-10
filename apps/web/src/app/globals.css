@@ -1510,6 +1510,20 @@
     transform: none;
   }
 }
+@keyframes tl-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* A banner sliding down from the top edge (e.g. the race's inactivity warning). */
+@keyframes tl-drop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-12px);
+  }
+}
+
 @keyframes tl-draw {
   from {
     stroke-dashoffset: var(--tl-draw-length, 1);
