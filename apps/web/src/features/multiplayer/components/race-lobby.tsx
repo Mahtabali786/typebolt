@@ -110,6 +110,69 @@ function CountdownStatus({ room, fetchedAt }: { room: PublicRoomSummary; fetched
   );
 }
 
+/** One listed room: language, name, who's in, how full, its status and the way in. */
+function RoomRow({ room, fetchedAt }: { room: PublicRoomSummary; fetchedAt: number }) {
+  const open = room.visibility === "PUBLIC";
+  const racing = room.progress !== null;
+  const lang = LANGUAGES[room.settings.language];
+  const title = !open ? "Private room" : room.quickJoin ? "Quick Join" : `Room of ${room.host}`;
+  const detail = [
+    lang.nativeName,
+    !open ? "link only" : racing ? null : room.quickJoin ? null : "public",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return (
+    <li
+      className={cx(
+        "grid grid-cols-[2.5rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 py-3 sm:grid-cols-[2.5rem_minmax(0,1fr)_7rem_4.5rem_7.5rem_3.5rem]",
+        !open && "text-fg-muted",
+      )}
+    >
+      <span className="rounded bg-accent-soft py-0.5 text-center text-[10px] font-semibold text-accent uppercase">
+        {room.settings.language}
+      </span>
+      <span className="flex min-w-0 flex-col">
+        <span className={cx("truncate", open ? "font-medium" : "text-fg-muted")}>{title}</span>
+        <span className="truncate text-xs text-fg-muted">{detail}</span>
+      </span>
+      <span className="hidden sm:block">
+        <Faces faces={room.faces} size="xs" />
+      </span>
+      <span className="hidden text-sm text-fg-muted tabular-nums sm:block">
+        {open
+          ? `${String(room.players)}/${String(room.maxPlayers)}`
+          : `${String(room.players)} ${room.players === 1 ? "player" : "players"}`}
+      </span>
+      <span className="hidden text-sm sm:block">
+        <RoomStatus room={room} fetchedAt={fetchedAt} />
+      </span>
+      <span className="justify-self-end">
+        {racing ? null : room.code ? (
+          <Link
+            href={invitePath(room.code)}
+            className="rounded-md border border-border px-3 py-1 text-sm font-medium hover:bg-surface-muted"
+          >
+            Join
+          </Link>
+        ) : (
+          <span title="Link only" aria-label="Link only" className="text-fg-subtle">
+            <svg aria-hidden="true" viewBox="0 0 20 20" className="size-4">
+              <rect x="4.5" y="9" width="11" height="8" rx="1.5" fill="currentColor" />
+              <path
+                d="M7 9V6.5a3 3 0 0 1 6 0V9"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                fill="none"
+              />
+            </svg>
+          </span>
+        )}
+      </span>
+    </li>
+  );
+}
+
 /** The live search: time waited, the accepted speed range and who else is looking. */
 function SearchStatus({
   status,
@@ -174,7 +237,7 @@ export function RaceLobby() {
   const [language, setLanguage] = useState<LanguageCode>("en");
   const [creating, setCreating] = useState(false);
   const [filter, setFilter] = useState<LanguageCode | "all">("all");
-  const [showRaces, setShowRaces] = useState(false);
+  const [showRaces, setShowRaces] = useState(true);
   const [code, setCode] = useState("");
   const [pending, setPending] = useState<"quick" | "create" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -219,6 +282,9 @@ export function RaceLobby() {
   const listed = (rooms.data ?? []).filter(
     (room) => filter === "all" || room.settings.language === filter,
   );
+  // Rooms taking players, and (in their own list) races under way.
+  const joinable = listed.filter((room) => room.progress === null);
+  const racingRooms = listed.filter((room) => room.progress !== null);
   const openRooms: Record<string, number> = {};
   for (const room of rooms.data ?? []) {
     if (room.visibility === "PUBLIC") {
@@ -344,7 +410,7 @@ export function RaceLobby() {
           <Spinner />
         ) : rooms.error ? (
           <Alert tone="error">{errorMessage(rooms.error)}</Alert>
-        ) : listed.length === 0 ? (
+        ) : joinable.length === 0 ? (
           <p className="border-y border-border py-4 text-sm text-fg-muted">
             No open rooms right now.{" "}
             <button
@@ -369,77 +435,31 @@ export function RaceLobby() {
               setHovering(false);
             }}
           >
-            {listed.map((room, index) => {
-              const open = room.visibility === "PUBLIC";
-              const racing = room.progress !== null;
-              const lang = LANGUAGES[room.settings.language];
-              return (
-                <li
-                  key={room.code ?? `private-${String(index)}`}
-                  className={cx(
-                    "grid grid-cols-[2.5rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 py-3 sm:grid-cols-[2.5rem_minmax(0,1fr)_2rem_4.5rem_7rem_auto]",
-                    racing && "text-fg-muted",
-                  )}
-                >
-                  <span className="rounded bg-accent-soft py-0.5 text-center text-[10px] font-semibold text-accent uppercase">
-                    {room.settings.language}
-                  </span>
-                  <span className="flex min-w-0 flex-col">
-                    <span className="truncate font-medium">
-                      {open ? `Room of ${room.host}` : "Private room"}
-                    </span>
-                    <span className="truncate text-xs text-fg-muted">
-                      {lang.nativeName} ·{" "}
-                      {racing ? "race under way" : open ? "auto start" : "link only"}
-                    </span>
-                  </span>
-                  <span className="hidden sm:block">
-                    {open && <Avatar name={room.host} url={room.hostAvatarUrl} size="xs" />}
-                  </span>
-                  <span className="hidden text-sm text-fg-muted tabular-nums sm:block">
-                    {open
-                      ? `${String(room.players)}/${String(room.maxPlayers)}`
-                      : `${String(room.players)} ${room.players === 1 ? "player" : "players"}`}
-                  </span>
-                  <span className="hidden text-sm sm:block">
-                    <RoomStatus room={room} fetchedAt={rooms.dataUpdatedAt} />
-                  </span>
-                  <span className="justify-self-end">
-                    {racing ? null : room.code ? (
-                      <Link
-                        href={invitePath(room.code)}
-                        className="rounded-md border border-border px-3 py-1 text-sm font-medium hover:bg-surface-muted"
-                      >
-                        Join
-                      </Link>
-                    ) : (
-                      <span title="Link only" aria-label="Link only" className="text-fg-subtle">
-                        <svg aria-hidden="true" viewBox="0 0 20 20" className="size-4">
-                          <rect x="4.5" y="9" width="11" height="8" rx="1.5" fill="currentColor" />
-                          <path
-                            d="M7 9V6.5a3 3 0 0 1 6 0V9"
-                            stroke="currentColor"
-                            strokeWidth="1.6"
-                            fill="none"
-                          />
-                        </svg>
-                      </span>
-                    )}
-                  </span>
-                </li>
-              );
-            })}
+            {joinable.map((room, index) => (
+              <RoomRow
+                key={room.code ?? `private-${String(index)}`}
+                room={room}
+                fetchedAt={rooms.dataUpdatedAt}
+              />
+            ))}
           </ul>
         )}
 
-        {live && live.racing.races > 0 && (
-          <div className="flex flex-col gap-2 border-b border-border py-3 text-xs text-fg-muted">
-            <div className="flex items-center justify-between gap-3">
-              <span className="flex items-center gap-3">
-                <span className="size-1.5 rounded-full bg-success" aria-hidden="true" />
-                Racing now · {live.racing.races} {live.racing.races === 1 ? "race" : "races"} ·{" "}
-                {live.racing.players} {live.racing.players === 1 ? "player" : "players"}
-                <Faces faces={live.races.flatMap((race) => race.faces).slice(0, 8)} size="xs" />
+        {racingRooms.length > 0 && (
+          <div className="flex flex-col border-b border-border pt-4 text-sm">
+            <div className="flex items-center justify-between gap-3 pb-2 text-xs text-fg-muted">
+              <span className="flex items-center gap-2.5">
+                <span className="relative flex size-2" aria-hidden="true">
+                  <span className="absolute inline-flex size-full animate-ping rounded-full bg-success/60" />
+                  <span className="relative inline-flex size-2 rounded-full bg-success" />
+                </span>
+                <span>
+                  Racing now · {live?.racing.races ?? racingRooms.length}{" "}
+                  {(live?.racing.races ?? racingRooms.length) === 1 ? "race" : "races"} ·{" "}
+                  {live?.racing.players ?? 0}{" "}
+                  {(live?.racing.players ?? 0) === 1 ? "player" : "players"}
+                </span>
+                <Faces faces={racingRooms.flatMap((room) => room.faces).slice(0, 8)} size="xs" />
               </span>
               <button
                 type="button"
@@ -447,31 +467,19 @@ export function RaceLobby() {
                 onClick={() => {
                   setShowRaces((current) => !current);
                 }}
-                className="hover:text-fg"
+                className="rounded px-1.5 py-0.5 hover:bg-surface-muted hover:text-fg"
               >
                 {showRaces ? "hide ▴" : "show ▾"}
               </button>
             </div>
             {showRaces && (
-              <ul className="flex flex-col gap-1">
-                {live.races.map((race, index) => (
-                  <li key={index} className="flex items-center justify-between gap-3">
-                    <span className="flex items-center gap-2">
-                      <span className="rounded bg-surface-muted px-1.5 text-[10px] font-semibold uppercase">
-                        {race.language}
-                      </span>
-                      {race.visibility === "PUBLIC"
-                        ? "Public race"
-                        : race.visibility === "MATCH"
-                          ? "Ranked match"
-                          : "Private race"}{" "}
-                      · {race.players} {race.players === 1 ? "player" : "players"}
-                      <Faces faces={race.faces} size="xs" />
-                    </span>
-                    <span className="tabular-nums">
-                      {race.elapsedMs === null ? "Starting" : formatElapsed(race.elapsedMs)}
-                    </span>
-                  </li>
+              <ul className="divide-y divide-border border-t border-border">
+                {racingRooms.map((room, index) => (
+                  <RoomRow
+                    key={`racing-${String(index)}`}
+                    room={room}
+                    fetchedAt={rooms.dataUpdatedAt}
+                  />
                 ))}
               </ul>
             )}

@@ -130,7 +130,7 @@ function Lane({
               {me ? "You" : player.displayName}
             </span>
             {player.guest && <GuestBadge />}
-            {!player.connected && !left && (
+            {!player.connected && !left && !player.result && (
               <span
                 className="size-1.5 shrink-0 animate-pulse rounded-full bg-warning"
                 title="Reconnecting"

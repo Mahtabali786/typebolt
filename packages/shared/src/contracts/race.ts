@@ -180,6 +180,8 @@ export interface RoomState {
   state: (typeof RACE_STATES)[number];
   /** Who starts the race (see ROOM_START_MODES). */
   startMode: RoomStartMode;
+  /** Opened by Quick Join: titled "Quick Join" rather than after its host. */
+  quickJoin: boolean;
   maxPlayers: number;
   settings: RaceSettings;
   players: RacePlayer[];
@@ -290,6 +292,12 @@ export const raceResultSchema = z.object({
 export type RaceResult = z.infer<typeof raceResultSchema>;
 
 /** `GET /races/public`: open public rooms, for the lobby list. */
+const raceFaceSchema = z.object({ name: z.string(), avatarUrl: z.string().nullable() });
+export type RaceFace = z.infer<typeof raceFaceSchema>;
+
+/** Faces shown per listed room. */
+export const ROOM_FACES_MAX = 5;
+
 export const publicRoomSummarySchema = z.object({
   /** Null for link-only rooms: they are listed, but only their invitation link opens them. */
   code: z.string().nullable(),
@@ -305,11 +313,12 @@ export const publicRoomSummarySchema = z.object({
   startsInMs: z.number().int().nullable(),
   /** 0..1, how far the leader is, for a race under way (listed, but closed to joiners); else null. */
   progress: z.number().min(0).max(1).nullable(),
+  /** Opened by Quick Join (listed as "Quick Join" rather than by its host). */
+  quickJoin: z.boolean(),
+  /** A few of the players (empty for link-only rooms). */
+  faces: z.array(raceFaceSchema).max(ROOM_FACES_MAX),
 });
 export type PublicRoomSummary = z.infer<typeof publicRoomSummarySchema>;
-
-const raceFaceSchema = z.object({ name: z.string(), avatarUrl: z.string().nullable() });
-export type RaceFace = z.infer<typeof raceFaceSchema>;
 
 /** `GET /races/live`: what is happening right now, for the lobby header. */
 export const raceLiveStatsSchema = z.object({

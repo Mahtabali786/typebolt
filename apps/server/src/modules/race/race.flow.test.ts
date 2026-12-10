@@ -802,6 +802,51 @@ describe("public rooms and rematches", () => {
     ok(await user("bob").socket.emitWithAck("room:leave", {}));
   });
 });
+describe("results while others race", () => {
+  it("places a finisher at once, keeps their place when they move on, and lets them rematch", async () => {
+    const race = await startPrivateRace(["kim", "joe", "eve"]);
+    const [kimTest, joeTest] = race.assignments;
+    if (!kimTest || !joeTest) throw new Error("missing assignments");
+    const kim = user("kim");
+    const joe = user("joe");
+    const kimEvents = play(kimTest);
+    const joeEvents = play(joeTest, 6);
+
+    // Kim is through first: placed (with her speed chart) while the others still race.
+    const placed = next(joe.socket, "room:state", (room) =>
+      room.players.some((player) => player.username === kim.username && player.place === 1),
+    );
+    await stream(kim.socket, kimEvents);
+    expect((await submit(kim.http, kimTest, kimEvents)).status).toBe(200);
+    const midway = await placed;
+    expect(midway.state).toBe("IN_PROGRESS");
+    const kimMidway = midway.players.find((player) => player.username === kim.username);
+    expect(kimMidway?.trace?.length).toBeGreaterThan(0);
+    for (const player of midway.players.filter((entry) => entry.username !== kim.username)) {
+      expect(player).toMatchObject({ place: null, outcome: null, result: null, trace: null });
+    }
+
+    // She rematches straight away: a new room, and the old one shows where it went.
+    const pointed = next(joe.socket, "room:state", (room) => room.nextCode !== null);
+    const rematch = ok(await kim.socket.emitWithAck("room:rematch", {}));
+    expect(rematch.code).not.toBe(race.code);
+    expect((await pointed).nextCode).toBe(rematch.code);
+
+    // Joe finishes, Eve leaves: Kim keeps her first place although she has moved on.
+    const finished = next(joe.socket, "room:state", stateIs("FINISHED"));
+    await stream(joe.socket, joeEvents);
+    expect((await submit(joe.http, joeTest, joeEvents)).status).toBe(200);
+    ok(await user("eve").socket.emitWithAck("room:leave", {}));
+    const final = await finished;
+    const byName = new Map(final.players.map((player) => [player.username, player]));
+    expect(byName.get(kim.username)).toMatchObject({ place: 1, outcome: "FINISHED" });
+    expect(byName.get(joe.username)).toMatchObject({ place: 2, outcome: "FINISHED" });
+    expect(byName.get(user("eve").username)).toMatchObject({ place: null, outcome: "LEFT" });
+    await kim.socket.emitWithAck("room:leave", {});
+    await joe.socket.emitWithAck("room:leave", {});
+  });
+});
+
 describe("matchmaking", () => {
   it("matches two searching players into one closed race, once", async () => {
     const host = user("host");

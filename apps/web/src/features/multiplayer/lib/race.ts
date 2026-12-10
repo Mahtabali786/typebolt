@@ -175,6 +175,7 @@ export function resultBadges(players: readonly RacePlayer[]): Map<string, Result
 /** The headline for a player's finish: "You won!", "You finished 2nd", … */
 export function finishHeadline(place: number | null, racers: number): string {
   if (place === 1) return racers > 1 ? "You won!" : "You finished";
+  if (place !== null && place <= 3) return `On the podium, ${ordinal(place)} place`;
   if (place !== null) return `You finished ${ordinal(place)}`;
   return "Not placed";
 }

@@ -2,10 +2,10 @@
 
 import { LANGUAGES, type RacePlayer, type RoomState } from "@typinglab/shared";
 import Link from "next/link";
-import { useId, useMemo, useState, type ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 
-import { smoothArea, smoothPath } from "@/components/charts/smooth-path";
 import { Avatar } from "@/components/ui/avatar";
+import { useAuth } from "@/features/auth/api";
 import { GuestBadge } from "@/features/auth/components/user-menu";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { useTypingPreferences } from "@/features/typing/hooks/use-typing-preferences";
@@ -14,6 +14,7 @@ import { cx } from "@/lib/cx";
 import { useAppearanceStore } from "@/stores/appearance-store";
 
 import { CelebrationCanvas, PlaceBadge } from "./finish-celebration";
+import { SpeedChart } from "./speed-chart";
 
 import {
   finishHeadline,
@@ -38,276 +39,6 @@ function Stat({ label, value, unit }: { label: string; value: ReactNode; unit?: 
   );
 }
 
-// --- Speed chart -------------------------------------------------------------------------
-
-const W = 640;
-const H = 200;
-const PAD = { top: 16, right: 12, bottom: 26, left: 34 };
-
-interface Series {
-  label: string;
-  values: number[];
-  /** A theme colour token; text never wears it. */
-  color: string;
-}
-
-/**
- * Speed during the race: the player against their closest rival, with the player's average.
- * Values come from the server's per-second trace of each racer's replayed keystrokes.
- */
-function SpeedChart({
-  mine,
-  rival,
-  average,
-}: {
-  mine: Series;
-  rival: Series | null;
-  average: number;
-}) {
-  const id = useId();
-  const [hover, setHover] = useState<number | null>(null);
-  const length = Math.max(mine.values.length, rival?.values.length ?? 0);
-  const top = Math.max(40, ...mine.values, ...(rival?.values ?? []), average);
-  const yMax = Math.ceil((top * 1.1) / 20) * 20;
-  const x = (second: number) =>
-    PAD.left + (second / Math.max(1, length - 1)) * (W - PAD.left - PAD.right);
-  const y = (wpm: number) => PAD.top + (1 - wpm / yMax) * (H - PAD.top - PAD.bottom);
-  const points = (values: number[]) =>
-    values.map((value, second) => ({ x: x(second), y: y(value) }));
-  // A few hundred points at most, and only after the race: cheap enough per render (hover).
-  const minePath = smoothPath(points(mine.values));
-  const rivalPath = rival ? smoothPath(points(rival.values)) : null;
-  const peak = mine.values.reduce(
-    (best, value, second) => (value > best.value ? { value, second } : best),
-    { value: 0, second: 0 },
-  );
-  const yTicks = Array.from({ length: yMax / 20 + 1 }, (_, index) => index * 20).filter(
-    (tick) => yMax <= 100 || tick % 40 === 0,
-  );
-  const xTicks = Array.from(
-    { length: Math.floor((length - 1) / 15) },
-    (_, index) => (index + 1) * 15,
-  );
-
-  const pick = (clientX: number, rect: DOMRect) => {
-    const ratio = ((clientX - rect.left) / rect.width) * W;
-    const second = Math.round(((ratio - PAD.left) / (W - PAD.left - PAD.right)) * (length - 1));
-    setHover(Math.min(length - 1, Math.max(0, second)));
-  };
-
-  return (
-    <figure className="flex flex-col gap-2" aria-labelledby={`${id}-title`}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <figcaption id={`${id}-title`} className="text-sm font-semibold">
-          Speed during the race
-        </figcaption>
-        <div className="flex flex-wrap items-center gap-4 text-xs text-fg-muted">
-          {[mine, ...(rival ? [rival] : [])].map((series) => (
-            <span key={series.label} className="flex items-center gap-1.5">
-              <span className="h-0.5 w-4 rounded-full" style={{ background: series.color }} />
-              {series.label}
-            </span>
-          ))}
-          <span className="flex items-center gap-1.5">
-            <span className="w-4 border-t-2 border-dashed border-fg-muted" />
-            Your average
-          </span>
-        </div>
-      </div>
-      <div className="relative">
-        <svg
-          viewBox={`0 0 ${String(W)} ${String(H)}`}
-          className="w-full touch-none"
-          role="img"
-          aria-label={`Your speed peaked at ${String(peak.value)} wpm; your average was ${String(average)} wpm.`}
-          tabIndex={0}
-          onPointerMove={(event) => {
-            pick(event.clientX, event.currentTarget.getBoundingClientRect());
-          }}
-          onPointerLeave={() => {
-            setHover(null);
-          }}
-          onKeyDown={(event) => {
-            if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-            event.preventDefault();
-            const step = event.key === "ArrowRight" ? 1 : -1;
-            setHover((current) =>
-              Math.min(length - 1, Math.max(0, (current ?? peak.second) + step)),
-            );
-          }}
-          onBlur={() => {
-            setHover(null);
-          }}
-        >
-          <defs>
-            <linearGradient id={`${id}-fill`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={mine.color} stopOpacity="0.22" />
-              <stop offset="100%" stopColor={mine.color} stopOpacity="0" />
-            </linearGradient>
-          </defs>
-          {yTicks.map((tick) => (
-            <g key={tick}>
-              <line
-                x1={PAD.left}
-                x2={W - PAD.right}
-                y1={y(tick)}
-                y2={y(tick)}
-                stroke="var(--tl-border)"
-                strokeDasharray={tick === 0 ? undefined : "2 4"}
-              />
-              <text
-                x={PAD.left - 6}
-                y={y(tick) + 3}
-                textAnchor="end"
-                className="fill-fg-muted text-[10px]"
-              >
-                {tick}
-              </text>
-            </g>
-          ))}
-          {xTicks.map((tick) => (
-            <text
-              key={tick}
-              x={x(tick)}
-              y={H - 8}
-              textAnchor="middle"
-              className="fill-fg-muted text-[10px]"
-            >
-              {tick} s
-            </text>
-          ))}
-          <path
-            d={smoothArea(points(mine.values), y(0))}
-            fill={`url(#${id}-fill)`}
-            className="animate-[tl-fade-up_0.9s_ease-out_both]"
-          />
-          {rival && rivalPath && (
-            <path
-              d={rivalPath}
-              pathLength={1}
-              fill="none"
-              stroke={rival.color}
-              strokeWidth="2"
-              strokeLinejoin="round"
-              strokeLinecap="round"
-              className="tl-draw"
-            />
-          )}
-          <path
-            d={minePath}
-            pathLength={1}
-            fill="none"
-            stroke={mine.color}
-            strokeWidth="2.5"
-            strokeLinejoin="round"
-            strokeLinecap="round"
-            className="tl-draw"
-          />
-          <line
-            x1={PAD.left}
-            x2={W - PAD.right}
-            y1={y(average)}
-            y2={y(average)}
-            stroke="var(--tl-fg-muted)"
-            strokeDasharray="5 4"
-          />
-          <text x={PAD.left + 4} y={y(average) - 4} className="fill-fg-muted text-[10px]">
-            Ø {average}
-          </text>
-          {peak.value > 0 && (
-            <g className="animate-[tl-fade-up_0.4s_ease-out_0.8s_both]">
-              <circle
-                cx={x(peak.second)}
-                cy={y(peak.value)}
-                r="4.5"
-                fill={mine.color}
-                stroke="var(--tl-surface)"
-                strokeWidth="2"
-              />
-              <text
-                x={x(peak.second)}
-                y={y(peak.value) - 9}
-                textAnchor="middle"
-                className="fill-fg text-[10px] font-semibold"
-              >
-                Peak {peak.value}
-              </text>
-            </g>
-          )}
-          {hover !== null && (
-            <g>
-              <line
-                x1={x(hover)}
-                x2={x(hover)}
-                y1={PAD.top}
-                y2={H - PAD.bottom}
-                stroke="var(--tl-fg-subtle)"
-                strokeDasharray="3 3"
-              />
-              {[rival, mine].map((series) =>
-                series?.values[hover] !== undefined ? (
-                  <circle
-                    key={series.label}
-                    cx={x(hover)}
-                    cy={y(series.values[hover] ?? 0)}
-                    r="4"
-                    fill={series.color}
-                    stroke="var(--tl-surface)"
-                    strokeWidth="2"
-                  />
-                ) : null,
-              )}
-            </g>
-          )}
-        </svg>
-        {hover !== null && (
-          <div
-            className="pointer-events-none absolute top-1 min-w-32 rounded-lg border border-border bg-surface/95 px-3 py-2 text-xs tabular-nums shadow-lg backdrop-blur-sm"
-            style={{
-              left: `${String((x(hover) / W) * 100)}%`,
-              transform: x(hover) > W / 2 ? "translateX(calc(-100% - 8px))" : "translateX(8px)",
-            }}
-          >
-            <p className="mb-1 text-fg-muted">Second {hover}</p>
-            {[mine, ...(rival ? [rival] : [])].map((series) => (
-              <p key={series.label} className="flex items-center justify-between gap-3">
-                <span className="flex items-center gap-1.5 text-fg-muted">
-                  <span className="size-2 rounded-full" style={{ background: series.color }} />
-                  {series.label}
-                </span>
-                <span className="font-semibold">{series.values[hover] ?? "–"} wpm</span>
-              </p>
-            ))}
-          </div>
-        )}
-      </div>
-      <details className="text-xs text-fg-muted">
-        <summary className="cursor-pointer select-none">Show as table</summary>
-        <div className="mt-2 max-h-48 overflow-y-auto">
-          <table className="w-full tabular-nums">
-            <thead>
-              <tr>
-                <th className="text-start font-medium">Second</th>
-                <th className="text-end font-medium">{mine.label}</th>
-                {rival && <th className="text-end font-medium">{rival.label}</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {Array.from({ length }, (_, second) => (
-                <tr key={second}>
-                  <td>{second}</td>
-                  <td className="text-end">{mine.values[second] ?? "–"}</td>
-                  {rival && <td className="text-end">{rival.values[second] ?? "–"}</td>}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </details>
-    </figure>
-  );
-}
-
 // --- Podium ------------------------------------------------------------------------------
 
 const PODIUM = {
@@ -316,16 +47,59 @@ const PODIUM = {
   3: { height: "h-14", tone: "bg-bronze text-bronze-ink", ring: "ring-bronze", delay: "0.05s" },
 } as const;
 
-function Podium({ players, me }: { players: RacePlayer[]; me: string | undefined }) {
+/** A racer still typing, on the podium step they're heading for: a ring of their progress. */
+function ProgressRing({ player }: { player: RacePlayer }) {
+  const share = Math.min(1, Math.max(0, player.progress));
+  const r = 17;
+  const c = 2 * Math.PI * r;
+  return (
+    <span className="relative flex size-11 items-center justify-center">
+      <svg viewBox="0 0 40 40" className="absolute inset-0 -rotate-90" aria-hidden="true">
+        <circle cx="20" cy="20" r={r} fill="none" stroke="var(--tl-border)" strokeWidth="3" />
+        <circle
+          cx="20"
+          cy="20"
+          r={r}
+          fill="none"
+          stroke="var(--tl-accent)"
+          strokeWidth="3"
+          strokeLinecap="round"
+          strokeDasharray={c}
+          strokeDashoffset={c * (1 - share)}
+          className="transition-[stroke-dashoffset] duration-500"
+        />
+      </svg>
+      <span className="text-[11px] font-bold tabular-nums">{Math.round(share * 100)}%</span>
+    </span>
+  );
+}
+
+function Podium({
+  players,
+  me,
+  racing,
+}: {
+  players: RacePlayer[];
+  me: string | undefined;
+  /** Still typing, best progress first: they hold the steps nobody has claimed yet. */
+  racing: RacePlayer[];
+}) {
   const placed = players.filter((player) => player.place !== null && player.place <= 3);
-  if (placed.length < 2) return null;
-  const order = [2, 1, 3]
-    .map((place) => placed.find((player) => player.place === place))
-    .filter((player): player is RacePlayer => player !== undefined);
+  if (placed.length + racing.length < 2 || placed.length === 0) return null;
+  const waiting = [...racing];
+  const slots = [1, 2, 3].map((place) => {
+    const found = placed.find((player) => player.place === place);
+    if (found) return { place, player: found, pending: false };
+    const next = waiting.shift();
+    return next ? { place, player: next, pending: true } : null;
+  });
+  const order = [slots[1], slots[0], slots[2]].filter(
+    (slot): slot is NonNullable<typeof slot> => slot !== null,
+  );
   return (
     <div className="flex items-end justify-center gap-2 pt-4" aria-label="Podium" data-celebrate="">
-      {order.map((player) => {
-        const place = (player.place ?? 3) as 1 | 2 | 3;
+      {order.map(({ player, pending, ...slot }) => {
+        const place = slot.place as 1 | 2 | 3;
         const style = PODIUM[place];
         const isMe = player.username === me;
         return (
@@ -334,34 +108,43 @@ function Podium({ players, me }: { players: RacePlayer[]; me: string | undefined
               className="flex animate-[tl-fade-up_0.5s_ease-out_both] flex-col items-center gap-1"
               style={{ animationDelay: `calc(${style.delay} + 0.45s)` }}
             >
-              {place === 1 && (
+              {place === 1 && !pending && (
                 <svg aria-hidden="true" viewBox="0 0 24 16" className="h-4 w-6 fill-gold">
                   <path d="M2 14h20l1-10-6 4-5-7-5 7-6-4 1 10Z" />
                 </svg>
               )}
-              <span
-                className={cx("rounded-full ring-3 ring-offset-2 ring-offset-surface", style.ring)}
-              >
-                <Avatar
-                  name={player.displayName}
-                  url={player.avatarUrl}
-                  size={place === 1 ? "md" : "sm"}
-                />
-              </span>
+              {pending ? (
+                <ProgressRing player={player} />
+              ) : (
+                <span
+                  className={cx(
+                    "rounded-full ring-3 ring-offset-2 ring-offset-surface",
+                    style.ring,
+                  )}
+                >
+                  <Avatar
+                    name={player.displayName}
+                    url={player.avatarUrl}
+                    size={place === 1 ? "md" : "sm"}
+                  />
+                </span>
+              )}
               <span
                 className={cx("max-w-full truncate text-sm font-semibold", isMe && "text-accent")}
               >
                 {isMe ? "You" : player.displayName}
               </span>
               <span className="text-xs text-fg-muted tabular-nums">
-                {player.result ? Math.round(player.result.wpm) : "–"} wpm
+                {pending
+                  ? "still racing"
+                  : `${player.result ? String(Math.round(player.result.wpm)) : "–"} wpm`}
               </span>
             </span>
             <div
               className={cx(
                 "relative flex w-full origin-bottom animate-[tl-rise_0.6s_cubic-bezier(0.22,1,0.36,1)_both] items-center justify-center overflow-hidden rounded-t-lg text-2xl font-black shadow-inner",
                 style.height,
-                style.tone,
+                pending ? "bg-surface-muted text-fg-subtle" : style.tone,
               )}
               style={{ animationDelay: style.delay }}
             >
@@ -398,30 +181,44 @@ interface RaceFinishProps {
   room: RoomState;
   me: string | undefined;
   title: string;
-  /** The main "race again" action (rematch, next public race or a new search). */
-  primary:
-    { label: string; pending: boolean; onClick: () => void } | { label: string; href: string };
+  /** Race-again actions, the main one first (rematch, Quick Join, a new search, the lobby). */
+  actions: FinishAction[];
   error: ReactNode;
 }
+
+export type FinishAction =
+  { label: string; pending: boolean; onClick: () => void } | { label: string; href: string };
 
 /**
  * The results screen: the player's place and numbers, their speed against the closest
  * rival, the podium, the full ranking with badges, and achievements the race unlocked.
  * Every number comes from the server's scored submissions and replayed keystrokes.
  */
-export function RaceFinish({ room, me, title, primary, error }: RaceFinishProps) {
+export function RaceFinish({ room, me, title, actions, error }: RaceFinishProps) {
+  const { user } = useAuth();
+  // Results show as soon as the player is through; the others may still be racing.
+  const live = room.state !== "FINISHED";
   const { preferences } = useTypingPreferences();
   const motion = useMotion(preferences.display);
   const raceEffects = useAppearanceStore((state) => state.appearance.raceEffects);
-  const ranked = useMemo(
+  const racing = useMemo(
     () =>
-      [...room.players].sort(
-        (a, b) => (a.place ?? Number.MAX_SAFE_INTEGER) - (b.place ?? Number.MAX_SAFE_INTEGER),
-      ),
-    [room.players],
+      live
+        ? room.players
+            .filter((player) => player.result === null && player.outcome === null)
+            .sort((a, b) => b.progress - a.progress)
+        : [],
+    [live, room.players],
   );
+  // Placed first, then (mid-race) those still typing, then the unplaced.
+  const ranked = useMemo(() => {
+    const rank = (player: RacePlayer) =>
+      player.place ??
+      (racing.includes(player) ? 1000 + racing.indexOf(player) : Number.MAX_SAFE_INTEGER);
+    return [...room.players].sort((a, b) => rank(a) - rank(b));
+  }, [room.players, racing]);
   const mine = room.players.find((player) => player.username === me);
-  const racers = room.players.filter((player) => player.result !== null || player.outcome).length;
+  const racers = room.players.length;
   const badges = resultBadges(room.players);
   const rated = room.players.some((player) => player.rating !== null);
   const language = LANGUAGES[room.settings.language].name;
@@ -432,6 +229,7 @@ export function RaceFinish({ room, me, title, primary, error }: RaceFinishProps)
     (player) =>
       player.username !== me && player.trace && player.place === (mine?.place === 1 ? 2 : 1),
   );
+  const guestSave = user?.isGuest === true && mine?.result !== undefined && mine.result !== null;
 
   return (
     <section
@@ -468,7 +266,7 @@ export function RaceFinish({ room, me, title, primary, error }: RaceFinishProps)
             className="flex animate-[tl-fade-up_0.5s_ease-out_0.25s_both] flex-col"
             data-celebrate=""
           >
-            <span className="text-xl font-bold">
+            <span className="text-2xl font-bold tracking-tight">
               {mine ? finishHeadline(mine.place, racers) : "Race over"}
             </span>
             <span className="text-sm text-fg-muted">
@@ -477,16 +275,23 @@ export function RaceFinish({ room, me, title, primary, error }: RaceFinishProps)
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
-          {"href" in primary ? (
-            <ButtonLink href={primary.href}>{primary.label}</ButtonLink>
-          ) : (
-            <Button pending={primary.pending} onClick={primary.onClick}>
-              {primary.label}
-            </Button>
-          )}
-          <ButtonLink href="/race" variant="secondary">
-            Lobby
-          </ButtonLink>
+          {actions.map((action, index) => {
+            const variant = index === 0 ? "primary" : "secondary";
+            return "href" in action ? (
+              <ButtonLink key={action.label} href={action.href} variant={variant}>
+                {action.label}
+              </ButtonLink>
+            ) : (
+              <Button
+                key={action.label}
+                variant={variant}
+                pending={action.pending}
+                onClick={action.onClick}
+              >
+                {action.label}
+              </Button>
+            );
+          })}
         </div>
       </div>
 
@@ -520,6 +325,32 @@ export function RaceFinish({ room, me, title, primary, error }: RaceFinishProps)
       )}
 
       <div className="flex flex-col gap-6 p-5">
+        {guestSave && mine.result && (
+          <div className="flex flex-wrap items-center gap-4 rounded-xl border border-accent/30 bg-accent-soft px-4 py-3">
+            <span
+              aria-hidden="true"
+              className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-accent text-lg text-accent-fg"
+            >
+              🏆
+            </span>
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="font-semibold">
+                {mine.place === 1
+                  ? "Save your victory"
+                  : mine.place
+                    ? `Save your ${ordinal(mine.place)} place and your ${String(Math.round(mine.result.wpm))} wpm`
+                    : `Save your ${String(Math.round(mine.result.wpm))} wpm`}
+              </span>
+              <span className="text-sm text-fg-muted">
+                Create a free account and this race is kept under your own name instead of{" "}
+                {mine.displayName}.
+              </span>
+            </span>
+            <ButtonLink href={`/signup?next=${encodeURIComponent("/race")}`}>
+              Create account
+            </ButtonLink>
+          </div>
+        )}
         {mine && mine.achievements.length > 0 && (
           <div className="flex flex-wrap items-center gap-2 rounded-lg border border-accent/30 bg-accent-soft px-4 py-3 text-sm">
             <span aria-hidden="true">🏆</span>
@@ -541,6 +372,7 @@ export function RaceFinish({ room, me, title, primary, error }: RaceFinishProps)
         {mine?.trace && mine.result && (
           <SpeedChart
             mine={{ label: "You", values: speedSeries(mine.trace), color: "var(--tl-accent)" }}
+            raw={speedSeries(mine.trace, 1)}
             rival={
               rival?.trace
                 ? {
@@ -554,7 +386,7 @@ export function RaceFinish({ room, me, title, primary, error }: RaceFinishProps)
           />
         )}
 
-        <Podium players={room.players} me={me} />
+        <Podium players={room.players} me={me} racing={racing} />
 
         <div className="overflow-x-auto">
           <table className="w-full min-w-[34rem] text-sm">
@@ -616,11 +448,21 @@ export function RaceFinish({ room, me, title, primary, error }: RaceFinishProps)
                       {player.result ? `${player.result.accuracy.toFixed(0)}%` : "–"}
                     </td>
                     <td className="px-2 py-2.5 text-end tabular-nums">
-                      {player.result
-                        ? `${seconds(player.result.durationMs)} s`
-                        : player.outcome
-                          ? OUTCOME_LABELS[player.outcome]
-                          : "–"}
+                      {player.result ? (
+                        `${seconds(player.result.durationMs)} s`
+                      ) : racing.includes(player) ? (
+                        <span className="text-fg-muted italic">
+                          still racing · {Math.round(player.progress * 100)}%
+                        </span>
+                      ) : player.outcome ? (
+                        <span className="text-fg-muted italic">
+                          {player.outcome === "LEFT"
+                            ? "left the race"
+                            : OUTCOME_LABELS[player.outcome]}
+                        </span>
+                      ) : (
+                        "–"
+                      )}
                     </td>
                     <td className="px-2 py-2.5 text-end tabular-nums">{player.races ?? "–"}</td>
                     {rated && (
@@ -648,18 +490,22 @@ export function RaceFinish({ room, me, title, primary, error }: RaceFinishProps)
         {error}
         <p className="flex flex-wrap justify-between gap-2 text-xs text-fg-muted">
           <span>
-            {room.visibility === "PRIVATE"
-              ? "Everyone is through. Rematch opens a new room with the same settings."
-              : room.visibility === "PUBLIC"
-                ? "Everyone is through. Quick Join takes you to the next public race."
-                : "Ranked race: ratings change with every result."}
+            {live
+              ? `${String(racing.length)} still racing: places can change until everyone is through.`
+              : room.visibility === "MATCH"
+                ? "Ranked race: ratings change with every result."
+                : room.visibility === "PUBLIC"
+                  ? "Everyone is through. Rematch opens a new room with the same settings; others can join too."
+                  : "Everyone is through. Rematch opens a new room with the same settings."}
           </span>
-          <Link
-            href={`/race/results/${room.competitionId}`}
-            className="text-accent hover:underline"
-          >
-            Saved results
-          </Link>
+          {!live && (
+            <Link
+              href={`/race/results/${room.competitionId}`}
+              className="text-accent hover:underline"
+            >
+              Saved results
+            </Link>
+          )}
         </p>
       </div>
     </section>

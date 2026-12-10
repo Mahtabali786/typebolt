@@ -10,6 +10,7 @@ import {
   isLobbyState,
   MAX_SEED,
   PRESENCE_LIST_MAX,
+  ROOM_FACES_MAX,
   RACE_LIMITS,
   rankRace,
   testSetupSchema,
@@ -25,6 +26,7 @@ import {
   type RaceStandingsEvent,
   type OnlinePlayers,
   type PresenceStatus,
+  type RaceFace,
   type RoomStartMode,
   type RoomState,
 } from "@typinglab/shared";
@@ -100,6 +102,14 @@ type CreateInput = z.output<typeof createRoomSchema>;
  * picks the text, issues each player's test, ranks the server-scored results and stores
  * them. Clients only ask (join, ready, start) and type.
  */
+/** A listed room's players, as faces (seated order). */
+function faces(room: RaceRoom): RaceFace[] {
+  return room
+    .active()
+    .slice(0, ROOM_FACES_MAX)
+    .map((player) => ({ name: player.displayName, avatarUrl: player.avatarUrl }));
+}
+
 export class RaceService {
   readonly registry = new RoomRegistry();
 
@@ -133,6 +143,8 @@ export class RaceService {
         settings: room.settings,
         startsInMs: null,
         progress: Math.min(1, lead),
+        quickJoin: room.quickJoin,
+        faces: open ? faces(room) : [],
       };
     });
     const waiting = this.registry.waitingRooms(now).map((room) => {
@@ -152,6 +164,8 @@ export class RaceService {
             ? Math.max(0, room.startsAt - now)
             : null,
         progress: null,
+        quickJoin: room.quickJoin,
+        faces: open ? faces(room) : [],
       };
     });
     return [...waiting, ...racing];
@@ -383,33 +397,39 @@ export class RaceService {
     const open = this.registry.findOpenPublic(language, this.now());
     // Never put someone in a public room with a person either of them has blocked.
     if (open && !(await this.blockedIn(open, userId))) return this.join(userId, open.code);
-    return this.create(userId, {
+    const state = await this.create(userId, {
       visibility: "PUBLIC",
       maxPlayers: RACE_LIMITS.publicRoomSize,
       settings: { ...PUBLIC_SETTINGS, language },
       startMode: "auto",
     });
+    const room = this.registry.get(state.code);
+    if (!room) return state;
+    room.quickJoin = true;
+    return this.publish(room);
   }
 
   /**
-   * Race again after a race. A private room reopens once with the same settings and size,
-   * and everyone from the finished race sees its code (`nextCode`) and can follow. A public
-   * race moves on to the next public room; a matched race can't be repeated.
+   * Race again: the room reopens once with the same settings, size and visibility (a public
+   * one is listed, so others can join too), and everyone from the race sees its code
+   * (`nextCode`) and can follow. Open to a racer as soon as their own result is in, even
+   * while others are still typing. A matched race can't be repeated.
    */
   async rematch(userId: string): Promise<RoomState> {
     const room = this.registry.roomOf(userId);
-    if (!room || !isFinalState(room.state)) {
+    const through =
+      room?.state === "IN_PROGRESS" && (room.players.get(userId)?.result ?? null) !== null;
+    if (!room || !(isFinalState(room.state) || through)) {
       throw new SocketError("INVALID_STATE", "The race isn't over yet");
     }
     if (room.visibility === "MATCH") {
       throw new SocketError("FORBIDDEN", "Matched races can't be repeated. Search again");
     }
-    if (room.visibility === "PUBLIC") return this.quick(userId, room.settings.language);
     const next = room.nextCode ? this.registry.get(room.nextCode) : undefined;
     if (next?.isOpen(this.now()) && !next.isFull()) return this.join(userId, next.code);
     const settings = { ...room.settings };
     const state = await this.create(userId, {
-      visibility: "PRIVATE",
+      visibility: room.visibility,
       maxPlayers: room.maxPlayers,
       settings,
       startMode: room.startMode,
@@ -470,6 +490,14 @@ export class RaceService {
     }
     const now = this.now();
     const racing = !isLobbyState(room.state);
+    if (racing && room.players.get(userId)?.result) {
+      // Already through: they move on (another race, the lobby) and keep their place.
+      room.release(userId, now);
+      this.registry.unseat(userId, room.code);
+      this.broadcast.leave(userId, room.code);
+      this.publish(room);
+      return null;
+    }
     room.removePlayer(userId, now);
     this.registry.unseat(userId, room.code);
     this.broadcast.leave(userId, room.code);

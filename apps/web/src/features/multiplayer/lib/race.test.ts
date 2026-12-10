@@ -21,6 +21,7 @@ const room = (patch: Partial<RoomState>): RoomState => ({
   competitionId: "c",
   visibility: "PRIVATE",
   startMode: "auto",
+  quickJoin: false,
   state: "WAITING",
   maxPlayers: 5,
   settings: { language: "en", text: "words", wordCount: 30, timeLimitSeconds: 120 },
@@ -118,7 +119,8 @@ describe("race helpers", () => {
 
   it("words the finish", () => {
     expect(finishHeadline(1, 3)).toBe("You won!");
-    expect(finishHeadline(2, 3)).toBe("You finished 2nd");
+    expect(finishHeadline(2, 3)).toBe("On the podium, 2nd place");
+    expect(finishHeadline(4, 5)).toBe("You finished 4th");
     expect(finishHeadline(null, 3)).toBe("Not placed");
   });
 

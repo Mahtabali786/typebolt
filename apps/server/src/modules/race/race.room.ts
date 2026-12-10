@@ -3,6 +3,7 @@ import {
   isLobbyState,
   livePositions,
   RACE_LIMITS,
+  rankRace,
   transition,
   type LiveStanding,
   type RaceCharacter,
@@ -78,6 +79,8 @@ export class RaceRoom {
   state: RaceState = "WAITING";
   /** Who starts the race (ROOM_START_MODES). */
   startMode: RoomStartMode = "auto";
+  /** Opened by Quick Join (see RoomState.quickJoin). */
+  quickJoin = false;
   hostId: string;
   readonly players = new Map<string, Player>();
   countdownStartedAt: number | null = null;
@@ -206,6 +209,18 @@ export class RaceRoom {
     if (this.hostId === userId) this.migrateHost();
   }
 
+  /**
+   * A racer whose result is in steps away mid-race (to the lobby or another room): they
+   * stay in the standings with their result, just no longer connected here.
+   */
+  release(userId: string, now: number): void {
+    const player = this.players.get(userId);
+    if (!player) return;
+    player.sockets.clear();
+    this.touchedAt = now;
+    if (this.hostId === userId) this.migrateHost();
+  }
+
   /** The longest-seated connected player becomes host (any active player if none are). */
   private migrateHost(): void {
     const candidates = this.active().sort((a, b) => a.joinedAt - b.joinedAt);
@@ -325,8 +340,24 @@ export class RaceRoom {
     }));
   }
 
+  /**
+   * While racing: the places of those already through, so a finisher sees where they stand
+   * at once (later finishers may still move them down). Racers without a result stay
+   * unplaced; the final standings replace this when the race ends.
+   */
+  private provisionalStandings(): RaceStanding[] {
+    if (this.state !== "IN_PROGRESS") return [];
+    return rankRace(
+      [...this.players.values()]
+        .filter((player) => player.result !== null && !player.left)
+        .map((player) => ({ key: player.userId, result: player.result, left: false })),
+    );
+  }
+
   snapshot(now: number): RoomState {
-    const standings = new Map(this.standings?.map((standing) => [standing.key, standing]));
+    const standings = new Map(
+      (this.standings ?? this.provisionalStandings()).map((standing) => [standing.key, standing]),
+    );
     const live = new Map(this.liveStandings().map((entry) => [entry.username, entry]));
     const players: RacePlayer[] = [...this.players.values()]
       .sort((a, b) => a.joinedAt - b.joinedAt)
@@ -356,7 +387,11 @@ export class RaceRoom {
             verified: player.result.verified,
             durationMs: player.result.durationMs,
           },
-          trace: this.state === "FINISHED" && player.trace.length > 0 ? player.trace : null,
+          // A racer's chart is complete once their result is in (or the race is over).
+          trace:
+            (this.state === "FINISHED" || player.result !== null) && player.trace.length > 0
+              ? player.trace
+              : null,
           races: this.raceCounts.get(player.userId) ?? null,
           achievements: this.unlocked.get(player.userId) ?? [],
           place: standing?.place ?? null,
@@ -369,6 +404,7 @@ export class RaceRoom {
       competitionId: this.competitionId,
       visibility: this.visibility,
       startMode: this.startMode,
+      quickJoin: this.quickJoin,
       state: this.state,
       maxPlayers: this.maxPlayers,
       settings: this.settings,
