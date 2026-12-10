@@ -39,6 +39,10 @@ export const raceRoutes = Router()
     handle({}, () => racesPlayed()),
   )
   .get(
+    "/online",
+    handle({}, async () => (await getRaceService()?.onlinePlayers()) ?? { total: 0, players: [] }),
+  )
+  .get(
     "/history",
     handle({ query: paginationQuerySchema, auth: "required" }, ({ query, auth }) =>
       raceHistory(auth.userId, query),

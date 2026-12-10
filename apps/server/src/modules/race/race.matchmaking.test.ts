@@ -25,7 +25,11 @@ vi.mock("../platform/platform.service.js", () => ({
   getPlatformSettings: () => Promise.resolve({ matchmakingEnabled: true }),
 }));
 vi.mock("./race.repository.js", () => ({
-  raceRepository: { recentSkill: () => Promise.resolve(null), recordMatchmaking },
+  raceRepository: {
+    recentSkill: () => Promise.resolve(null),
+    findProfile: () => Promise.resolve({ guest: false }),
+    recordMatchmaking,
+  },
 }));
 
 function gate() {

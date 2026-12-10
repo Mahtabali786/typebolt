@@ -20,6 +20,7 @@ const room = (patch: Partial<RoomState>): RoomState => ({
   code: "ABCDEF",
   competitionId: "c",
   visibility: "PRIVATE",
+  startMode: "auto",
   state: "WAITING",
   maxPlayers: 5,
   settings: { language: "en", text: "words", wordCount: 30, timeLimitSeconds: 120 },
@@ -53,6 +54,16 @@ describe("race helpers", () => {
     expect(lobbyStatus(room({ players: [player] }))).toBe("Waiting for a 2nd player");
     // A second player starts the countdown at once: the lobby is on its way out.
     expect(lobbyStatus(room({ players: [player, player] }))).toBe("Starting…");
+    // A room its host starts waits for them; the host is told it's up to them.
+    const host = {
+      outcome: null,
+      isHost: true,
+      username: "ann",
+      displayName: "Ann",
+    } as RoomState["players"][number];
+    const hosted = room({ startMode: "host", players: [host, player] });
+    expect(lobbyStatus(hosted, "bob")).toBe("Waiting for Ann to start");
+    expect(lobbyStatus(hosted, "ann")).toBe("Ready when you are");
   });
 
   it("shows every active opponent as a caret in the text, in their own colour", () => {

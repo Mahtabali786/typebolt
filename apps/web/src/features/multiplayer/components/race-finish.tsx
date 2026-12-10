@@ -6,6 +6,7 @@ import { useId, useMemo, useState, type ReactNode } from "react";
 
 import { smoothArea, smoothPath } from "@/components/charts/smooth-path";
 import { Avatar } from "@/components/ui/avatar";
+import { GuestBadge } from "@/features/auth/components/user-menu";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { useTypingPreferences } from "@/features/typing/hooks/use-typing-preferences";
 import { useMotion } from "@/features/typing/lib/motion";
@@ -590,6 +591,7 @@ export function RaceFinish({ room, me, title, primary, error }: RaceFinishProps)
                         <span className={cx("truncate", isMe && "font-semibold")}>
                           {isMe ? "You" : player.displayName}
                         </span>
+                        {player.guest && <GuestBadge />}
                         {badges.get(player.username)?.map((badge) => (
                           <span
                             key={badge}

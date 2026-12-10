@@ -51,6 +51,15 @@ function SignInLinks({ className }: { className?: string }) {
   );
 }
 
+/** Marks a guest racer (no account yet). */
+export function GuestBadge() {
+  return (
+    <span className="rounded border border-border px-1 py-px text-[9px] font-semibold tracking-wide text-fg-muted uppercase">
+      Guest
+    </span>
+  );
+}
+
 function AccountMenu({ user }: { user: SessionUser }) {
   const logout = useLogout();
   const [open, setOpen] = useState(false);
@@ -88,15 +97,28 @@ function AccountMenu({ user }: { user: SessionUser }) {
       >
         <Avatar name={user.displayName} url={user.avatarUrl} size="sm" />
         <span className="hidden text-sm font-medium sm:inline">{user.displayName}</span>
+        {user.isGuest && <GuestBadge />}
       </button>
       {open && (
         <div
           role="menu"
           className="absolute right-0 z-20 mt-2 w-56 rounded-xl border border-border bg-surface p-1.5 shadow-lg"
         >
-          <div className="px-2.5 py-2 text-xs text-fg-muted">
-            Signed in as <span className="font-medium text-fg">@{user.username}</span>
-          </div>
+          {user.isGuest ? (
+            <div className="flex flex-col gap-2 px-2.5 py-2 text-xs text-fg-muted">
+              <span>
+                Racing as a guest, <span className="font-medium text-fg">{user.displayName}</span>.
+                Create an account to keep your races and play ranked.
+              </span>
+              <ButtonLink href="/signup" className="h-8! w-full rounded-md!">
+                Create account
+              </ButtonLink>
+            </div>
+          ) : (
+            <div className="px-2.5 py-2 text-xs text-fg-muted">
+              Signed in as <span className="font-medium text-fg">@{user.username}</span>
+            </div>
+          )}
           {[
             { href: "/practice", label: "Practice" },
             { href: "/analytics", label: "Analytics" },

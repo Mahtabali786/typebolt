@@ -10,6 +10,7 @@ import { challengesRoutes } from "./modules/challenges/challenges.routes.js";
 import { coachRoutes } from "./modules/coach/coach.routes.js";
 import { authRoutes } from "./modules/auth/auth.routes.js";
 import { competitionsRoutes } from "./modules/competitions/competitions.routes.js";
+import { contestsRoutes } from "./modules/contests/contests.routes.js";
 import { examsRoutes } from "./modules/exams/exams.routes.js";
 import { healthRoutes } from "./modules/health/health.routes.js";
 import { leaderboardRoutes } from "./modules/leaderboard/leaderboard.routes.js";
@@ -47,6 +48,7 @@ export function createApiRouter(): Router {
   api.use("/exams", examsRoutes);
   api.use("/challenges", challengesRoutes);
   api.use("/competitions", competitionsRoutes);
+  api.use("/contests", contestsRoutes);
   api.use("/races", raceRoutes);
   api.use("/matchmaking", matchmakingRoutes);
   api.use("/leaderboards", leaderboardRoutes);

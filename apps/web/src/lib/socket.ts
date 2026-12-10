@@ -40,6 +40,27 @@ export function isSocketSignedIn(): boolean {
   return Boolean(socket?.connected) && signedIn;
 }
 
+/**
+ * Resolves once the shared socket is connected and signed in (e.g. right after a guest
+ * session starts); rejects after `timeoutMs`.
+ */
+export function whenSocketSignedIn(current: AppSocket, timeoutMs = 8000): Promise<void> {
+  if (isSocketSignedIn()) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      current.off("session:ready", onReady);
+      reject(new Error("Couldn't connect to the race server"));
+    }, timeoutMs);
+    const onReady = ({ signedIn: ready }: { signedIn: boolean }) => {
+      if (!ready) return;
+      clearTimeout(timer);
+      current.off("session:ready", onReady);
+      resolve();
+    };
+    current.on("session:ready", onReady);
+  });
+}
+
 /** Opens a fresh connection, e.g. after signing in or renewing the access cookie. */
 export function reconnectSocket(): void {
   const current = getSocket();

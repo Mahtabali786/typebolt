@@ -56,6 +56,7 @@ export function toSessionUser(account: AccountRow): SessionUser {
     username: account.username,
     displayName: account.profile?.displayName ?? account.username,
     role: account.role,
+    isGuest: account.isGuest,
     emailVerified: account.emailVerifiedAt !== null,
     avatarUrl: account.profile?.avatarUrl ?? null,
   };
@@ -109,7 +110,15 @@ async function sendVerificationEmail(userId: string, email: string): Promise<voi
 
 // --- Registration & sign-in -----------------------------------------------------------------
 
-export async function register(input: RegisterRequest, meta: ClientMeta): Promise<AuthResult> {
+/**
+ * Creates an account. Someone signed in as a guest keeps their races: the guest account
+ * itself becomes the new account (same id, sessions and history).
+ */
+export async function register(
+  input: RegisterRequest,
+  meta: ClientMeta,
+  auth?: AuthContext,
+): Promise<AuthResult> {
   if (!(await getPlatformSettings()).registrationOpen) {
     throw new HttpError("FORBIDDEN", "Sign-ups are closed at the moment. Please try again later.");
   }
@@ -123,11 +132,12 @@ export async function register(input: RegisterRequest, meta: ClientMeta): Promis
   }
 
   const passwordHash = await hashPassword(input.password);
+  const guest = auth ? await authRepository.findAccountById(auth.userId) : null;
   const { account, tokens } = await prisma.$transaction(async (tx) => {
-    const created = await authRepository.createAccount(
-      { email: input.email, username: input.username, passwordHash },
-      tx,
-    );
+    const details = { email: input.email, username: input.username, passwordHash };
+    const created = guest?.isGuest
+      ? await authRepository.claimGuestAccount(guest.id, details, tx)
+      : await authRepository.createAccount(details, tx);
     return { account: created, tokens: await issueTokens(created, meta, tx) };
   });
 
@@ -255,6 +265,8 @@ export async function resendVerification(auth: AuthContext): Promise<void> {
   const account = await authRepository.findAccountById(auth.userId);
   if (account?.status !== "ACTIVE") throw HttpError.notFound("User");
   if (account.emailVerifiedAt) throw new HttpError("CONFLICT", "Email is already verified");
+  // A guest's placeholder address never receives mail.
+  if (account.isGuest) throw new HttpError("CONFLICT", "Create an account to add an email");
   await sendVerificationEmail(account.id, account.email);
 }
 

@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  onlinePlayersSchema,
   publicRoomSummarySchema,
   raceHistoryItemSchema,
   raceLiveStatsSchema,
@@ -16,18 +17,32 @@ import { apiPage, apiRequest } from "@/lib/api-client";
 export const raceKeys = {
   publicRooms: ["races", "public"] as const,
   live: ["races", "live"] as const,
+  online: ["races", "online"] as const,
   played: ["races", "played"] as const,
   history: (page: number) => ["races", "history", page] as const,
   result: (id: string) => ["races", "result", id] as const,
 };
 
-/** Open public rooms for the lobby, refreshed every few seconds. */
-export function usePublicRooms() {
+/**
+ * Open rooms and races under way for the lobby, refreshed every few seconds. `paused` holds
+ * the list still (the pointer is on it, so a row doesn't move away from under a click).
+ */
+export function usePublicRooms(paused = false) {
   return useQuery({
     queryKey: raceKeys.publicRooms,
     queryFn: ({ signal }) =>
       apiRequest("/races/public", z.array(publicRoomSummarySchema), { signal }),
-    refetchInterval: 3000,
+    refetchInterval: paused ? false : 3000,
+  });
+}
+
+/** Everyone on the multiplayer pages and what they're doing (while the list is open). */
+export function useOnlinePlayers(enabled: boolean) {
+  return useQuery({
+    queryKey: raceKeys.online,
+    enabled,
+    queryFn: ({ signal }) => apiRequest("/races/online", onlinePlayersSchema, { signal }),
+    refetchInterval: enabled ? 5000 : false,
   });
 }
 

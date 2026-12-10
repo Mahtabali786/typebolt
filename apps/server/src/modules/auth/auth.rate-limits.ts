@@ -54,6 +54,8 @@ export const authLimits = {
   /** Password guessing against one account from many IPs. */
   loginByAccount: limiter("login-account", 15 * MINUTE, 10, byBodyField("identifier")),
   register: limiter("register", HOUR, 10 * ipScale, byIp),
+  /** Guest racers are cheap to make: still capped, so one client can't mint thousands. */
+  guest: limiter("guest", HOUR, 20 * ipScale, byIp),
   forgotByIp: limiter("forgot-ip", HOUR, 10 * ipScale, byIp),
   /** Stops mail-bombing a single address. */
   forgotByEmail: limiter("forgot-email", HOUR, 3, byBodyField("email")),

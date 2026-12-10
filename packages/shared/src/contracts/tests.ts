@@ -5,6 +5,7 @@ import { testSetupSchema } from "../text/setup.js";
 import { isoDateTime } from "./api.js";
 import { examOutcomeSchema, lessonOutcomeSchema } from "./academy.js";
 import { challengeOutcomeSchema } from "./challenges.js";
+import { contestOutcomeSchema } from "./contests.js";
 import { practiceOutcomeSchema } from "./practice.js";
 
 /** Test issuing, submission and sharing (docs/API.md). */
@@ -90,6 +91,8 @@ export const submittedTestSchema = z.object({
   exam: examOutcomeSchema.nullable(),
   /** The verdict and XP, for daily and weekly challenges. */
   challenge: challengeOutcomeSchema.nullable(),
+  /** The standing it earned, for typing competitions. */
+  contest: contestOutcomeSchema.nullable(),
   /** Achievements this result unlocked. */
   achievements: z.array(z.object({ code: z.string(), name: z.string() })).default([]),
 });

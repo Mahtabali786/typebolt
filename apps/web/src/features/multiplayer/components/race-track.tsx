@@ -4,6 +4,7 @@ import type { RaceEffectOption, RacePlayer, TypingDisplay } from "@typinglab/sha
 import type { CSSProperties, ReactNode } from "react";
 
 import { Avatar } from "@/components/ui/avatar";
+import { GuestBadge } from "@/features/auth/components/user-menu";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useTypingPreferences } from "@/features/typing/hooks/use-typing-preferences";
 import { useMotion } from "@/features/typing/lib/motion";
@@ -120,9 +121,15 @@ function Lane({
         <span className="size-2.5 shrink-0 rounded-full" style={{ background: color }} />
         <span className="flex min-w-0 flex-col">
           <span className="flex min-w-0 items-center gap-1.5 text-sm">
+            {player.isHost && (
+              <span title="Host" aria-label="Host" className="text-xs">
+                👑
+              </span>
+            )}
             <span className={cx("truncate", me ? "font-semibold text-accent" : "font-medium")}>
               {me ? "You" : player.displayName}
             </span>
+            {player.guest && <GuestBadge />}
             {!player.connected && !left && (
               <span
                 className="size-1.5 shrink-0 animate-pulse rounded-full bg-warning"

@@ -10,7 +10,9 @@ import {
 } from "@typinglab/shared";
 import type { Request, Response } from "express";
 
+import { HttpError } from "../../utils/http-error.js";
 import { handle } from "../../utils/http/handler.js";
+import { startGuest } from "./auth.guest.js";
 import { clearAuthCookies, readRefreshToken, setAuthCookies } from "./auth.cookies.js";
 import {
   changePassword,
@@ -50,9 +52,16 @@ export const authController = {
     checkUsername(query.username),
   ),
 
-  register: handle({ body: registerRequestSchema, status: 201 }, async ({ body, req, res }) =>
-    signedIn(res, await register(body, clientMeta(req))),
+  register: handle(
+    { body: registerRequestSchema, auth: "optional", status: 201 },
+    async ({ body, auth, req, res }) => signedIn(res, await register(body, clientMeta(req), auth)),
   ),
+
+  /** Signed out: start racing as a guest (a generated name, no password). */
+  guest: handle({ auth: "optional", status: 201 }, async ({ auth, req, res }) => {
+    if (auth) throw new HttpError("CONFLICT", "You're already signed in");
+    return signedIn(res, await startGuest(clientMeta(req)));
+  }),
 
   login: handle({ body: loginRequestSchema }, async ({ body, req, res }) =>
     signedIn(res, await login(body, clientMeta(req))),

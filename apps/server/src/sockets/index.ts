@@ -54,6 +54,13 @@ function createBroadcaster(io: AppServer): RaceBroadcaster {
       for (const name of io.sockets.adapter.rooms.keys()) if (name.startsWith("user:")) users++;
       return users;
     },
+    onlineUsers: () =>
+      [...io.sockets.adapter.rooms.keys()]
+        .filter((name) => name.startsWith("user:"))
+        .map((name) => name.slice("user:".length)),
+    removed: (userId, code, reason) => {
+      io.to(userChannel(userId)).emit("room:removed", { code, reason });
+    },
   };
 }
 

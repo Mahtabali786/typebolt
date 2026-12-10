@@ -14,12 +14,14 @@ export function useNextPath(): string {
 
 /** Guest-only pages (sign in, sign up): leave as soon as a session is known to exist. */
 export function useRedirectIfAuthenticated(): void {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
   const router = useRouter();
   const next = useNextPath();
+  // A guest racer may still sign in, or create an account (which keeps their races).
+  const guest = user?.isGuest === true;
   useEffect(() => {
-    if (isAuthenticated) router.replace(next);
-  }, [isAuthenticated, next, router]);
+    if (isAuthenticated && !guest) router.replace(next);
+  }, [isAuthenticated, guest, next, router]);
 }
 
 /** Protected pages: send signed-out visitors to sign in, then bring them back. */

@@ -7,6 +7,7 @@ import {
   type CreateRoomRequest,
   type LanguageCode,
   type RaceSettings,
+  type RoomStartMode,
 } from "@typinglab/shared";
 import { useEffect, useRef, useState } from "react";
 
@@ -56,6 +57,7 @@ export function CreateRoomDialog({
   const [text, setText] = useState<RaceSettings["text"]>("words");
   const [wordCount, setWordCount] = useState("75");
   const [timeLimit, setTimeLimit] = useState("180");
+  const [startMode, setStartMode] = useState<RoomStartMode>("host");
 
   useEffect(() => {
     const element = dialog.current;
@@ -92,6 +94,7 @@ export function CreateRoomDialog({
           event.preventDefault();
           onCreate({
             visibility,
+            startMode,
             maxPlayers: size,
             settings: {
               language,
@@ -192,6 +195,43 @@ export function CreateRoomDialog({
           </div>
         </fieldset>
 
+        <fieldset className="flex flex-col gap-1">
+          <legend className="mb-1 text-xs font-medium text-fg-muted">Who starts the race</legend>
+          <div className="grid grid-cols-2 gap-2">
+            {(
+              [
+                { value: "host", title: "I do", hint: "Or by itself when full" },
+                { value: "auto", title: "Automatic", hint: "When a 2nd player joins" },
+              ] as const
+            ).map((option) => (
+              <label
+                key={option.value}
+                className={cx(
+                  "flex cursor-pointer items-start gap-2 rounded-lg border px-3 py-2 text-sm",
+                  startMode === option.value
+                    ? "border-accent bg-accent-soft"
+                    : "border-border hover:bg-surface-muted",
+                )}
+              >
+                <input
+                  type="radio"
+                  name="start-mode"
+                  value={option.value}
+                  checked={startMode === option.value}
+                  onChange={() => {
+                    setStartMode(option.value);
+                  }}
+                  className="mt-1 accent-(--tl-accent)"
+                />
+                <span className="flex flex-col">
+                  <span className="font-medium">{option.title}</span>
+                  <span className="text-xs text-fg-muted">{option.hint}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
         <p className="rounded-lg bg-accent-soft px-3 py-2 text-xs text-fg">
           {visibility === "PUBLIC"
             ? `Listed as Room of ${hostName} · ${languageName}, up to ${String(size)} players.`
@@ -219,8 +259,10 @@ export function CreateRoomDialog({
         </details>
 
         <p className="text-xs text-fg-muted">
-          {textLabel} The countdown starts as soon as a 2nd player joins; others can still join
-          during it.
+          {textLabel}{" "}
+          {startMode === "host"
+            ? "You can start the race as soon as 2 players are in; it starts by itself when the room is full."
+            : "The countdown starts as soon as a 2nd player joins; others can still join during it."}
         </p>
 
         <div className="flex justify-end gap-2">

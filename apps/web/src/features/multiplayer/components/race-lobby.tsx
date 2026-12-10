@@ -3,6 +3,7 @@
 import {
   LANGUAGE_CODES,
   LANGUAGES,
+  RACE_LIMITS,
   type LanguageCode,
   type PublicRoomSummary,
   type QueueStatus,
@@ -18,8 +19,10 @@ import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
-import { useAuth } from "@/features/auth/api";
+import { useAuth, useStartGuest } from "@/features/auth/api";
 import { errorMessage } from "@/lib/api-client";
+import { whenSocketSignedIn } from "@/lib/socket";
+import { cx } from "@/lib/cx";
 
 import { usePublicRooms, useRaceLiveStats } from "../api";
 import { useMatchmaking } from "../hooks/use-matchmaking";
@@ -27,6 +30,7 @@ import { useRaceConnection } from "../hooks/use-race-connection";
 import { formatElapsed, invitePath, raceErrorMessage } from "../lib/race";
 import { raceActions } from "../lib/race-actions";
 import { CreateRoomDialog } from "./create-room-dialog";
+import { OnlinePlayers } from "./online-players";
 import { QuickJoinButton } from "./quick-join-button";
 import { RacesPlayed } from "./races-played";
 
@@ -50,8 +54,32 @@ function Faces({ faces, size = "sm" }: { faces: RaceFace[]; size?: "xs" | "sm" }
   );
 }
 
-/** "Starting in 8 s" counted down locally from the list's last refresh. */
+/** "Starting in 8 s" counted down locally from the list's last refresh; "Racing" with the leader's progress. */
 function RoomStatus({ room, fetchedAt }: { room: PublicRoomSummary; fetchedAt: number }) {
+  if (room.progress !== null) {
+    return (
+      <span className="flex flex-col gap-1">
+        <span className="text-fg-muted">Racing</span>
+        <span
+          role="progressbar"
+          aria-label="Leader's progress"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(room.progress * 100)}
+          className="h-1 w-24 overflow-hidden rounded-full bg-surface-muted"
+        >
+          <span
+            className="block h-full rounded-full bg-accent/70 transition-[width] duration-700"
+            style={{ width: `${String(Math.max(3, room.progress * 100))}%` }}
+          />
+        </span>
+      </span>
+    );
+  }
+  return <CountdownStatus room={room} fetchedAt={fetchedAt} />;
+}
+
+function CountdownStatus({ room, fetchedAt }: { room: PublicRoomSummary; fetchedAt: number }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (room.startsInMs === null) return;
@@ -63,10 +91,21 @@ function RoomStatus({ room, fetchedAt }: { room: PublicRoomSummary; fetchedAt: n
     };
   }, [room.startsInMs]);
   if (room.startsInMs === null) return <span className="text-fg-muted">Waiting</span>;
-  const left = Math.max(0, Math.ceil((room.startsInMs - Math.max(0, now - fetchedAt)) / 1000));
+  const remainingMs = Math.max(0, room.startsInMs - Math.max(0, now - fetchedAt));
+  const left = Math.ceil(remainingMs / 1000);
+  // The bar drains over Quick Join's window (the longest countdown a listed room has).
+  const share = Math.min(1, remainingMs / RACE_LIMITS.quickJoinWindowMs);
   return (
-    <span className="font-medium text-success">
-      {left > 0 ? `Starting · ${String(left)} s` : "Starting"}
+    <span className="flex flex-col gap-1">
+      <span className="font-medium text-warning">
+        {left > 0 ? `Starting · ${String(left)} s` : "Starting"}
+      </span>
+      <span aria-hidden="true" className="h-1 w-24 overflow-hidden rounded-full bg-surface-muted">
+        <span
+          className="block h-full rounded-full bg-warning transition-[width] duration-500 ease-linear"
+          style={{ width: `${String(share * 100)}%` }}
+        />
+      </span>
     </span>
   );
 }
@@ -120,9 +159,15 @@ function SearchStatus({
 export function RaceLobby() {
   const router = useRouter();
   const { user } = useAuth();
+  const guest = useStartGuest();
+  const isGuest = user?.isGuest === true;
+  const [showOnline, setShowOnline] = useState(false);
+  /** Signed out: the action waiting for the guest session to come online. */
+  const [queued, setQueued] = useState<"quick" | "create" | null>(null);
   const { socket, status } = useRaceConnection();
   const actions = useMemo(() => raceActions(socket), [socket]);
-  const rooms = usePublicRooms();
+  const [hovering, setHovering] = useState(false);
+  const rooms = usePublicRooms(hovering);
   const stats = useRaceLiveStats();
   const matchmaking = useMatchmaking(socket);
   const search = matchmaking.state;
@@ -151,6 +196,24 @@ export function RaceLobby() {
   };
 
   const online = status === "online";
+  const signedOut = status === "signed-out";
+
+  /** Signed out: become a guest first, then (once the socket is signed in) do it. */
+  const asGuest = async (kind: "quick" | "create") => {
+    setQueued(kind);
+    setError(null);
+    try {
+      await guest.mutateAsync();
+      await whenSocketSignedIn(socket);
+    } catch (failure) {
+      setQueued(null);
+      setError(errorMessage(failure));
+      return;
+    }
+    setQueued(null);
+    if (kind === "create") setCreating(true);
+    else void enter("quick", () => actions.quick(language));
+  };
   const searching = search.kind === "searching";
   const live = stats.data;
   const listed = (rooms.data ?? []).filter(
@@ -164,7 +227,7 @@ export function RaceLobby() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-8">
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-8">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex flex-col gap-1">
           <h1 className="text-3xl font-bold tracking-tight">Multiplayer</h1>
@@ -173,7 +236,17 @@ export function RaceLobby() {
             {live && (
               <>
                 {" "}
-                · <span className="font-semibold text-fg">{live.online}</span> online
+                ·{" "}
+                <button
+                  type="button"
+                  aria-expanded={showOnline}
+                  onClick={() => {
+                    setShowOnline((current) => !current);
+                  }}
+                  className="underline decoration-dotted underline-offset-4 hover:text-fg"
+                >
+                  <span className="font-semibold text-fg">{live.online}</span> online
+                </button>
               </>
             )}
           </p>
@@ -181,9 +254,11 @@ export function RaceLobby() {
         <div className="flex items-center gap-3">
           <Button
             variant="ghost"
-            disabled={!online || searching}
+            disabled={(!online && !signedOut) || searching}
+            pending={queued === "create"}
             onClick={() => {
-              setCreating(true);
+              if (signedOut) void asGuest("create");
+              else setCreating(true);
             }}
           >
             Create room
@@ -192,36 +267,65 @@ export function RaceLobby() {
             language={language}
             onLanguage={setLanguage}
             waiting={live?.waitingByLanguage ?? {}}
-            disabled={!online || searching}
-            pending={pending === "quick"}
+            disabled={(!online && !signedOut) || searching}
+            pending={pending === "quick" || queued === "quick"}
             onJoin={() => {
-              void enter("quick", () => actions.quick(language));
+              if (signedOut) void asGuest("quick");
+              else void enter("quick", () => actions.quick(language));
             }}
           />
         </div>
       </header>
 
-      {status === "signed-out" && (
+      {signedOut && (
         <Alert tone="info">
+          Race right away as a guest (Quick Join or Create room give you a name), or{" "}
           <Link href="/login?next=%2Frace" className="underline">
-            Sign in
+            sign in
           </Link>{" "}
-          to race other typists.
+          to keep your results and play ranked.
+        </Alert>
+      )}
+      {isGuest && (
+        <Alert tone="info">
+          You&apos;re racing as a guest, {user.displayName}.{" "}
+          <Link href="/signup?next=%2Frace" className="underline">
+            Create a free account
+          </Link>{" "}
+          to keep your races and play ranked matches.
         </Alert>
       )}
       {error && <Alert tone="error">{error}</Alert>}
 
-      {live && live.faces.length > 0 && (
+      {showOnline ? (
         <div className="border-b border-border pb-6">
-          <Faces faces={live.faces} />
+          <OnlinePlayers />
         </div>
+      ) : (
+        live &&
+        live.faces.length > 0 && (
+          <div className="border-b border-border pb-6">
+            <Faces faces={live.faces} />
+          </div>
+        )
       )}
 
       <section aria-labelledby="join-now" className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2">
-          <h2 id="join-now" className="font-semibold">
-            Join now
-          </h2>
+          <span className="flex items-baseline gap-3">
+            <h2 id="join-now" className="font-semibold">
+              Join now
+            </h2>
+            <span
+              aria-live="polite"
+              className={cx(
+                "text-xs text-fg-subtle transition-opacity",
+                hovering ? "opacity-100" : "opacity-0",
+              )}
+            >
+              Updates paused while your pointer is on the list
+            </span>
+          </span>
           <Select
             aria-label="Filter rooms by language"
             value={filter}
@@ -256,14 +360,26 @@ export function RaceLobby() {
             .
           </p>
         ) : (
-          <ul className="divide-y divide-border border-y border-border">
+          <ul
+            className="divide-y divide-border border-y border-border"
+            onPointerEnter={() => {
+              setHovering(true);
+            }}
+            onPointerLeave={() => {
+              setHovering(false);
+            }}
+          >
             {listed.map((room, index) => {
               const open = room.visibility === "PUBLIC";
+              const racing = room.progress !== null;
               const lang = LANGUAGES[room.settings.language];
               return (
                 <li
                   key={room.code ?? `private-${String(index)}`}
-                  className="grid grid-cols-[2.5rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 py-3 sm:grid-cols-[2.5rem_minmax(0,1fr)_2rem_4.5rem_7rem_auto]"
+                  className={cx(
+                    "grid grid-cols-[2.5rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 py-3 sm:grid-cols-[2.5rem_minmax(0,1fr)_2rem_4.5rem_7rem_auto]",
+                    racing && "text-fg-muted",
+                  )}
                 >
                   <span className="rounded bg-accent-soft py-0.5 text-center text-[10px] font-semibold text-accent uppercase">
                     {room.settings.language}
@@ -273,7 +389,8 @@ export function RaceLobby() {
                       {open ? `Room of ${room.host}` : "Private room"}
                     </span>
                     <span className="truncate text-xs text-fg-muted">
-                      {lang.nativeName} · {open ? "auto start" : "link only"}
+                      {lang.nativeName} ·{" "}
+                      {racing ? "race under way" : open ? "auto start" : "link only"}
                     </span>
                   </span>
                   <span className="hidden sm:block">
@@ -288,7 +405,7 @@ export function RaceLobby() {
                     <RoomStatus room={room} fetchedAt={rooms.dataUpdatedAt} />
                   </span>
                   <span className="justify-self-end">
-                    {room.code ? (
+                    {racing ? null : room.code ? (
                       <Link
                         href={invitePath(room.code)}
                         className="rounded-md border border-border px-3 py-1 text-sm font-medium hover:bg-surface-muted"
@@ -382,17 +499,26 @@ export function RaceLobby() {
                 found.
               </p>
               {search.kind === "ended" && <p className="text-sm text-warning">{search.message}</p>}
-              <Button
-                className="mt-auto"
-                variant="secondary"
-                disabled={!online || search.kind === "matched"}
-                pending={matchmaking.pending || search.kind === "matched"}
-                onClick={() => {
-                  void matchmaking.search();
-                }}
-              >
-                Find opponents
-              </Button>
+              {isGuest || signedOut ? (
+                <Link
+                  href="/signup?next=%2Frace"
+                  className="mt-auto inline-flex h-10 items-center justify-center rounded-lg border border-border text-sm font-medium hover:bg-surface-muted"
+                >
+                  Create a free account to play ranked
+                </Link>
+              ) : (
+                <Button
+                  className="mt-auto"
+                  variant="secondary"
+                  disabled={!online || search.kind === "matched"}
+                  pending={matchmaking.pending || search.kind === "matched"}
+                  onClick={() => {
+                    void matchmaking.search();
+                  }}
+                >
+                  Find opponents
+                </Button>
+              )}
             </>
           )}
         </section>
@@ -425,6 +551,9 @@ export function RaceLobby() {
               Your race history
             </Link>
           )}
+          <Link href="/competitions" className="text-sm text-accent hover:underline">
+            Typing competitions: same text, best result counts
+          </Link>
         </form>
       </div>
 

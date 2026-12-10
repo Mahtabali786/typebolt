@@ -11,7 +11,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useZodForm } from "@/hooks/use-zod-form";
 
-import { useRegister, useUsernameAvailability } from "../api";
+import { useAuth, useRegister, useUsernameAvailability } from "../api";
 import { useNextPath, useRedirectIfAuthenticated } from "../hooks";
 import { AuthCard } from "./auth-card";
 import { OAuthButtons } from "./oauth-buttons";
@@ -43,12 +43,17 @@ export function RegisterForm() {
   const router = useRouter();
   const next = useNextPath();
   const register = useRegister();
+  const { user } = useAuth();
   const form = useZodForm(registerRequestSchema, { email: "", username: "", password: "" });
 
   return (
     <AuthCard
       title="Create your account"
-      description="Keep your history, join ranked races and track your streak."
+      description={
+        user?.isGuest
+          ? `Your races as ${user.displayName} stay with your new account.`
+          : "Keep your history, join ranked races and track your streak."
+      }
       footer={
         <>
           <p>

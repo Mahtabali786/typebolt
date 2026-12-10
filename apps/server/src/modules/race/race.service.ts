@@ -9,6 +9,7 @@ import {
   isFinalState,
   isLobbyState,
   MAX_SEED,
+  PRESENCE_LIST_MAX,
   RACE_LIMITS,
   rankRace,
   testSetupSchema,
@@ -22,6 +23,9 @@ import {
   type RaceLiveStats,
   type RaceSettings,
   type RaceStandingsEvent,
+  type OnlinePlayers,
+  type PresenceStatus,
+  type RoomStartMode,
   type RoomState,
 } from "@typinglab/shared";
 import type { z } from "zod";
@@ -51,6 +55,10 @@ export interface RaceBroadcaster {
   socketsOf(userId: string): string[];
   /** Signed-in users with at least one open socket. */
   online(): number;
+  /** Their ids (the lobby's "who's online" list). */
+  onlineUsers(): string[];
+  /** Tells a player they were taken out of a race. */
+  removed(userId: string, code: string, reason: "inactive"): void;
 }
 
 export interface RaceTimings {
@@ -67,6 +75,10 @@ export interface RaceTimings {
   lateJoinCutoffMs: number;
   /** Tests only: end races after this long instead of the configured time limit. */
   raceMsOverride?: number;
+  /** The countdown of rooms that start on their own (Quick Join): time for others to join. */
+  quickJoinWindowMs: number;
+  /** Racers who type nothing for this long are removed from the race. */
+  inactiveMs: number;
 }
 
 export const DEFAULT_TIMINGS: RaceTimings = {
@@ -77,6 +89,8 @@ export const DEFAULT_TIMINGS: RaceTimings = {
   idleLobbyMs: 30 * 60_000,
   standingsIntervalMs: RACE_LIMITS.standingsIntervalMs,
   lateJoinCutoffMs: RACE_LIMITS.lateJoinCutoffMs,
+  quickJoinWindowMs: RACE_LIMITS.quickJoinWindowMs,
+  inactiveMs: RACE_LIMITS.inactiveMs,
 };
 
 type CreateInput = z.output<typeof createRoomSchema>;
@@ -98,12 +112,30 @@ export class RaceService {
   // --- Queries -------------------------------------------------------------------------------
 
   /**
-   * Rooms waiting for players. Link-only rooms are listed too, as in a lobby where you can
+   * Rooms waiting for players, then races under way (with the leader's progress; closed to
+   * joiners, so without a code). Link-only rooms are listed too, as in a lobby where you can
    * see them, but without their code or host: only the invitation link opens them.
    */
   publicRooms(): PublicRoomSummary[] {
     const now = this.now();
-    return this.registry.waitingRooms(now).map((room) => {
+    const racing = this.registry.racingRooms().map((room) => {
+      const open = room.visibility === "PUBLIC";
+      const host = open ? room.players.get(room.hostId) : undefined;
+      const lead = Math.max(0, ...room.liveStandings().map((standing) => standing.progress));
+      return {
+        code: null,
+        visibility: open ? ("PUBLIC" as const) : ("PRIVATE" as const),
+        host: host?.displayName ?? "",
+        hostAvatarUrl: host?.avatarUrl ?? null,
+        players: room.active().length,
+        maxPlayers: room.maxPlayers,
+        state: room.state,
+        settings: room.settings,
+        startsInMs: null,
+        progress: Math.min(1, lead),
+      };
+    });
+    const waiting = this.registry.waitingRooms(now).map((room) => {
       const open = room.visibility === "PUBLIC";
       const host = open ? room.players.get(room.hostId) : undefined;
       return {
@@ -119,8 +151,10 @@ export class RaceService {
           room.state === "COUNTDOWN" && room.startsAt !== null
             ? Math.max(0, room.startsAt - now)
             : null,
+        progress: null,
       };
     });
+    return [...waiting, ...racing];
   }
 
   /** Who is online, racing and waiting right now (the lobby header). */
@@ -164,6 +198,53 @@ export class RaceService {
       races,
       waitingByLanguage,
     };
+  }
+
+  /**
+   * Everyone with the multiplayer pages open and what they're doing: racing (countdown or
+   * race), waiting in a room, or in the lobby. Racers first; capped at PRESENCE_LIST_MAX.
+   */
+  async onlinePlayers(): Promise<OnlinePlayers> {
+    const ids = this.broadcast.onlineUsers();
+    const rank: Record<PresenceStatus, number> = { racing: 0, waiting: 1, lobby: 2 };
+    const statusOf = (userId: string) => {
+      const room = this.registry.roomOf(userId);
+      if (!room || isFinalState(room.state) || !room.has(userId)) {
+        return { status: "lobby" as const, language: null };
+      }
+      return {
+        status:
+          room.state === "COUNTDOWN" || room.state === "IN_PROGRESS"
+            ? ("racing" as const)
+            : ("waiting" as const),
+        language: room.settings.language,
+      };
+    };
+    const ordered = ids
+      .map((userId) => ({ userId, ...statusOf(userId) }))
+      .sort((a, b) => rank[a.status] - rank[b.status])
+      .slice(0, PRESENCE_LIST_MAX);
+    const people = new Map(
+      (await raceRepository.findPeople(ordered.map((entry) => entry.userId))).map((person) => [
+        person.id,
+        person,
+      ]),
+    );
+    const players = ordered.flatMap((entry) => {
+      const person = people.get(entry.userId);
+      if (!person) return [];
+      return [
+        {
+          username: person.username,
+          displayName: person.profile?.displayName ?? person.username,
+          avatarUrl: person.profile?.avatarUrl ?? null,
+          guest: person.isGuest,
+          status: entry.status,
+          language: entry.language,
+        },
+      ];
+    });
+    return { total: ids.length, players };
   }
 
   /** Every room still open or running, for staff monitoring (usernames only). */
@@ -214,7 +295,7 @@ export class RaceService {
     if (current && current.code !== except) await this.leave(userId);
   }
 
-  async create(userId: string, input: CreateInput): Promise<RoomState> {
+  async create(userId: string, input: CreateInput, startMode?: RoomStartMode): Promise<RoomState> {
     await this.leaveCurrent(userId);
     const profile = await this.profile(userId);
     const code = this.registry.newCode();
@@ -234,6 +315,7 @@ export class RaceService {
       this.now(),
     );
     room.lateJoinCutoffMs = this.timings.lateJoinCutoffMs;
+    room.startMode = startMode ?? input.startMode;
     this.registry.add(room);
     this.seat(room, userId);
     this.prepareText(room);
@@ -305,6 +387,7 @@ export class RaceService {
       visibility: "PUBLIC",
       maxPlayers: RACE_LIMITS.publicRoomSize,
       settings: { ...PUBLIC_SETTINGS, language },
+      startMode: "auto",
     });
   }
 
@@ -329,6 +412,7 @@ export class RaceService {
       visibility: "PRIVATE",
       maxPlayers: room.maxPlayers,
       settings,
+      startMode: room.startMode,
     });
     room.nextCode = state.code;
     this.publish(room);
@@ -470,15 +554,36 @@ export class RaceService {
   }
 
   /**
-   * Public and link-only rooms start by themselves: as soon as a second player is in, the
-   * countdown begins for everyone. More players can still join during the countdown (they
-   * get the same text and start together). Matched races start when they are created.
+   * Rooms that start on their own ("auto", e.g. Quick Join) begin the countdown as soon as a
+   * second player is in; more players can still join during it (they get the same text and
+   * start together). Rooms whose host starts them begin by themselves only once full.
+   * Matched races start when they are created.
    */
   private maybeAutoStart(room: RaceRoom): void {
     if (room.visibility === "MATCH" || !room.canStart()) return;
-    this.startCountdown(room).catch((error: unknown) => {
+    if (room.startMode === "host" && !room.isFull()) return;
+    const window =
+      room.startMode === "auto"
+        ? Math.max(this.timings.countdownMs, this.timings.quickJoinWindowMs)
+        : this.timings.countdownMs;
+    this.startCountdown(room, window).catch((error: unknown) => {
       this.fail(room, error);
     });
+  }
+
+  /** The host starts a room that waits for them, once two players are in. */
+  async hostStart(userId: string): Promise<RoomState> {
+    const room = this.seatedRoom(userId);
+    if (room.hostId !== userId) throw new SocketError("FORBIDDEN", "Only the host can start");
+    if (room.visibility === "MATCH") {
+      throw new SocketError("INVALID_STATE", "Matched races start on their own");
+    }
+    if (!isLobbyState(room.state)) throw new SocketError("INVALID_STATE", "The race has started");
+    if (!room.canStart()) {
+      throw new SocketError("INVALID_STATE", "Wait for a second player to join");
+    }
+    await this.startCountdown(room, this.timings.countdownMs);
+    return room.snapshot(this.now());
   }
 
   // --- The race --------------------------------------------------------------------------------
@@ -522,11 +627,14 @@ export class RaceService {
     };
   }
 
-  private async startCountdown(room: RaceRoom): Promise<void> {
+  private async startCountdown(
+    room: RaceRoom,
+    countdownMs = this.timings.countdownMs,
+  ): Promise<void> {
     const now = this.now();
     room.moveTo("COUNTDOWN", now);
     room.countdownStartedAt = now;
-    room.startsAt = now + this.timings.countdownMs;
+    room.startsAt = now + countdownMs;
     room.endsAt =
       room.startsAt + (this.timings.raceMsOverride ?? room.settings.timeLimitSeconds * 1000);
     this.publish(room);
@@ -537,9 +645,7 @@ export class RaceService {
     if (!this.isCountdown(room, now)) return;
     room.text = {
       ...text,
-      expiresAt: new Date(
-        now + this.timings.countdownMs + this.timings.submissionGraceMs,
-      ).toISOString(),
+      expiresAt: new Date(now + countdownMs + this.timings.submissionGraceMs).toISOString(),
     };
     // Schedule the start first: issuing tests (also to players who join meanwhile) must
     // never delay the moment everyone starts.
@@ -635,6 +741,45 @@ export class RaceService {
     const deadline = (room.endsAt ?? this.now()) + this.timings.submissionGraceMs - this.now();
     this.schedule(room, "end", deadline, () => this.finish(room));
     this.startStandings(room);
+    this.watchInactivity(room);
+  }
+
+  /**
+   * Racers who type nothing for `inactiveMs` (from the start, or since their last keystroke)
+   * are taken out: their seat is freed, their result isn't saved, and they are told why.
+   * Checked a few times a second's worth of slack; a race with only idle racers ends early.
+   */
+  private watchInactivity(room: RaceRoom): void {
+    // A function, so the state is read afresh: removing racers can end the race.
+    const racing = () => room.state === "IN_PROGRESS";
+    const check = async () => {
+      if (!racing()) return;
+      const now = this.now();
+      const idle = room
+        .active()
+        .filter(
+          (player) =>
+            player.result === null &&
+            !(player.live?.stats().finished ?? false) &&
+            now - (player.lastInputAt ?? room.startsAt ?? now) >= this.timings.inactiveMs,
+        );
+      for (const player of idle) await this.removeInactive(room, player.userId);
+      if (racing()) {
+        this.schedule(room, "inactivity", Math.min(5000, this.timings.inactiveMs / 2), check);
+      }
+    };
+    this.schedule(room, "inactivity", Math.min(5000, this.timings.inactiveMs / 2), check);
+  }
+
+  private async removeInactive(room: RaceRoom, userId: string): Promise<void> {
+    if (!room.has(userId)) return;
+    const now = this.now();
+    room.removePlayer(userId, now);
+    this.registry.unseat(userId, room.code);
+    this.broadcast.leave(userId, room.code);
+    this.broadcast.removed(userId, room.code, "inactive");
+    await raceRepository.markLeft(room.competitionId, userId, new Date(now));
+    await this.afterDeparture(room);
   }
 
   /**
@@ -672,11 +817,13 @@ export class RaceService {
     if (room.state !== "COUNTDOWN" && room.state !== "IN_PROGRESS") {
       return { received: player.live.count };
     }
+    const before = player.live.count;
     const outcome = player.live.accept(from, events, this.now());
     if (!outcome.ok) {
       logger.warn("Race progress rejected", { code: room.code, reason: outcome.reason });
       throw new SocketError("INVALID_PROGRESS", outcome.reason);
     }
+    if (outcome.received > before) player.lastInputAt = this.now();
     return { received: outcome.received };
   }
 

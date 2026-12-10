@@ -1,0 +1,85 @@
+// Typing competitions: an open test that runs for a fixed time (a day, or three or seven days
+// for a private one). Everyone types the same text, as often as they like; each player's best
+// verified result is ranked, and the leader when it ends is the winner. Not to be confused
+// with Competition (competition.prisma), which records live races.
+
+enum ContestVisibility {
+  /// Listed on the competitions page.
+  PUBLIC
+  /// Only the link opens it.
+  PRIVATE
+}
+
+model Contest {
+  id           String            @id @default(uuid(7)) @db.Uuid
+  /// Short code in the link, e.g. "k3v9x2qa".
+  code         String            @unique
+  name         String?
+  visibility   ContestVisibility @default(PUBLIC)
+  hostId       String?           @map("host_id") @db.Uuid
+  languageCode String            @map("language_code")
+  /// The shared TestSetup; with `seed` it reproduces the exact text everyone types.
+  setup        Json
+  seed         Int
+  startsAt     DateTime          @default(now()) @map("starts_at") @db.Timestamptz(3)
+  endsAt       DateTime          @map("ends_at") @db.Timestamptz(3)
+  createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Denormalised counters for the list (kept by the submission transaction).
+  participants Int               @default(0)
+  finished     Int               @default(0)
+
+  host     User?            @relation("ContestHost", fields: [hostId], references: [id], onDelete: SetNull)
+  language Language         @relation(fields: [languageCode], references: [code], onDelete: Restrict)
+  entries  ContestEntry[]
+  attempts ContestAttempt[]
+
+  // The list: running public competitions, ending soonest first.
+  @@index([visibility, endsAt])
+  // 24-hour statistics.
+  @@index([createdAt])
+  @@index([hostId])
+  @@map("contests")
+}
+
+/// One player's standing in a competition: their best verified result and how often they typed it.
+model ContestEntry {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  contestId      String   @map("contest_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  attempts       Int      @default(0)
+  bestAttemptId  String?  @map("best_attempt_id") @db.Uuid
+  wpm            Float
+  accuracy       Float
+  correctChars   Int      @map("correct_chars")
+  incorrectChars Int      @map("incorrect_chars")
+  correctWords   Int      @map("correct_words")
+  wrongWords     Int      @map("wrong_words")
+  bestAt         DateTime @map("best_at") @db.Timestamptz(3)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  contest Contest @relation(fields: [contestId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([contestId, userId])
+  // The leaderboard: fastest first, earlier best breaking ties.
+  @@index([contestId, wpm(sort: Desc), bestAt])
+  @@index([userId])
+  @@map("contest_entries")
+}
+
+/// Links an issued test to the competition it was typed for (1:1 with the attempt).
+model ContestAttempt {
+  attemptId String   @map("attempt_id") @db.Uuid
+  contestId String   @map("contest_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  attempt TypingAttempt @relation(fields: [attemptId, userId], references: [id, userId], onDelete: Cascade)
+  contest Contest       @relation(fields: [contestId], references: [id], onDelete: Cascade)
+  user    User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([attemptId, userId])
+  @@index([contestId])
+  @@index([userId])
+  @@map("contest_attempts")
+}

@@ -40,6 +40,7 @@ export function registerRaceHandlers(
     return race.rematch(auth.userId);
   });
   bindAcked(socket, "room:leave", emptySchema, (_input, auth) => race.leave(auth.userId));
+  bindAcked(socket, "room:start", emptySchema, (_input, auth) => race.hostStart(auth.userId));
   bindAcked(socket, "room:ready", setReadySchema, (input, auth) =>
     race.setReady(auth.userId, input.ready),
   );

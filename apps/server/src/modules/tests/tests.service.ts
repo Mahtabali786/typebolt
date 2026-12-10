@@ -250,6 +250,10 @@ export async function submitTest(
   const challengePassed =
     !!challengeVerdict && verified && meetsChallengeCriteria(challengeVerdict.criteria, result);
 
+  // Competitions: a verified result counts if its test was issued while the competition ran.
+  const contestRow = attempt.contestAttempt?.contest ?? null;
+  const contestCounted = !!contestRow && verified && attempt.startedAt < contestRow.endsAt;
+
   const saved = await testsRepository.saveCompletedAttempt({
     attemptId,
     userId: auth.userId,
@@ -297,6 +301,18 @@ export async function submitTest(
       passed: challengePassed,
       xpReward: challengeVerdict.row.xpReward,
     },
+    contest:
+      contestRow && contestCounted
+        ? {
+            contestId: contestRow.id,
+            wpm: result.wpm,
+            accuracy: result.accuracy,
+            correctChars: result.correctChars,
+            incorrectChars: result.incorrectChars,
+            correctWords: result.wordsCompleted,
+            wrongWords: result.mistakes.length,
+          }
+        : null,
   });
   if (!saved) throw new HttpError("CONFLICT", "This test was already submitted");
 
@@ -394,6 +410,13 @@ export async function submitTest(
     lesson,
     exam,
     challenge,
+    contest: contestRow && {
+      code: contestRow.code,
+      counted: contestCounted,
+      improved: saved.contest?.improved ?? false,
+      rank: saved.contest?.rank ?? null,
+      bestWpm: saved.contest?.bestWpm ?? null,
+    },
   };
 }
 

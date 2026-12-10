@@ -29,6 +29,8 @@ enum AttemptContext {
   CHALLENGE
   COMPETITION
   EXAM
+  /// A typing competition (contest.prisma), not a live race.
+  CONTEST
 }
 
 enum AttemptStatus {
@@ -129,6 +131,7 @@ model TypingAttempt {
   examAttempt       ExamAttempt?
   challengeAttempt  ChallengeAttempt?
   competitionResult CompetitionResult?
+  contestAttempt    ContestAttempt?
 
   // Target for composite FKs that denormalise user_id safely (see ChallengeAttempt).
   @@unique([id, userId])

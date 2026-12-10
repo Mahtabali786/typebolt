@@ -35,6 +35,7 @@ model Language {
   exercises      PracticeExercise[]
   challenges     DailyChallenge[]
   competitions   Competition[]
+  contests       Contest[]
   userSettings   UserSettings[]
   exams          ExamTemplate[]
 

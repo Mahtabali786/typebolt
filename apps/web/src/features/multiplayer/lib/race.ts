@@ -72,9 +72,13 @@ export function countdownSeconds(remainingMs: number): number {
  * What the lobby is waiting for. Rooms start by themselves: the countdown begins as soon as
  * a second player is in, so a lobby only ever waits for that second player.
  */
-export function lobbyStatus(room: Pick<RoomState, "players">): string {
+export function lobbyStatus(room: Pick<RoomState, "players" | "startMode">, me?: string): string {
   const seated = room.players.filter((player) => player.outcome !== "LEFT").length;
-  return seated < 2 ? "Waiting for a 2nd player" : "Starting…";
+  if (seated < 2) return "Waiting for a 2nd player";
+  if (room.startMode === "auto") return "Starting…";
+  const host = room.players.find((player) => player.isHost);
+  if (host?.username === me) return "Ready when you are";
+  return `Waiting for ${host?.displayName ?? "the host"} to start`;
 }
 
 /** A player's own colour: the same hue as their avatar, on every screen. */

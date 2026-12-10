@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import type { KeyStat } from "@typinglab/shared";
 
 import type { Prisma, TestMode, TestVariant } from "../../generated/prisma/client.js";
@@ -31,7 +33,7 @@ export interface IssuedExercise {
 }
 
 export interface IssueOptions {
-  context: "TEST" | "PRACTICE" | "LESSON" | "EXAM" | "COMPETITION" | "CHALLENGE";
+  context: "TEST" | "PRACTICE" | "LESSON" | "EXAM" | "COMPETITION" | "CHALLENGE" | "CONTEST";
   exercise?: IssuedExercise;
   /** The passage the text was taken from (lessons and exams). */
   passageId?: string;
@@ -39,6 +41,8 @@ export interface IssueOptions {
   exam?: { templateId: string; criteria: Prisma.InputJsonValue };
   /** A daily or weekly challenge; the verdict is filled in on submission. */
   challengeId?: string;
+  /** A typing competition; the standing is updated on submission. */
+  contestId?: string;
 }
 
 export interface CompletedAttempt {
@@ -64,12 +68,32 @@ export interface CompletedAttempt {
   exam: { passed: boolean; checks: Prisma.InputJsonValue } | null;
   /** Challenge verdict; a pass earns the reward unless this player already has it. */
   challenge: { challengeId: string; passed: boolean; xpReward: number } | null;
+  /** A counted competition result (verified, started while it ran). */
+  contest: ContestResult | null;
+}
+
+export interface ContestResult {
+  contestId: string;
+  wpm: number;
+  accuracy: number;
+  correctChars: number;
+  incorrectChars: number;
+  correctWords: number;
+  wrongWords: number;
+}
+
+/** The player's standing after a counted competition result. */
+export interface ContestStandingAfter {
+  improved: boolean;
+  rank: number;
+  bestWpm: number;
 }
 
 /** What a submission saved, or null if the attempt was already completed. */
 export interface SavedAttempt {
   /** XP paid for the challenge on this submission (0 when not a first pass). */
   challengeXp: number;
+  contest: ContestStandingAfter | null;
 }
 
 /** Bulk-merges per-key/bigram statistics into the daily aggregate with a single statement. */
@@ -133,11 +157,55 @@ async function judgeChallenge(
   return challenge.xpReward;
 }
 
+/**
+ * Counts a competition result: one atomic upsert keeps the player's best (faster, or as fast
+ * and more accurate) and their number of tries, then the competition's counters, then the
+ * player's rank (fastest first, an earlier best breaking ties).
+ */
+async function recordContestResult(
+  db: Db,
+  data: CompletedAttempt,
+  contest: ContestResult,
+): Promise<ContestStandingAfter> {
+  const [row] = await db.$queryRaw<
+    { inserted: boolean; improved: boolean; wpm: number; best_at: Date }[]
+  >`
+    INSERT INTO contest_entries AS e (id, contest_id, user_id, attempts, best_attempt_id, wpm, accuracy,
+      correct_chars, incorrect_chars, correct_words, wrong_words, best_at)
+    VALUES (${randomUUID()}::uuid, ${contest.contestId}::uuid, ${data.userId}::uuid, 1,
+      ${data.attemptId}::uuid, ${contest.wpm}, ${contest.accuracy}, ${contest.correctChars},
+      ${contest.incorrectChars}, ${contest.correctWords}, ${contest.wrongWords}, ${data.completedAt})
+    ON CONFLICT (contest_id, user_id) DO UPDATE SET
+      attempts = e.attempts + 1,
+      best_attempt_id = CASE WHEN (EXCLUDED.wpm > e.wpm OR (EXCLUDED.wpm = e.wpm AND EXCLUDED.accuracy > e.accuracy)) THEN EXCLUDED.best_attempt_id ELSE e.best_attempt_id END,
+      wpm = CASE WHEN (EXCLUDED.wpm > e.wpm OR (EXCLUDED.wpm = e.wpm AND EXCLUDED.accuracy > e.accuracy)) THEN EXCLUDED.wpm ELSE e.wpm END,
+      accuracy = CASE WHEN (EXCLUDED.wpm > e.wpm OR (EXCLUDED.wpm = e.wpm AND EXCLUDED.accuracy > e.accuracy)) THEN EXCLUDED.accuracy ELSE e.accuracy END,
+      correct_chars = CASE WHEN (EXCLUDED.wpm > e.wpm OR (EXCLUDED.wpm = e.wpm AND EXCLUDED.accuracy > e.accuracy)) THEN EXCLUDED.correct_chars ELSE e.correct_chars END,
+      incorrect_chars = CASE WHEN (EXCLUDED.wpm > e.wpm OR (EXCLUDED.wpm = e.wpm AND EXCLUDED.accuracy > e.accuracy)) THEN EXCLUDED.incorrect_chars ELSE e.incorrect_chars END,
+      correct_words = CASE WHEN (EXCLUDED.wpm > e.wpm OR (EXCLUDED.wpm = e.wpm AND EXCLUDED.accuracy > e.accuracy)) THEN EXCLUDED.correct_words ELSE e.correct_words END,
+      wrong_words = CASE WHEN (EXCLUDED.wpm > e.wpm OR (EXCLUDED.wpm = e.wpm AND EXCLUDED.accuracy > e.accuracy)) THEN EXCLUDED.wrong_words ELSE e.wrong_words END,
+      best_at = CASE WHEN (EXCLUDED.wpm > e.wpm OR (EXCLUDED.wpm = e.wpm AND EXCLUDED.accuracy > e.accuracy)) THEN EXCLUDED.best_at ELSE e.best_at END
+    RETURNING (xmax = 0) AS inserted, best_attempt_id = ${data.attemptId}::uuid AS improved,
+      wpm, best_at`;
+  if (!row) throw new Error("Competition entry was not written");
+  await db.contest.update({
+    where: { id: contest.contestId },
+    data: { finished: { increment: 1 }, ...(row.inserted && { participants: { increment: 1 } }) },
+  });
+  const ahead = await db.contestEntry.count({
+    where: {
+      contestId: contest.contestId,
+      OR: [{ wpm: { gt: row.wpm } }, { wpm: row.wpm, bestAt: { lt: row.best_at } }],
+    },
+  });
+  return { improved: row.improved, rank: ahead + 1, bestWpm: row.wpm };
+}
+
 export const testsRepository = {
   /** Creates the issued test and the user's in-progress attempt together. */
   async createIssuedTest(data: NewTest, options: IssueOptions = { context: "TEST" }) {
     const { userId, expiresAt, ...test } = data;
-    const { exercise, exam, challengeId } = options;
+    const { exercise, exam, challengeId, contestId } = options;
     return prisma.typingAttempt.create({
       data: {
         user: { connect: { id: userId } },
@@ -155,6 +223,11 @@ export const testsRepository = {
               challenge: { connect: { id: challengeId } },
               user: { connect: { id: userId } },
             },
+          },
+        }),
+        ...(contestId && {
+          contestAttempt: {
+            create: { contest: { connect: { id: contestId } }, user: { connect: { id: userId } } },
           },
         }),
         ...(exercise && {
@@ -202,6 +275,7 @@ export const testsRepository = {
             },
           },
         },
+        contestAttempt: { select: { contest: { select: { id: true, code: true, endsAt: true } } } },
       },
     });
   },
@@ -276,7 +350,8 @@ export const testsRepository = {
           update: { resultId: data.attemptId },
         });
       }
-      return { challengeXp };
+      const contest = data.contest ? await recordContestResult(tx, data, data.contest) : null;
+      return { challengeXp, contest };
     });
   },
 

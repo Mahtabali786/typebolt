@@ -44,6 +44,8 @@ export interface ServerToClientEvents {
   "race:assignment": (assignment: RaceAssignment) => void;
   /** Live standings from validated keystrokes, at most twice a second and only on change. */
   "race:standings": (event: RaceStandingsEvent) => void;
+  /** This player was taken out of a race (typed nothing for too long); the result isn't saved. */
+  "room:removed": (removed: { code: string; reason: "inactive" }) => void;
   /** Matchmaking: the search status, every second while searching. */
   "queue:status": (status: QueueStatus) => void;
   /** Matchmaking found opponents: the race room to open (its countdown has begun). */
@@ -63,7 +65,8 @@ export interface ClientToServerEvents {
   "room:quick": Acked<{ language?: "en" | "ur" }, RoomState>;
   "room:leave": Acked<Record<string, never>, null>;
   "room:ready": Acked<{ ready: boolean }, RoomState>;
-  /** Host only, from READY. */
+  /** Host only, in a room that waits for its host, once two players are in. */
+  "room:start": Acked<Record<string, never>, RoomState>;
   /** Host only, before the countdown. */
   "room:settings": Acked<{ settings: Partial<RaceSettings>; maxPlayers?: number }, RoomState>;
   /**

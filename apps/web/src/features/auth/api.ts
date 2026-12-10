@@ -66,6 +66,17 @@ export function useLogin() {
   });
 }
 
+/** Starts racing without an account: the server makes a guest with a generated name. */
+export function useStartGuest() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => apiRequest("/auth/guest", authSessionSchema, { method: "POST" }),
+    onSuccess: (session) => {
+      setSession(queryClient, session);
+    },
+  });
+}
+
 export function useRegister() {
   const queryClient = useQueryClient();
   return useMutation({

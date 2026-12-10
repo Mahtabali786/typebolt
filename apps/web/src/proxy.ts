@@ -17,6 +17,7 @@ export function proxy(request: NextRequest) {
   return NextResponse.redirect(login);
 }
 
+// Not /race: visitors may race as guests there (the pages offer it).
 export const config = {
   matcher: [
     "/settings/:path*",
@@ -24,7 +25,6 @@ export const config = {
     "/practice/:path*",
     "/exams/results/:path*",
     "/admin/:path*",
-    "/race/:path*",
     "/friends/:path*",
     "/achievements/:path*",
   ],

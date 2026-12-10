@@ -79,7 +79,8 @@ export function IssuedTestRunner({
 
   const built = useMemo(() => buildTest(test.setup, test.seed), [test]);
   const { session, snapshot } = useTypingSession(
-    () => new TypingSession(built.engine),
+    // Timed tests keep generating text ahead of the typist (the server checks it matches).
+    () => new TypingSession(built.engine, built.moreText ? { moreText: built.moreText } : {}),
     test.attemptId,
   );
   const { state: saving, onFirstInput } = useResultSaving(

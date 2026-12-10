@@ -33,6 +33,7 @@ export const ATTEMPT_CONTEXTS = [
   "CHALLENGE",
   "COMPETITION",
   "EXAM",
+  "CONTEST",
 ] as const;
 export type AttemptContext = (typeof ATTEMPT_CONTEXTS)[number];
 

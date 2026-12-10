@@ -39,6 +39,8 @@ export function raceActions(socket: AppSocket) {
       settle(socket.emitWithAck("room:quick", { language })),
     rematch: (): Promise<RoomState> => settle(socket.emitWithAck("room:rematch", {})),
     leave: (): Promise<null> => settle(socket.emitWithAck("room:leave", {})),
+    /** Host only: start a room that waits for its host. */
+    start: (): Promise<RoomState> => settle(socket.emitWithAck("room:start", {})),
     ready: (ready: boolean): Promise<RoomState> =>
       settle(socket.emitWithAck("room:ready", { ready })),
     settings: (settings: Partial<RaceSettings>, maxPlayers?: number): Promise<RoomState> =>

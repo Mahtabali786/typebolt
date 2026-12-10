@@ -21,6 +21,7 @@ export const raceRepository = {
       select: {
         id: true,
         username: true,
+        isGuest: true,
         profile: { select: { displayName: true, avatarUrl: true } },
         settings: { select: { display: true } },
       },
@@ -36,8 +37,23 @@ export const raceRepository = {
         avatarUrl: user.profile?.avatarUrl ?? null,
         character: display.raceCharacter,
         effect: raceEffectOf(display),
+        guest: user.isGuest,
       }
     );
+  },
+
+  /** Names and faces of the players online (the lobby's "who's online" list). */
+  findPeople(userIds: string[]) {
+    if (userIds.length === 0) return Promise.resolve([]);
+    return prisma.user.findMany({
+      where: { id: { in: userIds }, status: "ACTIVE" },
+      select: {
+        id: true,
+        username: true,
+        isGuest: true,
+        profile: { select: { displayName: true, avatarUrl: true } },
+      },
+    });
   },
 
   async createCompetition(input: {

@@ -39,6 +39,12 @@ export function SiteHeader() {
               Race
             </Link>
             <Link
+              href="/competitions"
+              className="rounded-md px-2 py-1 text-sm whitespace-nowrap text-fg-muted hover:bg-surface-muted hover:text-fg"
+            >
+              Competitions
+            </Link>
+            <Link
               href="/leaderboards"
               className="rounded-md px-2 py-1 text-sm whitespace-nowrap text-fg-muted hover:bg-surface-muted hover:text-fg"
             >

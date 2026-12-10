@@ -12,6 +12,7 @@ import {
   type RaceState,
   type RaceStanding,
   type RoomState,
+  type RoomStartMode,
   type RoomVisibility,
   type EngineConfig,
   type TestSetup,
@@ -33,6 +34,8 @@ export interface PlayerProfile {
   avatarUrl: string | null;
   character: RaceCharacter;
   effect: RaceEffect;
+  /** Racing without an account. */
+  guest: boolean;
 }
 
 export interface PlayerResult {
@@ -58,6 +61,8 @@ export interface Player extends PlayerProfile {
   result: PlayerResult | null;
   /** Characters typed at each second of the race (sampled from the live replay). */
   trace: number[];
+  /** Server time of the last batch with new keystrokes (inactive racers are removed). */
+  lastInputAt: number | null;
 }
 
 export interface RaceText {
@@ -71,6 +76,8 @@ export interface RaceText {
 
 export class RaceRoom {
   state: RaceState = "WAITING";
+  /** Who starts the race (ROOM_START_MODES). */
+  startMode: RoomStartMode = "auto";
   hostId: string;
   readonly players = new Map<string, Player>();
   countdownStartedAt: number | null = null;
@@ -126,6 +133,7 @@ export class RaceRoom {
       attemptId: null,
       result: null,
       trace: [],
+      lastInputAt: null,
     };
   }
 
@@ -332,6 +340,7 @@ export class RaceRoom {
           character: player.character,
           effect: player.effect,
           isHost: player.userId === this.hostId,
+          guest: player.guest,
           ready: player.ready,
           connected: player.sockets.size > 0,
           progress: current?.progress ?? 0,
@@ -359,6 +368,7 @@ export class RaceRoom {
       code: this.code,
       competitionId: this.competitionId,
       visibility: this.visibility,
+      startMode: this.startMode,
       state: this.state,
       maxPlayers: this.maxPlayers,
       settings: this.settings,

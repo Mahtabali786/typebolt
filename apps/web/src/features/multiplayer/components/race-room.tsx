@@ -1,7 +1,6 @@
 "use client";
 
-import { graphemes, LANGUAGES } from "@typinglab/shared";
-import Link from "next/link";
+import { graphemes, LANGUAGES, RACE_LIMITS } from "@typinglab/shared";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, type ReactNode } from "react";
 
@@ -10,7 +9,8 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { cx } from "@/lib/cx";
 import { useAppearanceStore } from "@/stores/appearance-store";
-import { useAuth } from "@/features/auth/api";
+import { useAuth, useStartGuest } from "@/features/auth/api";
+import { errorMessage } from "@/lib/api-client";
 import { IssuedTestRunner } from "@/features/typing/components/issued-test-runner";
 import type { GhostCursor } from "@/features/typing/components/typing-surface";
 import { useTypingPreferences } from "@/features/typing/hooks/use-typing-preferences";
@@ -56,6 +56,38 @@ function InviteLink({ code }: { code: string }) {
       >
         {copied ? "Link copied" : "Copy invite link"}
       </Button>
+    </div>
+  );
+}
+
+/** Signed out on an invitation: race straight away as a guest, or sign in first. */
+function GuestJoin({ code }: { code: string }) {
+  const guest = useStartGuest();
+  return (
+    <div className="flex flex-col items-start gap-4 rounded-(--radius-card) border border-border bg-surface p-5">
+      <div className="flex flex-col gap-1">
+        <h1 className="text-xl font-semibold">You&apos;re invited to a race</h1>
+        <p className="text-sm text-fg-muted">
+          Join as a guest with a generated name, or sign in to keep the result on your profile.
+        </p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          pending={guest.isPending}
+          onClick={() => {
+            guest.mutate();
+          }}
+        >
+          Join as a guest
+        </Button>
+        <ButtonLink
+          href={`/login?next=${encodeURIComponent(invitePath(code))}`}
+          variant="secondary"
+        >
+          Sign in
+        </ButtonLink>
+      </div>
+      {guest.error && <Alert tone="error">{errorMessage(guest.error)}</Alert>}
     </div>
   );
 }
@@ -131,7 +163,7 @@ function Chip({ children }: { children: ReactNode }) {
 }
 
 /** The race text while the room waits, blurred like an unfocused test. */
-function PreviewText({ text }: { text: string | null }) {
+function PreviewText({ text, note }: { text: string | null; note: string }) {
   return (
     <div className="relative w-full rounded-(--radius-card) py-2">
       <p
@@ -142,7 +174,7 @@ function PreviewText({ text }: { text: string | null }) {
       </p>
       <span className="absolute inset-0 flex items-center justify-center">
         <span className="rounded-full border border-border bg-surface px-4 py-2 text-sm text-fg shadow-sm">
-          The race starts as soon as a 2nd player joins
+          {note}
         </span>
       </span>
     </div>
@@ -159,7 +191,7 @@ export function RaceRoomView({ code }: { code: string }) {
   const me = user?.username;
   const { socket, status } = useRaceConnection();
   const { clock } = useServerClock();
-  const { room, assignment, joinError, actionError, pending, run } = useRaceRoom(
+  const { room, assignment, joinError, removed, actionError, pending, run } = useRaceRoom(
     socket,
     status,
     code,
@@ -183,14 +215,32 @@ export function RaceRoomView({ code }: { code: string }) {
       ? racerCursors(room.players, me, textLength)
       : undefined;
 
-  if (status === "signed-out") {
+  if (status === "signed-out") return <GuestJoin code={code} />;
+  if (removed) {
+    const quick = () => {
+      void run("quick", (actions) => actions.quick(room?.settings.language ?? "en")).then(
+        (next) => {
+          if (next) router.push(invitePath(next.code));
+        },
+      );
+    };
     return (
-      <Alert tone="info">
-        <Link href={`/login?next=${encodeURIComponent(invitePath(code))}`} className="underline">
-          Sign in
-        </Link>{" "}
-        to join this race.
-      </Alert>
+      <div
+        role="alert"
+        className="flex flex-wrap items-center justify-between gap-3 rounded-(--radius-card) border border-error/40 bg-error/10 p-4"
+      >
+        <p className="text-sm">
+          You were removed from the race for being inactive. Your result wasn&apos;t saved.
+        </p>
+        <span className="flex gap-2">
+          <Button pending={pending === "quick"} onClick={quick}>
+            Quick Join
+          </Button>
+          <ButtonLink href="/race" variant="secondary">
+            Back to lobby
+          </ButtonLink>
+        </span>
+      </div>
     );
   }
   // Also after a reconnect: the room may have closed meanwhile (e.g. a server restart).
@@ -235,7 +285,7 @@ export function RaceRoomView({ code }: { code: string }) {
 
   const statusText =
     phase.kind === "lobby"
-      ? lobbyStatus(room)
+      ? lobbyStatus(room, me)
       : phase.kind === "countdown"
         ? "Get ready"
         : phase.kind === "racing"
@@ -257,6 +307,12 @@ export function RaceRoomView({ code }: { code: string }) {
               : `${String(room.settings.wordCount)} words`}
           </Chip>
           <Chip>up to {room.maxPlayers} players</Chip>
+          {room.visibility === "PRIVATE" && <Chip>Link only</Chip>}
+          {isHost && room.visibility !== "MATCH" && (
+            <span className="rounded-full border border-accent/50 bg-accent-soft px-2 py-0.5 text-xs font-medium text-accent">
+              You are host
+            </span>
+          )}
           {status === "offline" && <span className="text-xs text-warning">Reconnecting…</span>}
         </div>
         <button
@@ -288,7 +344,26 @@ export function RaceRoomView({ code }: { code: string }) {
             <InviteLink code={room.code} />
           )}
           {phase.kind === "lobby" && room.visibility !== "MATCH" && (
-            <Chip>Starts when a 2nd player joins</Chip>
+            <Chip>
+              {room.startMode === "host"
+                ? "Starts on its own when the room is full"
+                : `Starts ${String(Math.round(RACE_LIMITS.quickJoinWindowMs / 1000))} s after the 2nd player joins`}
+            </Chip>
+          )}
+          {phase.kind === "lobby" && isHost && room.startMode === "host" && (
+            <Button
+              className="h-8 px-3 text-xs"
+              disabled={seated < RACE_LIMITS.minPlayers}
+              pending={pending === "start"}
+              title={
+                seated < RACE_LIMITS.minPlayers ? "Wait for a second player to join" : undefined
+              }
+              onClick={() => {
+                void run("start", (actions) => actions.start());
+              }}
+            >
+              Start race
+            </Button>
           )}
           {room.visibility === "MATCH" && <Chip>Rated</Chip>}
         </span>
@@ -306,11 +381,22 @@ export function RaceRoomView({ code }: { code: string }) {
           racing={false}
           controls={<RaceDisplaySettings />}
         />
-        <PreviewText text={room.preview} />
+        <PreviewText
+          text={room.preview}
+          note={
+            room.startMode === "auto" && seated < RACE_LIMITS.minPlayers
+              ? "The race starts as soon as a 2nd player joins"
+              : (statusText ?? "")
+          }
+        />
         <p className="text-center text-xs text-fg-muted">
-          {room.visibility === "PUBLIC"
-            ? "Anyone can join, even during the countdown. Everyone starts together."
-            : "Share the link. The countdown starts when your friend joins; others can still join during it."}
+          {room.startMode === "host"
+            ? isHost
+              ? "Start the race when everyone's in. It also starts by itself once the room is full."
+              : "The host starts the race when everyone's in."
+            : room.visibility === "PUBLIC"
+              ? "Anyone can join, even during the countdown. Everyone starts together."
+              : "Share the link. The countdown starts when your friend joins; others can still join during it."}
         </p>
         {isHost && room.visibility === "PRIVATE" && (
           <details className="text-sm">

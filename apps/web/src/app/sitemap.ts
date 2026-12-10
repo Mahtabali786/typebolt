@@ -11,7 +11,7 @@ export const revalidate = 3600;
 
 /**
  * Public, indexable pages only: the home page (the typing test), the landing pages, the course and exam
- * catalogues and leaderboards. Accounts, profiles, results and rooms are excluded.
+ * catalogues, leaderboards, the race lobby and competitions. Accounts, profiles, results and rooms are excluded.
  */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const [courses, exams] = await Promise.all([
@@ -32,5 +32,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     entry("/exams", 0.7, "weekly"),
     ...(exams ?? []).map((exam) => entry(`/exams/${exam.slug}`, 0.5)),
     entry("/leaderboards", 0.5, "daily"),
+    entry("/race", 0.6, "daily"),
+    entry("/competitions", 0.6, "daily"),
   ];
 }

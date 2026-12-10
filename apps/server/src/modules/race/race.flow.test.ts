@@ -198,6 +198,9 @@ beforeAll(async () => {
       standingsIntervalMs: 100,
       lateJoinCutoffMs: 150,
       raceMsOverride: RACE_MS,
+      // Quick Join rooms count down as briefly as the others here; nobody idles out.
+      quickJoinWindowMs: 600,
+      inactiveMs: 60_000,
     },
     matchmaking: { tickMs: 100, timeoutMs: 1500 },
     now: () => Date.now() + skew,
@@ -303,10 +306,8 @@ describe("a two-player race", () => {
     expect(joined.state).toBe("COUNTDOWN");
     expect(joined.startsAt).not.toBeNull();
     expect(joined.players.map((player) => player.character)).toEqual(["runner", "runner"]);
-    expect(joined.players.map((player) => player.effect)).toEqual([
-      "particle-dissolve",
-      "particle-dissolve",
-    ]);
+    // Typing effects are off by default, so racers finish without one.
+    expect(joined.players.map((player) => player.effect)).toEqual(["none", "none"]);
     ok(await user("bob").socket.emitWithAck("room:leave", {}));
     ok(await user("host").socket.emitWithAck("room:leave", {}));
 
@@ -338,6 +339,14 @@ describe("a two-player race", () => {
     expect(host?.position).toBe(2);
     expect(host?.accuracy).toBeLessThan(bob?.accuracy ?? 0);
     expect(bob?.wpm).toBeGreaterThan(50);
+
+    // The lobby lists the race under way with the leader's progress, closed to joiners.
+    const listed = (
+      (await (await user("host").http.get("/races/public")).json()) as {
+        data: { code: string | null; state: string; progress: number | null; players: number }[];
+      }
+    ).data.find((room) => room.state === "IN_PROGRESS");
+    expect(listed).toMatchObject({ code: null, progress: 1, players: 2 });
 
     // A resend after a lost acknowledgement is harmless; a gap asks to resume.
     expect(

@@ -65,6 +65,10 @@ export class MatchmakingService {
     if (this.placing.has(userId) || this.race.isBusy(userId)) {
       throw new SocketError("INVALID_STATE", "Leave your current race before searching");
     }
+    // Ranked races count towards ratings: they need an account.
+    if ((await raceRepository.findProfile(userId))?.guest !== false) {
+      throw new SocketError("FORBIDDEN", "Create a free account to play ranked races");
+    }
     const skill = await raceRepository.recentSkill(userId);
     // The user may have joined (or been matched) while the skill was loading.
     const again = this.entries.get(userId);

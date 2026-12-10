@@ -89,6 +89,8 @@ export const sessionUserSchema = z.object({
   username: z.string(),
   displayName: z.string(),
   role: z.enum(USER_ROLES),
+  /** A guest account: made on the spot to race, with a generated name and no sign-in. */
+  isGuest: z.boolean(),
   emailVerified: z.boolean(),
   avatarUrl: z.string().nullable(),
 });

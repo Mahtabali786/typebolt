@@ -21,6 +21,8 @@ export interface RaceRoomState {
   assignment: RaceAssignment | null;
   /** The room couldn't be joined (gone, full or already racing). */
   joinError: string | null;
+  /** The server took this player out of the race for typing nothing (result not saved). */
+  removed: boolean;
   /** The last request that failed (shown briefly next to the controls). */
   actionError: string | null;
   pending: keyof RaceActions | null;
@@ -47,6 +49,7 @@ export function useRaceRoom(
   const [joinError, setJoinError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [pending, setPending] = useState<keyof RaceActions | null>(null);
+  const [removed, setRemoved] = useState(false);
   const actions = useMemo(() => raceActions(socket), [socket]);
   const final = room !== null && isFinalState(room.state);
 
@@ -72,10 +75,15 @@ export function useRaceRoom(
           },
       );
     };
+    const onRemoved = (event: { code: string }) => {
+      if (event.code === code) setRemoved(true);
+    };
     socket.on("room:state", onState);
     socket.on("race:assignment", onAssignment);
     socket.on("race:standings", onStandings);
+    socket.on("room:removed", onRemoved);
     return () => {
+      socket.off("room:removed", onRemoved);
       socket.off("room:state", onState);
       socket.off("race:assignment", onAssignment);
       socket.off("race:standings", onStandings);
@@ -83,7 +91,8 @@ export function useRaceRoom(
   }, [socket, code]);
 
   useEffect(() => {
-    if (status !== "online" || final) return;
+    // Taken out of the race: never rejoin it (not even after a reconnect).
+    if (status !== "online" || final || removed) return;
     let cancelled = false;
     actions.join(code).then(
       (joined) => {
@@ -98,7 +107,7 @@ export function useRaceRoom(
     return () => {
       cancelled = true;
     };
-  }, [actions, code, status, final]);
+  }, [actions, code, status, final, removed]);
 
   useEffect(() => {
     if (!actionError) return;
@@ -128,5 +137,5 @@ export function useRaceRoom(
 
   // A fallback to the lobby (someone left during the countdown) voids the assignment.
   const current = room && !isLobbyState(room.state) ? assignment : null;
-  return { room, assignment: current, joinError, actionError, pending, run };
+  return { room, assignment: current, joinError, removed, actionError, pending, run };
 }

@@ -61,6 +61,9 @@ model User {
   passwordHash    String?    @map("password_hash")
   role            UserRole   @default(USER)
   status          UserStatus @default(ACTIVE)
+  /// Made on the spot to race without signing up (generated name, no password, placeholder email).
+  /// Registering while signed in as a guest turns the same account into a full one.
+  isGuest         Boolean    @default(false) @map("is_guest")
   emailVerifiedAt DateTime?  @map("email_verified_at") @db.Timestamptz(3)
   lastActiveAt    DateTime?  @map("last_active_at") @db.Timestamptz(3)
   createdAt       DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -80,6 +83,9 @@ model User {
   personalRecords   PersonalRecord[]
   lessonProgress    LessonProgress[]
   challengeAttempts ChallengeAttempt[]
+  contestsHosted    Contest[]          @relation("ContestHost")
+  contestEntries    ContestEntry[]
+  contestAttempts   ContestAttempt[]
   coachReports      CoachReport[]
 
   ratings             CompetitionRating[]

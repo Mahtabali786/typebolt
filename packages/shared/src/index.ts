@@ -50,3 +50,4 @@ export * from "./admin/permissions.js";
 export * from "./contracts/admin-manage.js";
 export * from "./challenges/period.js";
 export * from "./contracts/challenges.js";
+export * from "./contracts/contests.js";

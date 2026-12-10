@@ -32,7 +32,7 @@ export interface RatingRow {
 }
 
 const eligible = Prisma.sql`
-  JOIN users u ON u.id = x.user_id AND u.status = 'ACTIVE'
+  JOIN users u ON u.id = x.user_id AND u.status = 'ACTIVE' AND NOT u.is_guest
   LEFT JOIN user_preferences p ON p.user_id = x.user_id
   WHERE COALESCE(p.show_on_leaderboards, true)`;
 

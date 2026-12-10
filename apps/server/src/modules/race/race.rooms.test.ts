@@ -1,0 +1,308 @@
+import { randomUUID } from "node:crypto";
+
+import {
+  buildTest,
+  onlinePlayersSchema,
+  sessionUserSchema,
+  SOCKET_PATH,
+  TypingEngine,
+  type Ack,
+  type ClientToServerEvents,
+  type EngineEvent,
+  type RaceAssignment,
+  type RoomState,
+  type ServerToClientEvents,
+} from "@typinglab/shared";
+import { io as connect, type Socket } from "socket.io-client";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+
+import { createApp } from "../../app.js";
+import { env } from "../../config/env.js";
+import { prisma } from "../../services/database.js";
+import { createSocketServer, type SocketServer } from "../../sockets/index.js";
+import { TestClient } from "../../test/client.js";
+import { startTestServer, type TestServer } from "../../test/http.js";
+
+type ClientSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
+type ServerEvent = keyof ServerToClientEvents;
+type Payload<E extends ServerEvent> = Parameters<ServerToClientEvents[E]>[0];
+
+/**
+ * Room starts (by the host, when full, Quick Join's join window), removing inactive racers,
+ * who's online, and guest racers. Its own socket server, with short timings.
+ */
+vi.setConfig({ testTimeout: 20_000 });
+
+const COUNTDOWN_MS = 300;
+const QUICK_WINDOW_MS = 900;
+const INACTIVE_MS = 1200;
+
+let server: TestServer;
+let sockets: SocketServer;
+const run = randomUUID().slice(0, 8);
+const NAMES = ["host", "bob", "ann", "kim"] as const;
+type Name = (typeof NAMES)[number];
+const emails = NAMES.map((name) => `rr${name}_${run}@example.test`);
+const users = new Map<Name, { http: TestClient; socket: ClientSocket; username: string }>();
+const opened: ClientSocket[] = [];
+const guestIds: string[] = [];
+
+function user(name: Name) {
+  const found = users.get(name);
+  if (!found) throw new Error(`missing user ${name}`);
+  return found;
+}
+
+function open(client: TestClient): ClientSocket {
+  const cookie = [...client.jar].map(([name, value]) => `${name}=${value.value}`).join("; ");
+  const socket: ClientSocket = connect(server.baseUrl, {
+    path: SOCKET_PATH,
+    transports: ["websocket"],
+    extraHeaders: { origin: env.CORS_ORIGINS[0] ?? "", cookie },
+    reconnection: false,
+  });
+  opened.push(socket);
+  return socket;
+}
+
+async function connected(socket: ClientSocket) {
+  if (socket.connected) return;
+  await new Promise<void>((resolve, reject) => {
+    socket.once("connect", resolve);
+    socket.once("connect_error", reject);
+  });
+}
+
+function next<E extends ServerEvent>(
+  socket: ClientSocket,
+  event: E,
+  match: (payload: Payload<E>) => boolean = () => true,
+  timeoutMs = 8000,
+): Promise<Payload<E>> {
+  const target = socket as unknown as {
+    on: (e: string, l: (p: Payload<E>) => void) => void;
+    off: (e: string, l: (p: Payload<E>) => void) => void;
+  };
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      target.off(event, listener);
+      reject(new Error(`Timed out waiting for ${event}`));
+    }, timeoutMs);
+    const listener = (payload: Payload<E>) => {
+      if (!match(payload)) return;
+      clearTimeout(timer);
+      target.off(event, listener);
+      resolve(payload);
+    };
+    target.on(event, listener);
+  });
+}
+
+const stateIs = (state: RoomState["state"]) => (room: RoomState) => room.state === state;
+
+function ok<T>(ack: Ack<T>): T {
+  if (!ack.ok) throw new Error(`${ack.error.code}: ${ack.error.message}`);
+  return ack.data;
+}
+
+function play(assignment: RaceAssignment): EngineEvent[] {
+  const engine = new TypingEngine(buildTest(assignment.setup, assignment.seed).engine);
+  let at = 1000;
+  let index = 0;
+  while (engine.status !== "finished") {
+    const snapshot = engine.snapshot(at);
+    const word = snapshot.words[snapshot.cursor.word];
+    if (!word) break;
+    engine.insert(word.chars[snapshot.cursor.char]?.char ?? word.separator, at);
+    at += 110 + (index++ % 5) * 7;
+  }
+  return [...engine.events];
+}
+
+const leaveAll = async () => {
+  for (const name of NAMES) await user(name).socket.emitWithAck("room:leave", {});
+};
+
+beforeAll(async () => {
+  server = await startTestServer(createApp());
+  sockets = createSocketServer(server.server, {
+    timings: {
+      countdownMs: COUNTDOWN_MS,
+      quickJoinWindowMs: QUICK_WINDOW_MS,
+      inactiveMs: INACTIVE_MS,
+      lobbyReconnectMs: 400,
+      standingsIntervalMs: 100,
+      lateJoinCutoffMs: 100,
+      raceMsOverride: 8000,
+    },
+  });
+  for (const [index, name] of NAMES.entries()) {
+    const http = await new TestClient(server.baseUrl).prime();
+    const username = `rr${name}_${run}`;
+    const response = await http.post("/auth/register", {
+      email: emails[index],
+      username,
+      password: "correct horse battery",
+    });
+    expect(response.status).toBe(201);
+    const socket = open(http);
+    await connected(socket);
+    users.set(name, { http, socket, username });
+  }
+});
+
+afterAll(async () => {
+  for (const socket of opened) socket.disconnect();
+  await sockets.close();
+  const where = { OR: [{ email: { in: emails } }, { id: { in: guestIds } }] };
+  const competitions = await prisma.competition.findMany({
+    where: { participants: { some: { user: where } } },
+    select: { id: true },
+  });
+  await prisma.user.deleteMany({ where });
+  await prisma.competition.deleteMany({ where: { id: { in: competitions.map((row) => row.id) } } });
+  await server.close();
+});
+
+describe("how rooms start", () => {
+  it("waits for the host in a room the host starts, and refuses anyone else", async () => {
+    const room = ok(
+      await user("host").socket.emitWithAck("room:create", {
+        maxPlayers: 3,
+        startMode: "host",
+        settings: { wordCount: 10 },
+      }),
+    );
+    expect(room.startMode).toBe("host");
+    const early = await user("host").socket.emitWithAck("room:start", {});
+    expect(early).toMatchObject({ ok: false, error: { code: "INVALID_STATE" } });
+
+    const joined = ok(await user("bob").socket.emitWithAck("room:join", { code: room.code }));
+    expect(joined.state).toBe("WAITING");
+    const notHost = await user("bob").socket.emitWithAck("room:start", {});
+    expect(notHost).toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
+
+    const started = ok(await user("host").socket.emitWithAck("room:start", {}));
+    expect(started.state).toBe("COUNTDOWN");
+    expect((started.startsAt ?? 0) - (started.countdownStartedAt ?? 0)).toBe(COUNTDOWN_MS);
+    await leaveAll();
+  });
+
+  it("starts a host's room by itself once it's full", async () => {
+    const room = ok(
+      await user("host").socket.emitWithAck("room:create", {
+        maxPlayers: 2,
+        startMode: "host",
+        settings: { wordCount: 10 },
+      }),
+    );
+    const joined = ok(await user("bob").socket.emitWithAck("room:join", { code: room.code }));
+    expect(joined.state).toBe("COUNTDOWN");
+    await leaveAll();
+  });
+
+  it("gives Quick Join rooms a longer window for others to join", async () => {
+    const first = ok(await user("ann").socket.emitWithAck("room:quick", { language: "ur" }));
+    expect(first.startMode).toBe("auto");
+    const second = ok(await user("kim").socket.emitWithAck("room:quick", { language: "ur" }));
+    expect(second.code).toBe(first.code);
+    expect(second.state).toBe("COUNTDOWN");
+    expect((second.startsAt ?? 0) - (second.countdownStartedAt ?? 0)).toBe(QUICK_WINDOW_MS);
+    await leaveAll();
+  });
+});
+
+describe("inactive racers and who's online", () => {
+  it("removes a racer who types nothing, tells them, and lists everyone's status", async () => {
+    const room = ok(
+      await user("host").socket.emitWithAck("room:create", {
+        maxPlayers: 2,
+        settings: { wordCount: 25, timeLimitSeconds: 60 },
+      }),
+    );
+    const assignment = next(user("host").socket, "race:assignment");
+    const racing = next(user("host").socket, "room:state", stateIs("IN_PROGRESS"));
+    const removed = next(user("bob").socket, "room:removed", () => true, 10_000);
+    ok(await user("bob").socket.emitWithAck("room:join", { code: room.code }));
+    const events = play(await assignment);
+    await racing;
+
+    const online = onlinePlayersSchema.parse(
+      ((await (await user("ann").http.get("/races/online")).json()) as { data: unknown }).data,
+    );
+    const status = (name: Name) =>
+      online.players.find((player) => player.username === user(name).username)?.status;
+    expect(status("host")).toBe("racing");
+    expect(status("bob")).toBe("racing");
+    expect(status("ann")).toBe("lobby");
+    expect(online.total).toBeGreaterThanOrEqual(4);
+
+    // The host keeps typing (one key at a time, at a human pace); Bob never does.
+    let from = 0;
+    const state = { gone: false };
+    void removed.then(() => {
+      state.gone = true;
+    });
+    while (!state.gone && from < events.length) {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      from = ok(
+        await user("host").socket.emitWithAck("race:progress", {
+          from,
+          events: events.slice(from, from + 1),
+        }),
+      ).received;
+    }
+    expect(await removed).toEqual({ code: room.code, reason: "inactive" });
+    // The host is still racing: they typed. (Checked at once: idle, they'd be next.)
+    const after = onlinePlayersSchema.parse(
+      ((await (await user("ann").http.get("/races/online")).json()) as { data: unknown }).data,
+    );
+    expect(after.players.find((p) => p.username === user("host").username)?.status).toBe("racing");
+    expect(after.players.find((p) => p.username === user("bob").username)?.status).toBe("lobby");
+    await leaveAll();
+  });
+});
+
+describe("guest racers", () => {
+  it("starts a guest session, races, is kept out of ranked play, and keeps it on sign-up", async () => {
+    const http = await new TestClient(server.baseUrl).prime();
+    const started = await http.post("/auth/guest", {});
+    expect(started.status).toBe(201);
+    const session = z
+      .object({ data: z.object({ user: sessionUserSchema }) })
+      .parse(await started.json()).data.user;
+    guestIds.push(session.id);
+    expect(session.isGuest).toBe(true);
+    expect(session.username).toMatch(/^g_[a-z]+_\d{4}$/);
+
+    // Signed in now: a second guest session is refused.
+    expect((await http.post("/auth/guest", {})).status).toBe(409);
+
+    const socket = open(http);
+    await connected(socket);
+    const room = ok(await socket.emitWithAck("room:quick", { language: "en" }));
+    expect(room.players.find((player) => player.guest)?.displayName).toBe(session.displayName);
+    const ranked = await socket.emitWithAck("queue:join", { language: "en" });
+    expect(ranked).toMatchObject({ ok: false });
+    await socket.emitWithAck("room:leave", {});
+
+    const contest = await http.post("/contests", { language: "en" });
+    expect(contest.status).toBe(403);
+
+    // Registering while a guest turns the same account into a full one.
+    const username = `claimed_${run}`.slice(0, 24);
+    const claimed = await http.post("/auth/register", {
+      email: `claimed_${run}@example.test`,
+      username,
+      password: "correct horse battery",
+    });
+    expect(claimed.status).toBe(201);
+    const account = z
+      .object({ data: z.object({ user: sessionUserSchema }) })
+      .parse(await claimed.json()).data.user;
+    expect(account.id).toBe(session.id);
+    expect(account.isGuest).toBe(false);
+    expect(account.username).toBe(username);
+  });
+});

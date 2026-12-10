@@ -9,6 +9,7 @@ const profile = (name: string): PlayerProfile => ({
   username: name,
   displayName: name,
   avatarUrl: null,
+  guest: false,
   character: "runner",
   effect: "particle-dissolve",
 });

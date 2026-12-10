@@ -44,7 +44,22 @@ export const RACE_LIMITS = {
   matchSize: 4,
   /** A quick-match search gives up after this long. */
   queueTimeoutMs: 120_000,
+  /**
+   * Quick Join rooms start on their own: the countdown runs this long once a second player
+   * is in, so others can still join (rooms the host created wait for the host instead).
+   */
+  quickJoinWindowMs: 12_000,
+  /** A racer who types nothing for this long during a race is removed (result not saved). */
+  inactiveMs: 25_000,
 } as const;
+
+/**
+ * How a room starts. "auto": the countdown begins once a second player is in (Quick Join).
+ * "host": the host starts it once two players are in, or it starts by itself when full
+ * (rooms someone created). Matched races start as soon as they are made.
+ */
+export const ROOM_START_MODES = ["auto", "host"] as const;
+export type RoomStartMode = (typeof ROOM_START_MODES)[number];
 
 /** Six characters without look-alikes (no 0/O, 1/I/L). */
 export const ROOM_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -83,6 +98,8 @@ export const createRoomSchema = z.strictObject({
   visibility: z.enum(ROOM_VISIBILITIES).default("PRIVATE"),
   maxPlayers: z.number().int().min(RACE_LIMITS.minPlayers).max(RACE_LIMITS.maxPlayers).default(5),
   settings: raceSettingsSchema.default(raceSettingsSchema.parse({})),
+  /** "host": the host starts the race (or it starts when full); "auto": once a 2nd player is in. */
+  startMode: z.enum(ROOM_START_MODES).default("auto"),
 });
 export type CreateRoomRequest = z.input<typeof createRoomSchema>;
 
@@ -114,6 +131,8 @@ export interface RacePlayer {
   displayName: string;
   avatarUrl: string | null;
   isHost: boolean;
+  /** Racing without an account, under a generated name. */
+  guest: boolean;
   ready: boolean;
   connected: boolean;
   /** Live, from the server's replay of the player's keystrokes: 0–1 share of the text. */
@@ -159,6 +178,8 @@ export interface RoomState {
   competitionId: string;
   visibility: RoomVisibility;
   state: (typeof RACE_STATES)[number];
+  /** Who starts the race (see ROOM_START_MODES). */
+  startMode: RoomStartMode;
   maxPlayers: number;
   settings: RaceSettings;
   players: RacePlayer[];
@@ -282,6 +303,8 @@ export const publicRoomSummarySchema = z.object({
   settings: raceSettingsSchema,
   /** Milliseconds until the race starts (the countdown is on); null while it waits for a second player. */
   startsInMs: z.number().int().nullable(),
+  /** 0..1, how far the leader is, for a race under way (listed, but closed to joiners); else null. */
+  progress: z.number().min(0).max(1).nullable(),
 });
 export type PublicRoomSummary = z.infer<typeof publicRoomSummarySchema>;
 
@@ -343,3 +366,30 @@ export type RaceErrorCode = (typeof RACE_ERROR_CODES)[number];
 
 export type Ack<T> =
   { ok: true; data: T } | { ok: false; error: { code: RaceErrorCode; message: string } };
+
+// --- Who's online --------------------------------------------------------------------------
+
+export const PRESENCE_STATUSES = ["racing", "waiting", "lobby"] as const;
+export type PresenceStatus = (typeof PRESENCE_STATUSES)[number];
+
+/** The most players `GET /races/online` lists (racing first, then waiting, then in the lobby). */
+export const PRESENCE_LIST_MAX = 120;
+
+export const onlinePlayerSchema = z.object({
+  username: z.string(),
+  displayName: z.string(),
+  avatarUrl: z.string().nullable(),
+  guest: z.boolean(),
+  /** Racing (countdown or race), waiting in a room, or in the lobby. */
+  status: z.enum(PRESENCE_STATUSES),
+  /** The room's language while racing or waiting. */
+  language: languageCodeSchema.nullable(),
+});
+export type OnlinePlayer = z.infer<typeof onlinePlayerSchema>;
+
+/** `GET /races/online`: everyone with the multiplayer pages open. */
+export const onlinePlayersSchema = z.object({
+  total: z.number().int().nonnegative(),
+  players: z.array(onlinePlayerSchema),
+});
+export type OnlinePlayers = z.infer<typeof onlinePlayersSchema>;

@@ -2,6 +2,7 @@
 
 import type {
   ChallengeOutcome,
+  ContestOutcome,
   LessonOutcome,
   PracticeOutcome,
   SubmittedTest,
@@ -142,6 +143,30 @@ function LessonVerdict({ outcome }: { outcome: LessonOutcome }) {
   );
 }
 
+/** What a try did to the player's standing in a typing competition. */
+function ContestVerdict({ outcome }: { outcome: ContestOutcome }) {
+  return (
+    <p className="inline-flex flex-wrap items-center gap-2 text-sm">
+      <span
+        className={
+          outcome.improved
+            ? "rounded-full bg-success/15 px-2.5 py-0.5 font-medium text-success"
+            : "rounded-full bg-surface-muted px-2.5 py-0.5 font-medium text-fg-muted"
+        }
+      >
+        {!outcome.counted ? "Not counted" : outcome.improved ? "New best" : "Counted"}
+      </span>
+      <span className="text-fg-muted">
+        {!outcome.counted
+          ? "The competition had ended, or the result couldn't be verified."
+          : outcome.rank !== null && outcome.bestWpm !== null
+            ? `You're #${String(outcome.rank)} with ${String(Math.round(outcome.bestWpm))} wpm. Only your best try counts.`
+            : "Only your best try counts."}
+      </span>
+    </p>
+  );
+}
+
 /** The verdict on a daily or weekly challenge and the XP it paid. */
 function ChallengeVerdict({ outcome }: { outcome: ChallengeOutcome }) {
   return (
@@ -261,6 +286,8 @@ export function ResultStatus({ saving }: { saving: SavingState }) {
             <LessonVerdict outcome={saving.submission.lesson} />
           ) : saving.submission.challenge && saving.submission.integrity.status === "VERIFIED" ? (
             <ChallengeVerdict outcome={saving.submission.challenge} />
+          ) : saving.submission.contest ? (
+            <ContestVerdict outcome={saving.submission.contest} />
           ) : (
             <PersonalBest submission={saving.submission} />
           )}

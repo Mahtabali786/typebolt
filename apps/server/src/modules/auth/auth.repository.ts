@@ -11,6 +11,7 @@ const accountSelect = {
   username: true,
   role: true,
   status: true,
+  isGuest: true,
   passwordHash: true,
   emailVerifiedAt: true,
   profile: { select: { displayName: true, avatarUrl: true } },
@@ -68,6 +69,44 @@ export const authRepository = {
         profile: { create: { displayName: data.username } },
         settings: { create: {} },
         preferences: { create: {} },
+      },
+      select: accountSelect,
+    });
+  },
+
+  // --- Guests ----------------------------------------------------------------------------
+
+  /** A guest racer: generated name, no password, a placeholder address that never receives mail. */
+  createGuestAccount(
+    data: { email: string; username: string; displayName: string },
+    db: Db = prisma,
+  ) {
+    return db.user.create({
+      data: {
+        email: data.email,
+        username: data.username,
+        passwordHash: null,
+        isGuest: true,
+        profile: { create: { displayName: data.displayName } },
+        settings: { create: {} },
+        preferences: { create: {} },
+      },
+      select: accountSelect,
+    });
+  },
+
+  /** Turns a guest into a full account (registering while signed in as that guest). */
+  claimGuestAccount(
+    userId: string,
+    data: { email: string; username: string; passwordHash: string },
+    db: Db = prisma,
+  ) {
+    return db.user.update({
+      where: { id: userId },
+      data: {
+        ...data,
+        isGuest: false,
+        profile: { update: { displayName: data.username } },
       },
       select: accountSelect,
     });
