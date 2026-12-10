@@ -22,7 +22,7 @@ export default function HomePage() {
             Type with intent.
           </h1>
           <p className="mt-5 text-lg text-pretty text-fg-muted">
-            TypingLab measures every keystroke, shows you exactly where you hesitate, and turns it
+            TypeBolt measures every keystroke, shows you exactly where you hesitate, and turns it
             into practice that makes you faster.
           </p>
           <div className="mt-8 flex flex-wrap justify-center gap-3">

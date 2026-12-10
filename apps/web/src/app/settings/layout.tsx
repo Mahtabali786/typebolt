@@ -6,7 +6,7 @@ import { RequireAuth } from "@/features/auth/components/require-auth";
 import { SettingsNav } from "@/features/profile/components/settings-nav";
 
 export const metadata: Metadata = {
-  title: { default: "Settings", template: "%s · Settings · TypingLab" },
+  title: { default: "Settings", template: "%s · Settings · TypeBolt" },
 };
 
 export default function SettingsLayout({ children }: { children: ReactNode }) {

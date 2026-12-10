@@ -43,7 +43,7 @@ import { SceneView } from "./scene-view";
  */
 
 const THEME_INFO: Record<AppTheme, { label: string; hint: string }> = {
-  default: { label: "TypingLab", hint: "Follows Light, Dark or System" },
+  default: { label: "TypeBolt", hint: "Follows Light, Dark or System" },
   "midnight-pro": { label: "Midnight Pro", hint: "Deep navy, cool blue" },
   "deep-ocean": { label: "Deep Ocean", hint: "Teal depths" },
   obsidian: { label: "Obsidian", hint: "Pure monochrome" },

@@ -65,7 +65,7 @@ const envSchema = z
      * Without it, development prints emails to the log and production sends none.
      */
     SMTP_URL: z.url({ protocol: /^smtps?$/ }).optional(),
-    MAIL_FROM: z.string().min(3).default("TypingLab <no-reply@localhost>"),
+    MAIL_FROM: z.string().min(3).default("TypeBolt <no-reply@localhost>"),
     /** Directory for user uploads (avatars) when using local file storage. */
     UPLOAD_DIR: z.string().min(1).default("uploads"),
 

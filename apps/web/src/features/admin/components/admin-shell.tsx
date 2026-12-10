@@ -36,7 +36,7 @@ function StaffOnly({ children }: { children: ReactNode }) {
         <p className="mt-2 text-sm text-fg-muted">
           This area is for moderators and administrators.{" "}
           <Link href="/" className="text-accent hover:underline">
-            Back to TypingLab
+            Back to TypeBolt
           </Link>
         </p>
       </main>

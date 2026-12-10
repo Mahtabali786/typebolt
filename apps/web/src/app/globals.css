@@ -5,7 +5,7 @@
 @custom-variant typing (&:where([data-typing] *));
 
 /*
- * TypingLab design tokens (sampled from the design system).
+ * TypeBolt design tokens (sampled from the design system).
  * Components use the semantic Tailwind names below (bg-surface, text-fg-muted, ...),
  * never raw hex values, so light and dark themes stay in sync.
  */

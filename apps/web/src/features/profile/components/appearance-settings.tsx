@@ -55,7 +55,7 @@ export function AppearanceSettings() {
           <SettingsSection title="Display">
             <SettingRow
               label="Light or dark"
-              description="For the TypingLab theme; the others choose for themselves. Applies on this device immediately."
+              description="For the TypeBolt theme; the others choose for themselves. Applies on this device immediately."
             >
               <SegmentedControl
                 label="Theme"

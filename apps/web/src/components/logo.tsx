@@ -2,24 +2,38 @@ import Link from "next/link";
 
 import { APP_NAME } from "@typinglab/shared";
 
-/** Grid mark from the design system: a 3×3 key grid with one accent key. */
+/**
+ * The bolt takes the theme's accent, so the logo matches whichever theme is chosen (the site
+ * theme, a custom accent, or the typing test's theme on its page).
+ */
+const BOLT = "var(--tl-accent)";
+
+/**
+ * The TypeBolt mark: a slanted "T" whose bar splits into an ink half and an accent half, the
+ * accent half striking down as a lightning bolt.
+ */
+export function BoltMark({ size = 22, className }: { size?: number; className?: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true" className={className}>
+      <path d="M14 10H33L29 20H10Z" className="fill-fg" />
+      <path d="M36 10H56L52 20H45L40 31H49L25 58L31 38H22L32 20Z" fill={BOLT} />
+    </svg>
+  );
+}
+
+/** The bolt and the wordmark ("Type" in ink, "Bolt" in the theme's accent), linking home. */
 export function Logo() {
   return (
-    <Link href="/" className="inline-flex items-center gap-2 font-semibold tracking-tight">
-      <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
-        <rect
-          x="0.75"
-          y="0.75"
-          width="18.5"
-          height="18.5"
-          rx="4"
-          className="fill-surface stroke-fg"
-          strokeWidth="1.5"
-        />
-        <path d="M7 1v18M13 1v18M1 7h18M1 13h18" className="stroke-fg" strokeWidth="1.2" />
-        <rect x="13" y="13" width="6" height="6" rx="1" className="fill-accent" />
-      </svg>
-      {APP_NAME}
+    <Link
+      href="/"
+      aria-label={`${APP_NAME} home`}
+      className="inline-flex items-center gap-1.5 text-[1.05rem] font-extrabold tracking-tight italic"
+    >
+      <BoltMark />
+      <span aria-hidden="true">
+        <span className="text-fg">Type</span>
+        <span style={{ color: BOLT }}>Bolt</span>
+      </span>
     </Link>
   );
 }

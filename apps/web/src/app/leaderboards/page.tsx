@@ -5,7 +5,7 @@ import { LeaderboardView } from "@/features/leaderboards/components/leaderboard-
 
 export const metadata: Metadata = {
   title: "Typing speed leaderboards",
-  description: "The fastest verified typists on TypingLab, by test length, language and period.",
+  description: "The fastest verified typists on TypeBolt, by test length, language and period.",
   alternates: { canonical: "/leaderboards" },
 };
 

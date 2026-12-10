@@ -1,4 +1,4 @@
-export const APP_NAME = "TypingLab";
+export const APP_NAME = "TypeBolt";
 
 export const API_VERSION = "v1";
 

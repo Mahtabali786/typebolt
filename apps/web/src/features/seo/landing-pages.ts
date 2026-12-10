@@ -407,7 +407,7 @@ export const TYPING_PRACTICE: LandingPage = {
     "Free typing practice that adapts to you: drills built from the keys and letter pairs you miss most, a keyboard map of your mistakes, and progress over time.",
   heading: "Typing practice",
   intro:
-    "Repeating tests makes you a little faster. Practising the exact keys you get wrong makes you a lot faster. Start with the warm-up below, then let TypingLab build drills from your results.",
+    "Repeating tests makes you a little faster. Practising the exact keys you get wrong makes you a lot faster. Start with the warm-up below, then let TypeBolt build drills from your results.",
   linkLabel: "Typing practice",
   preset: { mode: "words", wordCount: 50, wordSet: "common", difficulty: "medium", language: "en" },
   sections: [

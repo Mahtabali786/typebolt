@@ -62,44 +62,86 @@ export interface BoardMotion {
 interface KeyHeat {
   rate: number;
   presses: number;
+  errors: number;
   latency: number;
+  /** This key's time against the average key in the test (1: average, 2: twice as slow). */
+  slowness: number;
 }
 
 /** Combines stats for every character a physical key produces (e.g. "r" and "R"). */
 function heatByKey(stats: Record<string, KeyStat>, layout: KeyboardLayout): Map<string, KeyHeat> {
   const totals = new Map<string, { presses: number; errors: number; latency: number }>();
+  let allPresses = 0;
+  let allLatency = 0;
   for (const [char, stat] of Object.entries(stats)) {
     const location = locateKey(char, layout);
-    if (!location) continue;
+    if (!location || stat.presses === 0) continue;
     const id = `${String(location.row)}:${String(location.column)}`;
     const total = totals.get(id) ?? { presses: 0, errors: 0, latency: 0 };
     total.presses += stat.presses;
     total.errors += stat.errors;
     total.latency += stat.totalLatencyMs;
     totals.set(id, total);
+    allPresses += stat.presses;
+    allLatency += stat.totalLatencyMs;
   }
+  const average = allPresses > 0 ? allLatency / allPresses : 0;
   return new Map(
-    [...totals].map(([id, total]) => [
-      id,
-      {
-        rate: total.errors / total.presses,
-        presses: total.presses,
-        latency: total.latency / total.presses,
-      },
-    ]),
+    [...totals].map(([id, total]) => {
+      const latency = total.latency / total.presses;
+      return [
+        id,
+        {
+          rate: total.errors / total.presses,
+          presses: total.presses,
+          errors: total.errors,
+          latency,
+          slowness: average > 0 ? latency / average : 1,
+        },
+      ];
+    }),
   );
 }
 
-function HeatDot({ heat }: { heat: KeyHeat | undefined }) {
-  if (!heat || heat.rate === 0) return null;
-  // 4 px at the first error, growing to 18 px at a 25% error rate.
-  const size = 4 + Math.min(1, heat.rate / 0.25) * 14;
+/** Error level 1–4 (0: none): how strongly the key is tinted with the error colour. */
+function errorLevel(rate: number): number {
+  if (rate <= 0) return 0;
+  if (rate < 0.05) return 1;
+  if (rate < 0.12) return 2;
+  if (rate < 0.25) return 3;
+  return 4;
+}
+
+/** A key this much slower than the average key gets a slow bar. */
+const SLOW_FROM = 1.15;
+
+/** How far the slow bar reaches (0–1): from just slow up to twice the average time. */
+function slowShare(slowness: number): number {
+  return Math.max(0.35, Math.min(1, (slowness - SLOW_FROM) / (2 - SLOW_FROM)));
+}
+
+/** The heat map's key: what the colours and bars mean. */
+function HeatLegend() {
   return (
-    <span
-      aria-hidden="true"
-      className={cx("absolute rounded-full", heat.rate >= 0.08 ? "bg-error" : "bg-fg-subtle")}
-      style={{ width: size, height: size, right: 4, bottom: 4 }}
-    />
+    <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-xs text-fg-muted">
+      <span className="flex items-center gap-2">
+        Errors
+        <span className="flex gap-0.5" aria-hidden="true">
+          {[1, 2, 3, 4].map((level) => (
+            <span key={level} className="kb-swatch" data-heat={level} />
+          ))}
+        </span>
+        few → many
+      </span>
+      <span className="flex items-center gap-2">
+        <span className="kb-swatch-slow" aria-hidden="true" />
+        Slower than your average
+      </span>
+      <span className="flex items-center gap-2">
+        <span className="kb-swatch" data-unused="" aria-hidden="true" />
+        Not typed
+      </span>
+    </div>
   );
 }
 
@@ -213,17 +255,20 @@ export const GridBoard = memo(function GridBoard({
         role="img"
         aria-label={
           mode === "HEAT"
-            ? "Keyboard heatmap: larger dots mark keys with more errors"
+            ? "Keyboard heat map: red keys had errors, bars mark slow keys"
             : target
               ? `Next key ${nextChar === " " ? "space" : (nextChar ?? "")}, ${fingerName(target.finger)} finger`
               : "Keyboard"
         }
         ref={board}
         className="kb-case relative"
+        data-heat-map={heat ? "" : undefined}
       >
         <KeyPlate layout={layout} heat={heat} tintable={tintable} />
         {pressing && <KeyPress board={board} layout={layout} />}
       </div>
+
+      {heat && <HeatLegend />}
 
       {mode === "GUIDE" && (
         <>
@@ -295,19 +340,40 @@ const Keycap = memo(function Keycap({
       data-key={id}
       data-target={target ? "" : undefined}
       data-mod={mod ? "" : undefined}
-      title={title}
+      data-heat={heat ? errorLevel(heat.rate) : undefined}
+      data-used={heat ? "" : undefined}
       className="kb-key"
       style={
         {
           "--w": width,
           ...(tint && { "--tint": FINGER_TINT[tint] }),
+          ...(heat && { "--slow": slowShare(heat.slowness) }),
         } as CSSProperties
       }
     >
-      <span className={cx("kb-legend", homing && "kb-homing")}>
-        {children}
-        <HeatDot heat={heat} />
-      </span>
+      <span className={cx("kb-legend", homing && "kb-homing")}>{children}</span>
+      {heat && heat.slowness >= SLOW_FROM && <span className="kb-slow" aria-hidden="true" />}
+      {heat && title && (
+        <span className="kb-tip" role="tooltip">
+          <strong>{title}</strong>
+          <span>
+            {String(heat.presses)} {heat.presses === 1 ? "press" : "presses"}
+          </span>
+          <span className={heat.errors > 0 ? "text-error" : undefined}>
+            {heat.errors === 0
+              ? "No errors"
+              : `${String(heat.errors)} ${heat.errors === 1 ? "error" : "errors"} · ${(heat.rate * 100).toFixed(0)}%`}
+          </span>
+          <span>
+            {String(Math.round(heat.latency))} ms
+            {heat.slowness >= SLOW_FROM
+              ? ` · ${heat.slowness.toFixed(1)}× your average`
+              : heat.slowness <= 0.87
+                ? " · quicker than average"
+                : " · about average"}
+          </span>
+        </span>
+      )}
     </span>
   );
 });
@@ -385,17 +451,16 @@ const KeyPlate = memo(function KeyPlate({
         width={width}
         tint={tintable ? fingerAt({ row: rowIndex, column }) : null}
         homing={isHome}
-        title={
-          keyHeat
-            ? `${char}: ${(keyHeat.rate * 100).toFixed(1)}% errors · ${String(Math.round(keyHeat.latency))} ms`
-            : undefined
-        }
+        title={keyHeat ? char.toUpperCase() : undefined}
         heat={keyHeat}
       >
         {char}
       </Keycap>
     );
   };
+
+  const space = locateKey(" ", layout);
+  const spaceHeat = space ? heat?.get(`${String(space.row)}:${String(space.column)}`) : undefined;
 
   return (
     <div className="kb-plate">
@@ -442,7 +507,13 @@ const KeyPlate = memo(function KeyPlate({
             {label}
           </Keycap>
         ))}
-        <Keycap id="space" width={6.25} tint={tintable ? "thumb" : null}>
+        <Keycap
+          id="space"
+          width={6.25}
+          tint={tintable ? "thumb" : null}
+          heat={spaceHeat}
+          title={spaceHeat ? "Space" : undefined}
+        >
           {""}
         </Keycap>
         {["alt", "fn", "menu", "ctrl"].map((label) => (

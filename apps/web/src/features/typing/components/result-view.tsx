@@ -9,7 +9,7 @@ import { cx } from "@/lib/cx";
 
 import type { SavingState } from "../hooks/use-result-saving";
 import type { CelebrationOptions } from "../lib/celebrations";
-import { weakestKeys } from "../lib/insights";
+import { keyBreakdown, type KeyDetail } from "../lib/insights";
 import type { MotionPreset } from "../lib/motion";
 import { CelebrationCanvas, type CelebrationHandle } from "./celebration-canvas";
 import { GridBoard } from "./grid-board";
@@ -171,13 +171,11 @@ export function ResultView({
       );
     }
   }, [motion, speedRecord, accuracyRecord, celebration]);
-  const weak = weakestKeys(result.keyStats);
-  const anyErrors = weak.some((key) => key.errorRate > 0);
-  const slowest = Math.max(1, ...weak.map((key) => key.averageLatencyMs));
+  const breakdown = keyBreakdown(result.keyStats);
   const wrong = result.incorrectChars + result.extraChars + result.missedChars;
 
   const share = async () => {
-    const summary = `TypingLab · ${String(Math.round(result.wpm))} wpm · ${result.accuracy.toFixed(1)}% accuracy · ${label}`;
+    const summary = `TypeBolt · ${String(Math.round(result.wpm))} wpm · ${result.accuracy.toFixed(1)}% accuracy · ${label}`;
     await navigator.clipboard.writeText(summary).catch(() => undefined);
     setCopied(true);
     setTimeout(() => {
@@ -275,63 +273,97 @@ export function ResultView({
         data-enter
         className="grid items-start gap-8 border-t border-border pt-8 lg:grid-cols-[auto_1fr]"
       >
-        {" "}
-        <div className="flex flex-col gap-2">
-          <GridBoard mode="HEAT" layout={layout} keyStats={result.keyStats} />
-          <p className="text-xs text-fg-muted">Dot size shows error rate</p>
-        </div>
-        <div className="max-w-sm">
-          <h3 className="text-lg font-semibold">
-            {anyErrors ? "Keys costing you most" : "Your slowest keys"}
-          </h3>
-          {weak.length === 0 ? (
-            <p className="mt-2 text-sm text-fg-muted">
-              Type a little longer to see which keys slow you down.
-            </p>
-          ) : (
-            <ul className="mt-4 flex flex-col gap-3">
-              {weak.map((key) => {
-                const share = anyErrors
-                  ? Math.min(1, key.errorRate * 4)
-                  : key.averageLatencyMs / slowest;
-                return (
-                  <li
-                    key={key.key}
-                    className="grid grid-cols-[1.5rem_1fr_4rem] items-center gap-3 text-sm"
-                  >
-                    <span className="font-mono font-semibold">{key.key}</span>
-                    <span
-                      className="h-1.5 overflow-hidden rounded-full bg-surface-muted"
-                      aria-hidden="true"
-                    >
-                      <span
-                        className={
-                          anyErrors
-                            ? "block h-full rounded-full bg-error"
-                            : "block h-full rounded-full bg-accent"
-                        }
-                        style={{ width: `${String(Math.round(share * 100))}%` }}
-                      />
-                    </span>
-                    <span className="text-end text-fg-muted tabular-nums">
-                      {anyErrors
-                        ? `${(key.errorRate * 100).toFixed(1)}%`
-                        : `${String(Math.round(key.averageLatencyMs))} ms`}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-          {weak.length > 0 && (
-            <p className="mt-4 text-xs text-fg-muted">
-              {anyErrors
-                ? "Error rate per key in this test."
-                : "No mistakes. Average time before each key, slowest first."}
-            </p>
-          )}
+        <GridBoard mode="HEAT" layout={layout} keyStats={result.keyStats} />
+        <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-1">
+          <KeyList
+            title="Most errors"
+            empty="No mistakes on any key. Clean run."
+            keys={breakdown.errors}
+            tone="error"
+            share={(key) => Math.min(1, key.errorRate / 0.25)}
+            value={(key) => `${(key.errorRate * 100).toFixed(0)}%`}
+            detail={(key) =>
+              `${String(key.errors)} of ${String(key.presses)} ${key.presses === 1 ? "press" : "presses"}`
+            }
+          />
+          <KeyList
+            title="Slowest keys"
+            empty="Type a little longer to see which keys slow you down."
+            keys={breakdown.slowest}
+            tone="accent"
+            share={(key) =>
+              key.averageLatencyMs / Math.max(1, breakdown.slowest[0]?.averageLatencyMs ?? 1)
+            }
+            value={(key) => `${String(Math.round(key.averageLatencyMs))} ms`}
+            detail={(key) =>
+              breakdown.averageLatencyMs > 0
+                ? `${(key.averageLatencyMs / breakdown.averageLatencyMs).toFixed(1)}× your average`
+                : ""
+            }
+          />
         </div>
       </div>
     </section>
+  );
+}
+
+/** One of the lists beside the heat map: a key, a bar, its figure and what it means. */
+function KeyList({
+  title,
+  empty,
+  keys,
+  tone,
+  share,
+  value,
+  detail,
+}: {
+  title: string;
+  empty: string;
+  keys: KeyDetail[];
+  tone: "error" | "accent";
+  share: (key: KeyDetail) => number;
+  value: (key: KeyDetail) => string;
+  detail: (key: KeyDetail) => string;
+}) {
+  return (
+    <div className="min-w-0">
+      <h3 className="text-base font-semibold">{title}</h3>
+      {keys.length === 0 ? (
+        <p className="mt-2 text-sm text-fg-muted">{empty}</p>
+      ) : (
+        <ul className="mt-3 flex flex-col gap-2.5">
+          {keys.map((key) => (
+            <li key={key.key} className="grid grid-cols-[2rem_1fr_auto] items-center gap-3 text-sm">
+              <span
+                className={cx(
+                  "flex size-8 items-center justify-center rounded-md border font-mono font-semibold uppercase",
+                  tone === "error"
+                    ? "border-error/40 bg-error/10 text-error"
+                    : "border-accent/40 bg-accent-soft text-accent",
+                )}
+              >
+                {key.key}
+              </span>
+              <span className="flex min-w-0 flex-col gap-1">
+                <span
+                  className="h-1.5 overflow-hidden rounded-full bg-surface-muted"
+                  aria-hidden="true"
+                >
+                  <span
+                    className={cx(
+                      "block h-full rounded-full",
+                      tone === "error" ? "bg-error" : "bg-accent",
+                    )}
+                    style={{ width: `${String(Math.max(6, Math.round(share(key) * 100)))}%` }}
+                  />
+                </span>
+                <span className="truncate text-xs text-fg-muted">{detail(key)}</span>
+              </span>
+              <span className="text-end font-medium tabular-nums">{value(key)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

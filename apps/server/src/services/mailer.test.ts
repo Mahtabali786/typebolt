@@ -14,9 +14,9 @@ describe("SmtpMailer", () => {
   it("sends from the configured address", async () => {
     const transport = nodemailer.createTransport({ streamTransport: true, buffer: true });
     const sendMail = vi.spyOn(transport, "sendMail");
-    await new SmtpMailer(transport, "TypingLab <no-reply@typinglab.example>").send(message);
+    await new SmtpMailer(transport, "TypeBolt <no-reply@typebolt.example>").send(message);
     expect(sendMail).toHaveBeenCalledWith(
-      expect.objectContaining({ from: "TypingLab <no-reply@typinglab.example>", ...message }),
+      expect.objectContaining({ from: "TypeBolt <no-reply@typebolt.example>", ...message }),
     );
   });
 

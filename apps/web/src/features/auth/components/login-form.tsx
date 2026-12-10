@@ -26,7 +26,7 @@ export function LoginForm() {
       description="Sign in to keep your history, streak and rating."
       footer={
         <>
-          New to TypingLab?{" "}
+          New to TypeBolt?{" "}
           <Link
             href={`/signup?next=${encodeURIComponent(next)}`}
             className="font-medium text-accent hover:underline"

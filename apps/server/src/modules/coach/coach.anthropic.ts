@@ -8,7 +8,7 @@ import { CoachProviderError, type CoachGeneration, type CoachProvider } from "./
  * The stable instructions. The summary goes in the user turn; nothing user-written ever
  * reaches the prompt (the summary holds numbers, single keys and server-written findings).
  */
-const SYSTEM_PROMPT = `You are the typing coach in TypingLab, a typing practice platform.
+const SYSTEM_PROMPT = `You are the typing coach in TypeBolt, a typing practice platform.
 
 You receive a JSON summary of one user's recent, verified typing statistics, computed by the platform. Write coaching advice from it.
 

@@ -1427,16 +1427,25 @@ svg.kh.kh-tone-theme {
   --kb-cap: color-mix(in srgb, var(--tl-surface) 94%, var(--tl-fg) 6%);
   --kb-mod: color-mix(in srgb, var(--tl-surface) 80%, var(--tl-fg) 20%);
   --kb-skirt: color-mix(in srgb, var(--tl-surface) 66%, var(--tl-fg) 34%);
-  --kb-legend: color-mix(in srgb, var(--tl-fg) 72%, transparent);
+  --kb-legend: color-mix(in srgb, var(--tl-fg) 88%, transparent);
   display: inline-block;
   /* Cached as one layer: only the key that changes is repainted, never the whole board. */
   will-change: transform;
   padding: calc(var(--u) * 0.38);
   border-radius: calc(var(--u) * 0.5);
+  /* The case carries a hint of the theme's accent, so the board belongs to the theme. */
   background: linear-gradient(
     180deg,
-    color-mix(in srgb, var(--tl-surface) 88%, var(--tl-fg) 12%),
-    color-mix(in srgb, var(--tl-surface) 74%, var(--tl-fg) 26%)
+    color-mix(
+      in srgb,
+      color-mix(in srgb, var(--tl-surface) 88%, var(--tl-fg) 12%) 90%,
+      var(--tl-accent)
+    ),
+    color-mix(
+      in srgb,
+      color-mix(in srgb, var(--tl-surface) 74%, var(--tl-fg) 26%) 88%,
+      var(--tl-accent)
+    )
   );
   box-shadow:
     inset 0 1px 0 color-mix(in srgb, white 35%, transparent),
@@ -1546,6 +1555,112 @@ svg.kh.kh-tone-theme {
 }
 .kb-key[data-target] .kb-legend {
   color: var(--tl-accent-fg);
+}
+
+/*
+ * The heat map (results): keys typed with errors take the theme's error colour, stronger
+ * with more errors; slow keys carry an accent bar along their front edge; keys not typed in
+ * the test step back. Hover a key for its numbers.
+ */
+.kb-case[data-heat-map] .kb-key:not([data-used]) .kb-legend {
+  opacity: 0.35;
+}
+.kb-key[data-heat="1"] {
+  --face: color-mix(in srgb, var(--tl-error) 22%, var(--kb-cap));
+}
+.kb-key[data-heat="2"] {
+  --face: color-mix(in srgb, var(--tl-error) 42%, var(--kb-cap));
+}
+.kb-key[data-heat="3"] {
+  --face: color-mix(in srgb, var(--tl-error) 66%, var(--kb-cap));
+  --kb-skirt: color-mix(in srgb, var(--tl-error) 60%, black 40%);
+}
+.kb-key[data-heat="4"] {
+  --face: var(--tl-error);
+  --kb-skirt: color-mix(in srgb, var(--tl-error) 60%, black 40%);
+}
+.kb-key[data-heat="3"] .kb-legend,
+.kb-key[data-heat="4"] .kb-legend {
+  color: #fff;
+  font-weight: 600;
+}
+.kb-slow {
+  position: absolute;
+  left: calc(var(--u) * 0.14);
+  bottom: calc(var(--u) * 0.19);
+  width: calc((100% - var(--u) * 0.28) * var(--slow, 0));
+  height: calc(var(--u) * 0.1);
+  min-height: 3px;
+  border-radius: 999px;
+  background: var(--tl-accent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--tl-surface) 60%, transparent);
+  pointer-events: none;
+}
+.kb-tip {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  z-index: 5;
+  display: none;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 9.5rem;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--tl-border, color-mix(in srgb, var(--tl-fg) 14%, transparent));
+  background: var(--tl-surface);
+  color: var(--tl-fg-muted, var(--tl-fg));
+  font-family: var(--font-sans), system-ui, sans-serif;
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: nowrap;
+  box-shadow: 0 10px 28px -12px var(--tl-shadow);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.kb-tip strong {
+  color: var(--tl-fg);
+  font-size: 13px;
+}
+.kb-key[data-used]:hover {
+  z-index: 4;
+}
+.kb-key[data-used]:hover .kb-tip {
+  display: flex;
+}
+.kb-key[data-used]:hover::before {
+  box-shadow:
+    inset 0 0 0 2px color-mix(in srgb, var(--tl-accent) 70%, transparent),
+    inset 0 1px 0 color-mix(in srgb, white 30%, transparent);
+}
+/* The legend's samples. */
+.kb-swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, var(--tl-fg) 14%, transparent);
+  background: color-mix(in srgb, var(--tl-surface) 90%, var(--tl-fg) 10%);
+}
+.kb-swatch[data-heat="1"] {
+  background: color-mix(in srgb, var(--tl-error) 22%, var(--tl-surface));
+}
+.kb-swatch[data-heat="2"] {
+  background: color-mix(in srgb, var(--tl-error) 42%, var(--tl-surface));
+}
+.kb-swatch[data-heat="3"] {
+  background: color-mix(in srgb, var(--tl-error) 66%, var(--tl-surface));
+}
+.kb-swatch[data-heat="4"] {
+  background: var(--tl-error);
+}
+.kb-swatch[data-unused] {
+  opacity: 0.4;
+}
+.kb-swatch-slow {
+  width: 18px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--tl-accent);
 }
 
 /*

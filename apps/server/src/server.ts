@@ -33,7 +33,7 @@ httpServer.headersTimeout = 15_000;
 httpServer.keepAliveTimeout = 65_000;
 
 httpServer.listen(env.PORT, env.HOST, () => {
-  logger.info(`TypingLab server listening on http://localhost:${env.PORT}`, {
+  logger.info(`TypeBolt server listening on http://localhost:${env.PORT}`, {
     env: env.NODE_ENV,
   });
 });
