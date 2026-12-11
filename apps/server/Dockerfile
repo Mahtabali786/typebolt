@@ -47,7 +47,8 @@ CMD ["node", "dist/server.js"]
 
 # --- Standalone (the default target): migrate, then serve -----------------------------
 # For hosts with no separate migration step (Render's free plan): every start applies any
-# pending migrations (safe to repeat), then runs the server. docker-compose.prod.yml keeps
+# pending migrations and the reference-data seed (languages, word sets, season,
+# achievements, academy content; both safe to repeat), then runs the server. docker-compose.prod.yml keeps
 # its own `migrate` and `runtime` targets.
 FROM build AS standalone
 ENV NODE_ENV=production
@@ -55,4 +56,4 @@ RUN mkdir -p /app/apps/server/uploads && chown node:node /app/apps/server/upload
 WORKDIR /app/apps/server
 USER node
 EXPOSE 4000
-CMD ["sh", "-c", "npx prisma migrate deploy && exec node dist/server.js"]
+CMD ["sh", "-c", "npx prisma migrate deploy && npx prisma db seed && exec node dist/server.js"]
