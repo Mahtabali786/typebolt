@@ -269,6 +269,29 @@ describe("connections and validation", () => {
     await expect(connected(forged)).rejects.toThrow("UNAUTHORIZED");
   });
 
+  it("signs in a connection from a token given in the handshake (cross-site deploys)", async () => {
+    // The web app's /api proxy hands the page its access token; the socket server, on
+    // another site, never sees the cookie, so the page passes the token in `auth`.
+    const issued = (await (await user("ann").http.get("/auth/socket-token")).json()) as {
+      data: { token: string | null };
+    };
+    expect(issued.data.token).toEqual(expect.any(String));
+    const socket: ClientSocket = connect(server.baseUrl, {
+      path: SOCKET_PATH,
+      transports: ["websocket"],
+      extraHeaders: { origin: env.CORS_ORIGINS[0] ?? "" },
+      auth: { token: issued.data.token },
+      reconnection: false,
+    });
+    opened.push(socket);
+    const ready = new Promise<{ signedIn: boolean }>((resolve) => {
+      socket.once("session:ready", resolve);
+    });
+    await connected(socket);
+    expect((await ready).signedIn).toBe(true);
+    socket.disconnect();
+  });
+
   it("validates every payload", async () => {
     const { socket } = user("host");
     for (const [event, payload] of [

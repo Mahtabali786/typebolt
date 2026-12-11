@@ -33,6 +33,18 @@ export function getSocket(): AppSocket {
       autoConnect: false,
       withCredentials: true,
       transports: ["websocket", "polling"],
+      // Asked for on every (re)connect: the race server may be on another site than this
+      // page (e.g. onrender.com beside vercel.app), where the access cookie is never sent,
+      // so the token comes through this site's own /api proxy and rides in the handshake.
+      auth: (send) => {
+        fetchSocketToken()
+          .then((token) => {
+            send(token ? { token } : {});
+          })
+          .catch(() => {
+            send({});
+          });
+      },
     });
     socket.on("session:ready", (session) => {
       signedIn = session.signedIn;
@@ -50,6 +62,16 @@ export function getSocket(): AppSocket {
     });
   }
   return socket;
+}
+
+async function fetchSocketToken(): Promise<string | null> {
+  const response = await fetch("/api/v1/auth/socket-token", {
+    credentials: "same-origin",
+    cache: "no-store",
+  });
+  if (!response.ok) return null;
+  const body = (await response.json()) as { data?: { token?: unknown } };
+  return typeof body.data?.token === "string" ? body.data.token : null;
 }
 
 /** Whether the current connection was authenticated by the server. */

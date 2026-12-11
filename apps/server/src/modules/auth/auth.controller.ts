@@ -13,7 +13,12 @@ import type { Request, Response } from "express";
 import { HttpError } from "../../utils/http-error.js";
 import { handle } from "../../utils/http/handler.js";
 import { startGuest } from "./auth.guest.js";
-import { clearAuthCookies, readRefreshToken, setAuthCookies } from "./auth.cookies.js";
+import {
+  clearAuthCookies,
+  readAccessToken,
+  readRefreshToken,
+  setAuthCookies,
+} from "./auth.cookies.js";
 import {
   changePassword,
   checkUsername,
@@ -47,6 +52,19 @@ export const authController = {
   session: handle({ auth: "optional" }, ({ auth, req }) =>
     getSession(auth, readRefreshToken(req) !== undefined),
   ),
+
+  /**
+   * The access token for the race connection. The socket server may live on another site
+   * than the web app (e.g. *.onrender.com beside *.vercel.app), where the browser never
+   * sends the web app's cookies; the page asks here, through its own same-origin /api
+   * proxy, and hands the token over in the socket handshake. The token is the short-lived
+   * access token the cookie already holds, passed on as it is: the handshake verifies it,
+   * and an expired one fails there so the page renews the session and reconnects.
+   */
+  socketToken: handle({ auth: "optional" }, ({ req, res }) => {
+    res.set("Cache-Control", "no-store");
+    return { token: readAccessToken(req) ?? null };
+  }),
 
   usernameAvailability: handle({ query: usernameAvailabilityQuerySchema }, ({ query }) =>
     checkUsername(query.username),

@@ -14,6 +14,10 @@ export interface SocketData {
 }
 
 function tokenFrom(socket: Socket): string | undefined {
+  // Given by the page in the handshake (`auth.token`): the web app and this server may be
+  // on different sites, where the access cookie is never sent (see /auth/socket-token).
+  const given: unknown = (socket.handshake.auth as { token?: unknown } | undefined)?.token;
+  if (typeof given === "string" && given.length > 0) return given;
   const header = socket.handshake.headers.authorization;
   if (header?.toLowerCase().startsWith("bearer ")) return header.slice(7);
   const cookies = socket.handshake.headers.cookie;

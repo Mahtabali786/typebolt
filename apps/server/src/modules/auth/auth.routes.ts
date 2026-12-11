@@ -6,6 +6,7 @@ import { oauthController } from "./oauth.controller.js";
 
 export const authRoutes = Router()
   .get("/session", authController.session)
+  .get("/socket-token", authController.socketToken)
   .get("/username-availability", authLimits.usernameCheck, authController.usernameAvailability)
   .post("/register", authLimits.register, authController.register)
   .post("/guest", authLimits.guest, authController.guest)
