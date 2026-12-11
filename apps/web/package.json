@@ -6,7 +6,7 @@
   "description": "TypingLab web app (Next.js App Router).",
   "scripts": {
     "dev": "next dev --port 3000",
-    "prebuild": "npm run build --prefix ../../packages/shared",
+    "prebuild": "tsc -p ../../packages/shared/tsconfig.build.json",
     "build": "next build",
     "start": "next start --port 3000",
     "typecheck": "next typegen && tsc --noEmit",
@@ -35,6 +35,7 @@
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "tailwindcss": "^4.3.5",
+    "typescript": "~6.0.3",
     "vitest": "^5.1.2"
   }
 }
