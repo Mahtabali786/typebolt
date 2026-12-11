@@ -106,8 +106,15 @@ export interface RaceTimings {
   quickJoinWindowMs: number;
   /** Racers who type nothing for this long are removed from the race. */
   inactiveMs: number;
-  /** A Quick Join room still alone after this long is filled with bots. */
+  /**
+   * A Quick Join room still alone after about this long gets its first bot (somewhere
+   * between 60% and 140% of it, so it never feels like a fixed timer).
+   */
   botFillMs: number;
+  /** The rest of the bots arrive one by one, this far apart (a random gap in the range). */
+  botGapMs: readonly [number, number];
+  /** Tests only: exactly this many bots instead of a random 1 to 6. */
+  botCountOverride?: number;
   /** Knockout rooms: how often the racer furthest behind is out. */
   knockoutEveryMs: number;
 }
@@ -123,11 +130,12 @@ export const DEFAULT_TIMINGS: RaceTimings = {
   quickJoinWindowMs: RACE_LIMITS.quickJoinWindowMs,
   inactiveMs: RACE_LIMITS.inactiveMs,
   botFillMs: RACE_LIMITS.botFillMs,
+  botGapMs: [700, 3_200],
   knockoutEveryMs: 15_000,
 };
 
-/** Bots that join a quiet Quick Join room. */
-const BOT_FILL = 3;
+/** At most this many bots join a quiet Quick Join room (a random number from 1). */
+const MAX_BOTS = 6;
 /** The speed bots are built around for a player with no results yet (and guests). */
 const DEFAULT_BOT_WPM = 40;
 
@@ -534,11 +542,14 @@ export class RaceService {
   }
 
   /**
-   * Nobody else in a Quick Join room after a few seconds: bots join, around the player's
-   * own speed, and the usual countdown starts (people can still join during it).
+   * Nobody else in a Quick Join room after a few seconds: bots come in, around the player's
+   * own speed. How many (1 to 6) and when are random: the first after a few seconds, which
+   * starts the usual countdown, then the others one at a time while it runs, like people
+   * dropping in. No more come once another person has joined.
    */
   private armBotFill(room: RaceRoom): void {
-    this.schedule(room, "bots", this.timings.botFillMs, async () => {
+    const firstMs = Math.round(this.timings.botFillMs * (0.6 + Math.random() * 0.8));
+    this.schedule(room, "bots", firstMs, async () => {
       if (!isLobbyState(room.state) || room.virtuals().length > 0) return;
       const people = room.humans();
       const [only] = people;
@@ -549,17 +560,44 @@ export class RaceService {
       // The await let other events run: someone may have joined, or the room moved on.
       if (!isLobbyState(room.state) || room.humans().length !== 1) return;
       const random = virtualRandom(randomInt(0, MAX_SEED + 1));
+      const count = Math.min(
+        this.timings.botCountOverride ?? randomInt(1, MAX_BOTS + 1),
+        room.maxPlayers - 1,
+      );
+      const speeds = botSpeeds(around, count, random);
       const taken = new Set<string>();
-      const now = this.now();
-      botSpeeds(around, Math.min(BOT_FILL, room.maxPlayers - 1), random).forEach((wpm, index) => {
+      const [gapMin, gapMax] = this.timings.botGapMs;
+      const join = (index: number) => {
+        const wpm = speeds[index];
+        if (wpm === undefined) return;
+        // Too late (or the room moved on), or a person came in: the field is set.
+        if (index > 0 && (!this.botCanJoin(room) || room.humans().length > 1)) return;
+        const now = this.now();
         const bot = botProfile(index, wpm, random, taken);
         taken.add(bot.profile.username);
         room.addVirtual(bot.profile, bot.racer, now);
-      });
-      room.syncReadiness(now);
-      this.maybeAutoStart(room);
-      this.publish(room);
+        room.syncReadiness(now);
+        if (index === 0) this.maybeAutoStart(room);
+        this.publish(room);
+        if (index + 1 < speeds.length) {
+          this.schedule(room, "bots", randomInt(gapMin, gapMax + 1), () => {
+            join(index + 1);
+          });
+        }
+      };
+      join(0);
     });
+  }
+
+  /**
+   * A bot can still take a seat: the room is open to joiners (the lobby, or a countdown not
+   * yet in its last moments, like for people) with time to spare, and not full.
+   */
+  private botCanJoin(room: RaceRoom): boolean {
+    const now = this.now();
+    if (room.isFull() || !room.isOpen(now)) return false;
+    const startsAt = room.startsAt;
+    return startsAt === null || startsAt - now > this.timings.lateJoinCutoffMs * 2;
   }
 
   /**

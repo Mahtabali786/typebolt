@@ -23,6 +23,10 @@ export interface IssuedTestRunnerProps {
   header: ReactNode;
   /** Shown between the header and the text, e.g. focus keys or exam rules. */
   banner?: ReactNode;
+  /** Tighter spacing above the text (races): the text sits higher, at eye level. */
+  dense?: boolean;
+  /** Small controls at the right end of the stats row (the race view's own). */
+  statsExtra?: ReactNode;
   /** Live wpm and accuracy while typing; exams may hide them. */
   showLiveStats?: boolean;
   /** Label for the result view. */
@@ -57,6 +61,8 @@ export function IssuedTestRunner({
   test,
   header,
   banner,
+  dense = false,
+  statsExtra,
   showLiveStats = true,
   label,
   onNext,
@@ -131,6 +137,25 @@ export function IssuedTestRunner({
   }, [finished, onNext]);
 
   const result = session.result;
+  // The space (or Enter) typed after the last word lands on the page once the text has gone,
+  // and the browser would scroll the results away: swallowed for a moment after finishing.
+  const done = result !== null;
+  useEffect(() => {
+    if (!done) return;
+    const swallow = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const onPage = !target || target === document.body || target === document.documentElement;
+      if (onPage && (event.key === " " || event.key === "Enter")) event.preventDefault();
+    };
+    window.addEventListener("keydown", swallow);
+    const stop = window.setTimeout(() => {
+      window.removeEventListener("keydown", swallow);
+    }, 1500);
+    return () => {
+      clearTimeout(stop);
+      window.removeEventListener("keydown", swallow);
+    };
+  }, [done]);
   if (result) {
     return (
       <div className="flex flex-col gap-8">
@@ -163,11 +188,11 @@ export function IssuedTestRunner({
   const numpad = built.display.layout === "numpad";
 
   return (
-    <div className="flex flex-col gap-8">
+    <div className={dense ? "flex flex-col gap-4" : "flex flex-col gap-8"}>
       {header}
       {banner}
 
-      <div className="flex items-baseline gap-6 tabular-nums">
+      <div className="flex flex-wrap items-baseline gap-x-6 gap-y-2 tabular-nums">
         {timed && !hideClock ? (
           <span className="text-3xl font-semibold text-accent" aria-label="Time remaining">
             {formatClock(snapshot.remainingMs ?? 0)}
@@ -197,6 +222,7 @@ export function IssuedTestRunner({
             {Math.round(snapshot.progress * 100)}% of the time used
           </span>
         )}
+        {statsExtra && <div className="ms-auto self-center">{statsExtra}</div>}
       </div>
 
       <div

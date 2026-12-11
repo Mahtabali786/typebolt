@@ -11,7 +11,7 @@ export default async function ExamReportPage({ params }: PageProps<"/exams/resul
   return (
     <>
       <SiteHeader />
-      <main className="mx-auto w-full max-w-4xl px-6 pt-8 pb-24">
+      <main className="mx-auto w-full max-w-page px-4 pt-8 pb-24 sm:px-6 lg:px-8">
         <RequireAuth>
           <ExamReport attemptId={attemptId} />
         </RequireAuth>

@@ -5,6 +5,10 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 
 import { niceScale, separateLabels } from "@/components/charts/scale";
 import { smoothPath } from "@/components/charts/smooth-path";
+import { smoothedAt, smoothSeries } from "@/components/charts/smooth-series";
+
+/** Smoothing per line, in seconds (see `smoothedAt`). */
+const SIGMA = { wpm: 0.8, raw: 1.6 } as const;
 import { cx } from "@/lib/cx";
 
 const HEIGHT = 280;
@@ -61,11 +65,26 @@ export function SpeedChart({ history }: { history: SpeedSample[] }) {
     MARGIN.top +
     plotHeight -
     ((Math.min(value, domain[1]) - domain[0]) / (domain[1] - domain[0])) * plotHeight;
+  // Drawn smoothed: raw speed jumps from second to second, so it is averaged over a few
+  // seconds; the cumulative wpm is already steady and only lightly eased. The table,
+  // tooltip and labels keep the exact numbers.
+  const series = (key: "wpm" | "raw") =>
+    history.map((sample) => ({ x: sample.second, y: sample[key] }));
+  const smoothed = {
+    wpm: series("wpm"),
+    raw: series("raw"),
+  };
+  const at = (key: "wpm" | "raw", second: number) => smoothedAt(smoothed[key], SIGMA[key], second);
   const path = (key: "wpm" | "raw") =>
-    smoothPath(history.map((sample) => ({ x: x(sample.second), y: y(sample[key]) })));
+    smoothPath(
+      smoothSeries(smoothed[key], SIGMA[key]).map((point) => ({
+        x: x(point.x),
+        y: y(point.y),
+      })),
+    );
 
   const last = history.at(-1);
-  const labelY = last ? separateLabels(y(last.wpm), y(last.raw)) : null;
+  const labelY = last ? separateLabels(y(at("wpm", last.second)), y(at("raw", last.second))) : null;
   const current = active === null ? null : history[active];
   const baseline = MARGIN.top + plotHeight;
   const timeStep = TIME_STEPS.find((step) => lastSecond / step <= 6) ?? 600;
@@ -77,7 +96,10 @@ export function SpeedChart({ history }: { history: SpeedSample[] }) {
   const settled = history.length > 6 ? history.slice(2) : history;
   const peak = settled.reduce((best, sample) => (sample.wpm > best.wpm ? sample : best));
   const average = last?.wpm ?? 0;
-  const linePoints = history.map((sample) => ({ x: x(sample.second), y: y(sample.wpm) }));
+  const linePoints = smoothSeries(smoothed.wpm, SIGMA.wpm).map((point) => ({
+    x: x(point.x),
+    y: y(point.y),
+  }));
   const area = `${smoothPath(linePoints)}L${String(x(lastSecond))},${String(baseline)}L${String(
     x(history[0]?.second ?? 0),
   )},${String(baseline)}Z`;
@@ -89,7 +111,7 @@ export function SpeedChart({ history }: { history: SpeedSample[] }) {
     const lineYs = (left: number, right: number) =>
       history
         .filter((sample) => x(sample.second) >= left - 6 && x(sample.second) <= right + 6)
-        .flatMap((sample) => [y(sample.wpm), y(sample.raw)]);
+        .flatMap((sample) => [y(at("wpm", sample.second)), y(at("raw", sample.second))]);
     for (let left = MARGIN.left + 6; left <= width - MARGIN.right - 52; left += 12) {
       const ys = lineYs(left, left + 46);
       for (const top of [y(average) + 8, y(average) - 26]) {
@@ -201,9 +223,9 @@ export function SpeedChart({ history }: { history: SpeedSample[] }) {
             >
               <defs>
                 <linearGradient id={gradient} x1="0" x2="0" y1="0" y2="1">
-                  <stop offset="0%" stopColor="var(--color-accent)" stopOpacity={0.16} />
-                  <stop offset="70%" stopColor="var(--color-accent)" stopOpacity={0.05} />
-                  <stop offset="100%" stopColor="var(--color-accent)" stopOpacity={0.02} />
+                  <stop offset="0%" stopColor="var(--color-accent)" stopOpacity={0.14} />
+                  <stop offset="60%" stopColor="var(--color-accent)" stopOpacity={0.04} />
+                  <stop offset="100%" stopColor="var(--color-accent)" stopOpacity={0} />
                 </linearGradient>
               </defs>
 
@@ -301,7 +323,7 @@ export function SpeedChart({ history }: { history: SpeedSample[] }) {
               <g
                 transform={`translate(${String(
                   Math.min(width - MARGIN.right - 38, Math.max(MARGIN.left + 38, x(peak.second))),
-                )} ${String(y(peak.wpm) - 22)})`}
+                )} ${String(y(at("wpm", peak.second)) - 22)})`}
               >
                 <rect x={-36} y={-10} width={72} height={20} rx={10} className="fill-accent" />
                 <text
@@ -315,7 +337,7 @@ export function SpeedChart({ history }: { history: SpeedSample[] }) {
               </g>
               <circle
                 cx={x(peak.second)}
-                cy={y(peak.wpm)}
+                cy={y(at("wpm", peak.second))}
                 r={5.5}
                 strokeWidth={2.5}
                 className="fill-surface stroke-accent"
@@ -323,7 +345,7 @@ export function SpeedChart({ history }: { history: SpeedSample[] }) {
               {last && (
                 <circle
                   cx={x(last.second)}
-                  cy={y(last.wpm)}
+                  cy={y(at("wpm", last.second))}
                   r={4}
                   strokeWidth={2}
                   className="fill-accent stroke-surface"
@@ -376,14 +398,14 @@ export function SpeedChart({ history }: { history: SpeedSample[] }) {
                   />
                   <circle
                     cx={x(current.second)}
-                    cy={y(current.raw)}
+                    cy={y(at("raw", current.second))}
                     r={4}
                     strokeWidth={2}
                     className="fill-chart-raw stroke-surface"
                   />
                   <circle
                     cx={x(current.second)}
-                    cy={y(current.wpm)}
+                    cy={y(at("wpm", current.second))}
                     r={4}
                     strokeWidth={2}
                     className="fill-accent stroke-surface"

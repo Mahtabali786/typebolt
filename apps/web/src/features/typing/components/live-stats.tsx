@@ -86,7 +86,7 @@ function Card({
     <div
       role="group"
       aria-label={title}
-      className="relative min-w-0 flex-1 rounded-2xl bg-surface px-4 py-3 shadow-sm ring-1 ring-border/50"
+      className="relative min-w-0 flex-1 rounded-2xl bg-surface px-4 py-2 shadow-sm ring-1 ring-border/50"
     >
       <div className="sm:text text-xl font-semibold tabular-nums">{children}</div>
       <div className="mt-0.5 flex items-center gap-1 text-xs text-fg-muted">

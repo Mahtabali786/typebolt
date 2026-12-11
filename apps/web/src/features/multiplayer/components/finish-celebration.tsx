@@ -1,18 +1,21 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { cx } from "@/lib/cx";
 
 /**
- * The finish celebration, different for each place:
- * - 1st: fireworks over a rain of golden confetti, and a trophy that drops in with a shine;
- * - 2nd: silver sparkles drifting up, and a medal that swings in on its ribbon;
- * - 3rd: bronze confetti from both sides, and a badge that flips in;
+ * The finish celebrations, one level per podium place, each more intense than the last:
+ * - Level 1, 3rd: a clean burst of golden and white particles from the medal, an expanding
+ *   glowing ring and a few sparkles;
+ * - Level 2, 2nd: a blue and purple energy explosion: neon flash, expanding energy waves,
+ *   lightning and electric sparks, and a glowing badge that scales into view;
+ * - Level 3, 1st: the grand one: golden fireworks, falling confetti, glowing motes rising,
+ *   and a dramatic trophy reveal with light rays;
  * - any other finish: no particles, a ring that draws itself around the place.
- *
- * Particles run on one canvas for a few seconds and then stop; with motion off or a
- * reduced-motion request there are no particles and the badge simply appears.
+ * The scores count up on all three. Everything runs once for a few seconds on one canvas
+ * and can be skipped (the Skip button or Esc). With motion off or a reduced-motion request
+ * there are no particles, the badge simply appears and the scores are shown as they are.
  */
 
 type Kind = "gold" | "silver" | "bronze" | "finish";
@@ -24,6 +27,13 @@ export function celebrationKind(place: number | null): Kind | null {
   if (place === 3) return "bronze";
   return "finish";
 }
+
+/** Fired when the player skips the celebration: everything jumps to its end. */
+const SKIP_EVENT = "tl-celebration-skip";
+const skipCelebration = () => {
+  document.documentElement.setAttribute("data-cel-skipped", "");
+  window.dispatchEvent(new Event(SKIP_EVENT));
+};
 
 // --- Particles -----------------------------------------------------------------------------
 
@@ -42,6 +52,10 @@ interface Particle {
   angle: number;
   gravity: number;
   drag: number;
+  /** Drawn additively, so overlapping light glows. */
+  glow?: boolean;
+  /** Electric: its brightness flickers. */
+  flicker?: boolean;
   /** Fireworks: a rocket explodes into a burst when it dies. */
   burst?: readonly string[];
   /** Previous position, for short trails. */
@@ -49,10 +63,28 @@ interface Particle {
   py: number;
 }
 
+/** An expanding ring of light from the medal. */
+interface Wave {
+  at: number;
+  duration: number;
+  radius: number;
+  width: number;
+  color: string;
+}
+
+/** A lightning bolt from the medal outwards, shown for a blink. */
+interface Bolt {
+  at: number;
+  points: readonly (readonly [number, number])[];
+  color: string;
+}
+
 const PALETTES = {
   gold: ["#f2c443", "#ffe08a", "#fff4cf", "#e3aa14", "#ffd166"],
-  silver: ["#e8edf3", "#c2cad5", "#ffffff", "#a9b2be", "#dbe7ff"],
-  bronze: ["#dc8f53", "#c97a3d", "#f0b27a", "#a95f2b", "#ffd0a1"],
+  // Level 1: golden and white.
+  bronze: ["#f2c443", "#ffe08a", "#ffffff", "#fff4cf", "#ffd166"],
+  // Level 2: blue and purple energy.
+  silver: ["#5b8cff", "#8a5cff", "#3fd0ff", "#c77dff", "#e6e0ff"],
 } as const;
 
 const pick = <T,>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)] as T;
@@ -76,27 +108,183 @@ function particle(partial: Partial<Particle> & Pick<Particle, "x" | "y" | "color
   };
 }
 
-/** Particles to launch at time `t` (seconds) for a celebration, on a w×h screen. */
-function emit(kind: Exclude<Kind, "finish">, t: number, dt: number, w: number, h: number) {
-  const out: Particle[] = [];
+interface Stage {
+  w: number;
+  h: number;
+  /** Where the medal is: bursts start there. */
+  ox: number;
+  oy: number;
+  /** Fewer particles on small screens (0.4–1). */
+  k: number;
+}
+
+/** A burst of `count` particles from the medal, in every direction. */
+function radial(
+  stage: Stage,
+  count: number,
+  speed: readonly [number, number],
+  make: (angle: number) => Partial<Particle> & Pick<Particle, "color">,
+): Particle[] {
+  return Array.from({ length: Math.round(count * stage.k) }, () => {
+    const angle = Math.random() * Math.PI * 2;
+    const velocity = between(speed[0], speed[1]);
+    return particle({
+      x: stage.ox,
+      y: stage.oy,
+      vx: Math.cos(angle) * velocity,
+      vy: Math.sin(angle) * velocity,
+      ...make(angle),
+    });
+  });
+}
+
+/** A jagged bolt from the medal outwards. */
+function bolt(stage: Stage, at: number, color: string): Bolt {
+  const angle = Math.random() * Math.PI * 2;
+  const length = between(110, 260) * Math.max(0.6, stage.k);
+  const points: [number, number][] = [[stage.ox, stage.oy]];
+  for (let step = 1; step <= 8; step += 1) {
+    const along = (length * step) / 8;
+    const jitter = step === 8 ? 0 : between(-18, 18);
+    points.push([
+      stage.ox + Math.cos(angle) * along - Math.sin(angle) * jitter,
+      stage.oy + Math.sin(angle) * along + Math.cos(angle) * jitter,
+    ]);
+  }
+  return { at, points, color };
+}
+
+/** Everything a celebration starts at time `t` (seconds), given the last step `dt`. */
+function emit(kind: Exclude<Kind, "finish">, t: number, dt: number, stage: Stage) {
+  const particles: Particle[] = [];
+  const waves: Wave[] = [];
+  const bolts: Bolt[] = [];
   const palette = PALETTES[kind];
+  const { w, h, k } = stage;
+  const reach = Math.min(w, h);
+  const once = (at: number) => t - dt < at && t >= at;
   const rate = (perSecond: number) => {
-    const expected = perSecond * dt;
+    const expected = perSecond * k * dt;
     return Math.floor(expected) + (Math.random() < expected % 1 ? 1 : 0);
   };
 
-  if (kind === "gold") {
-    // Rockets at set times, from across the bottom.
-    for (const [launch, xRatio] of [
-      [0.05, 0.25],
-      [0.45, 0.72],
-      [0.9, 0.48],
-      [1.4, 0.15],
-      [1.75, 0.85],
-      [2.3, 0.4],
+  if (kind === "bronze") {
+    // Level 1: one elegant burst, a glowing ring, then a few sparkles around the medal.
+    if (once(0)) {
+      waves.push({ at: 0, duration: 0.9, radius: reach * 0.28, width: 3, color: "#ffd166" });
+      particles.push(
+        ...radial(stage, 90, [160, 460], () => ({
+          ttl: between(0.8, 1.4),
+          size: between(1.8, 3.2),
+          color: pick(palette),
+          gravity: 50,
+          drag: 2,
+          glow: true,
+        })),
+        ...radial(stage, 18, [90, 260], () => ({
+          ttl: between(1, 1.6),
+          size: between(4, 7),
+          color: pick(["#ffffff", "#ffe08a"]),
+          shape: "star",
+          spin: between(-3, 3),
+          gravity: 30,
+          drag: 2.2,
+        })),
+      );
+    }
+    if (t > 0.15 && t < 1.5) {
+      for (let index = rate(26); index > 0; index -= 1) {
+        const angle = Math.random() * Math.PI * 2;
+        const distance = between(40, 170);
+        particles.push(
+          particle({
+            x: stage.ox + Math.cos(angle) * distance,
+            y: stage.oy + Math.sin(angle) * distance,
+            vy: -between(10, 40),
+            ttl: between(0.5, 0.9),
+            size: between(3, 5.5),
+            color: pick(["#ffffff", "#fff4cf", "#ffe08a"]),
+            shape: "star",
+            spin: between(-2, 2),
+            gravity: 0,
+            drag: 1,
+          }),
+        );
+      }
+    }
+  } else if (kind === "silver") {
+    // Level 2: energy waves one after another, lightning and electric sparks.
+    for (const [at, color] of [
+      [0, "#8a5cff"],
+      [0.16, "#3fd0ff"],
+      [0.34, "#c77dff"],
+      [0.7, "#5b8cff"],
     ] as const) {
-      if (t - dt < launch && t >= launch) {
-        out.push(
+      if (once(at)) {
+        waves.push({ at, duration: 1.1, radius: reach * 0.46, width: 5, color });
+      }
+    }
+    for (const at of [0.02, 0.14, 0.3, 0.48, 0.72, 1]) {
+      if (once(at)) {
+        for (let index = 0; index < 3; index += 1) {
+          bolts.push(bolt(stage, at, pick(["#8fd8ff", "#c7a6ff", "#ffffff"])));
+        }
+      }
+    }
+    if (once(0)) {
+      particles.push(
+        ...radial(stage, 160, [260, 680], () => ({
+          ttl: between(0.5, 1),
+          size: between(1.6, 2.8),
+          color: pick(palette),
+          gravity: 0,
+          drag: 2.4,
+          glow: true,
+          flicker: true,
+        })),
+      );
+    }
+    if (t > 0.2 && t < 1.7) {
+      for (let index = rate(45); index > 0; index -= 1) {
+        particles.push(
+          ...radial({ ...stage, k: 1 }, 1, [120, 340], () => ({
+            ttl: between(0.4, 0.8),
+            size: between(1.4, 2.4),
+            color: pick(palette),
+            gravity: 0,
+            drag: 2,
+            glow: true,
+            flicker: true,
+          })),
+        );
+      }
+    }
+  } else {
+    // Level 3: a golden flash and ring, fireworks, confetti, and glowing motes rising.
+    if (once(0)) {
+      waves.push({ at: 0, duration: 1, radius: reach * 0.36, width: 4, color: "#ffd166" });
+      particles.push(
+        ...radial(stage, 110, [200, 560], () => ({
+          ttl: between(0.9, 1.5),
+          size: between(2, 3.4),
+          color: pick(palette),
+          gravity: 80,
+          drag: 1.8,
+          glow: true,
+        })),
+      );
+    }
+    for (const [launch, xRatio] of [
+      [0.25, 0.22],
+      [0.6, 0.76],
+      [1, 0.5],
+      [1.45, 0.14],
+      [1.8, 0.86],
+      [2.3, 0.38],
+      [2.8, 0.64],
+    ] as const) {
+      if (once(launch)) {
+        particles.push(
           particle({
             x: w * xRatio,
             y: h + 10,
@@ -112,10 +300,9 @@ function emit(kind: Exclude<Kind, "finish">, t: number, dt: number, w: number, h
         );
       }
     }
-    // Confetti rain for the first two and a half seconds.
-    if (t < 2.5) {
+    if (t < 2.8) {
       for (let index = rate(70); index > 0; index -= 1) {
-        out.push(
+        particles.push(
           particle({
             x: between(0, w),
             y: -12,
@@ -123,7 +310,7 @@ function emit(kind: Exclude<Kind, "finish">, t: number, dt: number, w: number, h
             vy: between(60, 160),
             ttl: between(3, 4.5),
             size: between(5, 9),
-            color: pick(palette),
+            color: pick([...palette, "#ffffff", "#f0b27a"]),
             shape: "rect",
             spin: between(-8, 8),
             gravity: 120,
@@ -132,51 +319,26 @@ function emit(kind: Exclude<Kind, "finish">, t: number, dt: number, w: number, h
         );
       }
     }
-  } else if (kind === "silver") {
-    // Sparkles rising from the lower middle, twinkling as they go.
-    if (t < 1.8) {
-      for (let index = rate(55); index > 0; index -= 1) {
-        out.push(
+    if (t < 3.6) {
+      for (let index = rate(22); index > 0; index -= 1) {
+        particles.push(
           particle({
-            x: w / 2 + between(-w * 0.3, w * 0.3),
-            y: h * between(0.55, 0.85),
-            vx: between(-30, 30),
-            vy: -between(60, 170),
-            ttl: between(1.4, 2.4),
-            size: between(3, 7),
-            color: pick(palette),
-            shape: Math.random() < 0.6 ? "star" : "dot",
-            spin: between(-3, 3),
-            gravity: -20,
-            drag: 0.8,
+            x: between(0, w),
+            y: h + 6,
+            vx: between(-12, 12),
+            vy: -between(50, 110),
+            ttl: between(2.2, 3.4),
+            size: between(1.8, 3.6),
+            color: pick(["#ffe08a", "#fff4cf", "#f2c443"]),
+            gravity: -10,
+            drag: 0.3,
+            glow: true,
           }),
         );
       }
     }
-  } else if (t < 0.35) {
-    // Bronze: two confetti cannons, bottom left and bottom right, aimed inwards.
-    for (let index = rate(260); index > 0; index -= 1) {
-      const left = index % 2 === 0;
-      const angle = left ? between(-1.25, -0.75) : Math.PI + between(0.75, 1.25);
-      const speed = between(h * 0.75, h * 1.15);
-      out.push(
-        particle({
-          x: left ? 0 : w,
-          y: h * 0.92,
-          vx: Math.cos(angle) * speed,
-          vy: Math.sin(angle) * speed,
-          ttl: between(2.2, 3.2),
-          size: between(5, 9),
-          color: pick(palette),
-          shape: "rect",
-          spin: between(-10, 10),
-          gravity: 520,
-          drag: 1.4,
-        }),
-      );
-    }
   }
-  return out;
+  return { particles, waves, bolts };
 }
 
 function explode(rocket: Particle): Particle[] {
@@ -195,6 +357,7 @@ function explode(rocket: Particle): Particle[] {
       color: pick(palette),
       gravity: 160,
       drag: 1.6,
+      glow: true,
     });
   });
 }
@@ -210,39 +373,90 @@ function drawStar(context: CanvasRenderingContext2D, size: number) {
   context.fill();
 }
 
-/** Seconds each celebration runs (no new particles after this; the last ones fade out). */
-const DURATION = { gold: 4.6, silver: 3.6, bronze: 3.4 } as const;
+/** Seconds each celebration emits (the last particles then fade out). */
+const DURATION = { gold: 4.4, silver: 2.2, bronze: 1.6 } as const;
+/** The neon flash of level 2 and the golden flash of level 3. */
+const FLASH = { gold: ["255, 214, 102", 0.18], silver: ["138, 92, 255", 0.26] } as const;
+const BOLT_SECONDS = 0.14;
 
-function useParticles(kind: Kind | null, enabled: boolean) {
+function medalCentre(): { x: number; y: number } | null {
+  const medal = document.querySelector("[data-celebration-origin]");
+  if (!medal) return null;
+  const box = medal.getBoundingClientRect();
+  // Off screen: the burst starts from the top of the screen's middle instead.
+  if (box.bottom < 0 || box.top > window.innerHeight) return null;
+  return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+}
+
+/** Runs the celebration on the canvas; `onDone` when it has fully played or been skipped. */
+function useParticles(kind: Kind | null, enabled: boolean, onDone: () => void) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const done = useRef(onDone);
+  useLayoutEffect(() => {
+    done.current = onDone;
+  });
   useEffect(() => {
     const element = canvas.current;
     if (!element || !enabled || !kind || kind === "finish") return;
     const context = element.getContext("2d");
     if (!context) return;
     const ratio = Math.min(2, window.devicePixelRatio || 1);
-    let w = 0;
-    let h = 0;
+    const stage: Stage = { w: 0, h: 0, ox: 0, oy: 0, k: 1 };
     const resize = () => {
-      w = window.innerWidth;
-      h = window.innerHeight;
-      element.width = Math.round(w * ratio);
-      element.height = Math.round(h * ratio);
+      stage.w = window.innerWidth;
+      stage.h = window.innerHeight;
+      stage.k = Math.min(1, Math.max(0.4, (stage.w * stage.h) / (1440 * 900)));
+      const centre = medalCentre() ?? { x: stage.w / 2, y: stage.h * 0.3 };
+      stage.ox = centre.x;
+      stage.oy = centre.y;
+      element.width = Math.round(stage.w * ratio);
+      element.height = Math.round(stage.h * ratio);
       context.setTransform(ratio, 0, 0, ratio, 0, 0);
     };
     resize();
     window.addEventListener("resize", resize);
+    // The race was typed lower down the page: bring the medal into view for its moment.
+    document
+      .querySelector("[data-celebration-origin]")
+      ?.scrollIntoView({ behavior: "smooth", block: "center" });
 
     let particles: Particle[] = [];
+    let waves: Wave[] = [];
+    let bolts: Bolt[] = [];
     let frame = 0;
     let previous = performance.now();
-    const started = previous;
+    const opened = previous;
+    // The clock starts once the medal is on screen (or after a moment, whatever happens).
+    let started: number | null = null;
+    const stop = () => {
+      cancelAnimationFrame(frame);
+      context.clearRect(0, 0, stage.w, stage.h);
+      done.current();
+    };
     const step = (now: number) => {
       // A hidden tab pauses rAF; never simulate a huge jump when it comes back.
       const dt = Math.min(0.05, (now - previous) / 1000);
       previous = now;
+      // Follow the medal while the page scrolls to it: new bursts and rings start there.
+      const centre = medalCentre();
+      if (centre) {
+        stage.ox = centre.x;
+        stage.oy = centre.y;
+      }
+      if (started === null) {
+        if (!centre && now - opened < 800) {
+          frame = requestAnimationFrame(step);
+          return;
+        }
+        started = now;
+      }
       const t = (now - started) / 1000;
-      if (t < DURATION[kind]) particles.push(...emit(kind, t, dt, w, h));
+      if (t < DURATION[kind]) {
+        const born = emit(kind, t, dt, stage);
+        particles.push(...born.particles);
+        waves.push(...born.waves);
+        bolts.push(...born.bolts);
+      }
 
       const next: Particle[] = [];
       for (const item of particles) {
@@ -258,11 +472,58 @@ function useParticles(kind: Kind | null, enabled: boolean) {
         else if (item.burst) next.push(...explode(item));
       }
       particles = next;
+      waves = waves.filter((wave) => t - wave.at < wave.duration);
+      bolts = bolts.filter((line) => t - line.at < BOLT_SECONDS);
 
+      const { w, h, ox, oy } = stage;
       context.clearRect(0, 0, w, h);
+      // The flash: a soft light from the medal over the whole screen, gone in a moment.
+      if (kind !== "bronze" && t < 0.3) {
+        const [rgb, strength] = FLASH[kind];
+        const light = context.createRadialGradient(ox, oy, 0, ox, oy, Math.max(w, h) * 0.7);
+        light.addColorStop(0, `rgba(${rgb}, ${String(strength * (1 - t / 0.3))})`);
+        light.addColorStop(1, `rgba(${rgb}, 0)`);
+        context.fillStyle = light;
+        context.fillRect(0, 0, w, h);
+      }
+      context.globalCompositeOperation = "lighter";
+      for (const wave of waves) {
+        const progress = (t - wave.at) / wave.duration;
+        const eased = 1 - (1 - progress) ** 3;
+        const radius = 24 + eased * wave.radius;
+        context.strokeStyle = wave.color;
+        // A wide faint halo under a thin bright line: a glowing ring without blur filters.
+        for (const [width, alpha] of [
+          [wave.width * 4, 0.12],
+          [wave.width, 0.7],
+        ] as const) {
+          context.globalAlpha = alpha * (1 - progress);
+          context.lineWidth = width * (1 - progress * 0.6);
+          context.beginPath();
+          context.arc(ox, oy, radius, 0, Math.PI * 2);
+          context.stroke();
+        }
+      }
+      for (const line of bolts) {
+        const fade = 1 - (t - line.at) / BOLT_SECONDS;
+        context.lineJoin = "round";
+        for (const [width, color, alpha] of [
+          [6, line.color, 0.25],
+          [1.6, "#ffffff", 0.95],
+        ] as const) {
+          context.globalAlpha = alpha * fade;
+          context.strokeStyle = color;
+          context.lineWidth = width;
+          context.beginPath();
+          for (const [x, y] of line.points) context.lineTo(x, y);
+          context.stroke();
+        }
+      }
       for (const item of particles) {
-        const fade = Math.min(1, (item.ttl - item.life) / 0.6);
-        context.globalAlpha = Math.max(0, fade);
+        const fade = Math.max(0, Math.min(1, (item.ttl - item.life) / 0.6));
+        const flicker = item.flicker ? 0.45 + Math.random() * 0.55 : 1;
+        context.globalCompositeOperation = item.glow ? "lighter" : "source-over";
+        context.globalAlpha = fade * flicker;
         context.fillStyle = item.color;
         if (item.shape === "dot") {
           // Moving sparks leave a short streak.
@@ -289,18 +550,77 @@ function useParticles(kind: Kind | null, enabled: boolean) {
         context.restore();
       }
       context.globalAlpha = 1;
+      context.globalCompositeOperation = "source-over";
 
-      if (t < DURATION[kind] || particles.length > 0) frame = requestAnimationFrame(step);
-      else context.clearRect(0, 0, w, h);
+      if (t < DURATION[kind] || particles.length > 0 || waves.length > 0) {
+        frame = requestAnimationFrame(step);
+      } else stop();
     };
     frame = requestAnimationFrame(step);
+    window.addEventListener(SKIP_EVENT, stop);
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener("resize", resize);
-      context.clearRect(0, 0, w, h);
+      window.removeEventListener(SKIP_EVENT, stop);
+      context.clearRect(0, 0, stage.w, stage.h);
     };
   }, [kind, enabled]);
   return canvas;
+}
+
+/**
+ * A score that counts up from zero when the celebration plays (and jumps to its value when
+ * it is skipped). Without animation it is simply the value.
+ */
+export function CountUp({
+  value,
+  decimals = 0,
+  seconds,
+  animate,
+}: {
+  value: number;
+  decimals?: number;
+  seconds: number;
+  animate: boolean;
+}) {
+  const element = useRef<HTMLSpanElement>(null);
+  const text = (shown: number) => shown.toFixed(decimals);
+  useLayoutEffect(() => {
+    const node = element.current;
+    if (!node || !animate) return;
+    let frame = 0;
+    const started = performance.now();
+    const finish = () => {
+      cancelAnimationFrame(frame);
+      node.textContent = value.toFixed(decimals);
+    };
+    const tick = (now: number) => {
+      const progress = Math.min(1, (now - started) / (seconds * 1000));
+      const eased = 1 - (1 - progress) ** 3;
+      node.textContent = (value * eased).toFixed(decimals);
+      if (progress < 1) frame = requestAnimationFrame(tick);
+    };
+    node.textContent = (0).toFixed(decimals);
+    frame = requestAnimationFrame(tick);
+    window.addEventListener(SKIP_EVENT, finish);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener(SKIP_EVENT, finish);
+    };
+  }, [value, decimals, seconds, animate]);
+  return (
+    <span ref={element} className="tabular-nums">
+      {text(value)}
+    </span>
+  );
+}
+
+/** How long the scores count up on each level (a podium place), or null: no count. */
+export function countSeconds(place: number | null): number | null {
+  if (place === 1) return 1.8;
+  if (place === 2) return 1.3;
+  if (place === 3) return 1;
+  return null;
 }
 
 // --- Badges --------------------------------------------------------------------------------
@@ -404,54 +724,103 @@ function FinishRing({ place }: { place: number }) {
 }
 
 const REVEAL: Record<Kind, string> = {
+  // Level 3: the trophy drops in.
   gold: "animate-[tl-medal-drop_0.9s_cubic-bezier(0.22,1,0.36,1)_both]",
-  silver: "origin-top animate-[tl-medal-swing_1.1s_cubic-bezier(0.34,1.3,0.64,1)_both]",
+  // Level 2: the badge scales into view out of a blur.
+  silver: "animate-[cel-scale-in_0.9s_cubic-bezier(0.22,1,0.36,1)_both]",
+  // Level 1: the medal flips in.
   bronze: "animate-[tl-medal-flip_0.8s_cubic-bezier(0.22,1,0.36,1)_both]",
   finish: "animate-[tl-fade-up_0.5s_ease-out_both]",
+};
+
+/** The light behind each level's badge: a golden ring, a neon glow, rays of light. */
+const AURA: Partial<Record<Kind, string>> = {
+  bronze: "cel-aura cel-aura-ring",
+  silver: "cel-aura cel-aura-neon",
+  gold: "cel-aura cel-aura-rays",
 };
 
 /** The place badge in the results header, revealed in the place's own way. */
 export function PlaceBadge({ place, animate }: { place: number; animate: boolean }) {
   const kind = celebrationKind(place) ?? "finish";
+  const aura = animate ? AURA[kind] : undefined;
   return (
-    <span
-      data-celebrate=""
-      className={cx(
-        "relative inline-flex size-16 shrink-0 overflow-hidden sm:size-[4.5rem]",
-        kind === "gold" && "rounded-2xl",
-        animate && REVEAL[kind],
-      )}
-    >
-      {kind === "gold" ? (
-        <Trophy />
-      ) : kind === "finish" ? (
-        <FinishRing place={place} />
-      ) : (
-        <Medal tone={kind} place={place} />
-      )}
-      {animate && kind !== "finish" && (
-        // A shine sweeps across the trophy or medal once it has landed.
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 left-0 w-1/3 animate-[tl-shine_0.9s_ease-in-out_0.8s_both] bg-gradient-to-r from-transparent via-white/70 to-transparent"
-        />
-      )}
+    // The celebration's particles start from here (`data-celebration-origin`).
+    // Its own stacking layer: the light behind the badge stays above the header's colour.
+    <span data-celebration-origin="" className="relative isolate inline-flex shrink-0">
+      {aura && <span aria-hidden="true" className={aura} />}
+      <span
+        data-celebrate=""
+        className={cx(
+          "relative inline-flex size-16 overflow-hidden sm:size-[4.5rem]",
+          kind === "gold" && "rounded-2xl",
+          kind === "silver" && animate && "cel-neon",
+          animate && REVEAL[kind],
+        )}
+      >
+        {kind === "gold" ? (
+          <Trophy />
+        ) : kind === "finish" ? (
+          <FinishRing place={place} />
+        ) : (
+          <Medal tone={kind} place={place} />
+        )}
+        {animate && kind !== "finish" && (
+          // A shine sweeps across the trophy or medal once it has landed.
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 left-0 w-1/3 animate-[tl-shine_0.9s_ease-in-out_0.8s_both] bg-gradient-to-r from-transparent via-white/70 to-transparent"
+          />
+        )}
+      </span>
     </span>
   );
 }
 
-/** The particles layer: fixed over the page, never catching clicks. */
+/**
+ * The particles layer: fixed over the page, never catching clicks, with a Skip button (and
+ * Esc) while it plays. It plays once per result.
+ */
 export function CelebrationCanvas({ place, enabled }: { place: number | null; enabled: boolean }) {
   const kind = celebrationKind(place);
-  const canvas = useParticles(kind, enabled);
-  if (!enabled || !kind || kind === "finish") return null;
+  const plays = enabled && kind !== null && kind !== "finish";
+  const [playing, setPlaying] = useState(plays);
+  useEffect(() => {
+    // A new celebration: the last one's skip no longer applies.
+    if (plays) document.documentElement.removeAttribute("data-cel-skipped");
+  }, [plays]);
+  const canvas = useParticles(kind, enabled, () => {
+    setPlaying(false);
+  });
+  useEffect(() => {
+    if (!playing) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") skipCelebration();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [playing]);
+  if (!plays) return null;
   return (
-    <canvas
-      ref={canvas}
-      aria-hidden="true"
-      data-testid="finish-celebration"
-      data-kind={kind}
-      className="pointer-events-none fixed inset-0 z-50 size-full"
-    />
+    <>
+      <canvas
+        ref={canvas}
+        aria-hidden="true"
+        data-testid="finish-celebration"
+        data-kind={kind}
+        className="pointer-events-none fixed inset-0 z-50 size-full"
+      />
+      {playing && (
+        <button
+          type="button"
+          onClick={skipCelebration}
+          className="fixed right-4 bottom-4 z-[51] rounded-full border border-border bg-surface/85 px-3 py-1.5 text-xs font-medium text-fg-muted shadow-lg backdrop-blur hover:text-fg sm:right-6 sm:bottom-6"
+        >
+          Skip animation <kbd className="ms-1 font-mono text-[10px] opacity-70">Esc</kbd>
+        </button>
+      )}
+    </>
   );
 }

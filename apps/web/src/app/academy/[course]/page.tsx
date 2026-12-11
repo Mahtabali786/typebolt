@@ -20,7 +20,7 @@ export default async function CoursePage({ params }: PageProps<"/academy/[course
   return (
     <>
       <SiteHeader />
-      <main className="mx-auto w-full max-w-4xl px-6 pt-8 pb-24">
+      <main className="mx-auto w-full max-w-page px-4 pt-8 pb-24 sm:px-6 lg:px-8">
         <CourseOutline slug={course} />
       </main>
     </>

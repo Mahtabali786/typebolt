@@ -79,7 +79,8 @@ export function TypingStage({
         className,
       )}
     >
-      {pattern && <PatternBackdrop pattern={pattern} page={bare} />}
+      {/* On the test's own page the app-wide layer (ChosenPattern) already draws it. */}
+      {pattern && !bare && <PatternBackdrop pattern={pattern} page={false} />}
       <BackgroundEffect
         effect={display.backgroundEffect}
         motion={display.motion}

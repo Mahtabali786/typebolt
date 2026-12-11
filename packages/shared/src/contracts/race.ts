@@ -51,7 +51,10 @@ export const RACE_LIMITS = {
    * is in, so others can still join (rooms the host created wait for the host instead).
    */
   quickJoinWindowMs: 12_000,
-  /** A Quick Join room nobody else has joined after this long is filled with bots. */
+  /**
+   * A Quick Join room nobody else has joined gets its first bot after about this long (a
+   * random 60–140% of it); 1 to 6 bots in all, the rest dropping in during the countdown.
+   */
   botFillMs: 6_000,
   /** A racer who types nothing for this long during a race is removed (result not saved). */
   inactiveMs: 25_000,

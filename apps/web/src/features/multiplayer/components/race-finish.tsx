@@ -2,7 +2,7 @@
 
 import { LANGUAGES, type RacePlayer, type RoomState } from "@typinglab/shared";
 import Link from "next/link";
-import { useMemo, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { Avatar } from "@/components/ui/avatar";
 import { useAuth } from "@/features/auth/api";
@@ -16,7 +16,7 @@ import { useMotion } from "@/features/typing/lib/motion";
 import { cx } from "@/lib/cx";
 import { useAppearanceStore } from "@/stores/appearance-store";
 
-import { CelebrationCanvas, PlaceBadge } from "./finish-celebration";
+import { CelebrationCanvas, CountUp, countSeconds, PlaceBadge } from "./finish-celebration";
 import { SpeedChart } from "./speed-chart";
 
 import {
@@ -198,13 +198,29 @@ export type FinishAction =
  * rival, the podium, the full ranking with badges, and achievements the race unlocked.
  * Every number comes from the server's scored submissions and replayed keystrokes.
  */
+/** Races whose finish was celebrated: the results are rebuilt when the race ends, once. */
+const celebrated = new Set<string>();
+
 export function RaceFinish({ room, me, title, actions, error }: RaceFinishProps) {
   const { user } = useAuth();
   // Results show as soon as the player is through; the others may still be racing.
   const live = room.state !== "FINISHED";
   const { preferences } = useTypingPreferences();
   const motion = useMotion(preferences.display);
+  const placeKey = `${room.code}:${String(room.players.find((p) => p.username === me)?.place)}`;
+  // Celebrate a place once: not again when the results are shown anew for the same race.
+  const [fresh] = useState(() => !celebrated.has(placeKey));
+  useEffect(() => {
+    celebrated.add(placeKey);
+  }, [placeKey]);
   const raceEffects = useAppearanceStore((state) => state.appearance.raceEffects);
+  const experience = useAppearanceStore((state) => state.appearance.mode);
+  const lowPower = useAppearanceStore((state) => state.lowPower);
+  // The podium celebrations play by default: not in Focus mode or on a low-powered device,
+  // and a hand-tuned setup keeps them only with Victory confetti on (Settings → Race).
+  const celebrations =
+    !lowPower &&
+    (experience === "custom" ? raceEffects.includes("victory-confetti") : experience !== "focus");
   const racing = useMemo(
     () =>
       live
@@ -235,6 +251,8 @@ export function RaceFinish({ room, me, title, actions, error }: RaceFinishProps)
     (player) =>
       player.username !== me && player.trace && player.place === (mine?.place === 1 ? 2 : 1),
   );
+  // The podium places' scores count up with their celebration (not with motion off).
+  const counting = motion && fresh && mine?.result ? countSeconds(mine.place) : null;
   const guestSave = user?.isGuest === true && mine?.result !== undefined && mine.result !== null;
 
   return (
@@ -250,11 +268,7 @@ export function RaceFinish({ room, me, title, actions, error }: RaceFinishProps)
     >
       <CelebrationCanvas
         place={mine?.result ? mine.place : null}
-        enabled={
-          motion !== null &&
-          preferences.display.particleEffects &&
-          raceEffects.includes("victory-confetti")
-        }
+        enabled={motion !== null && fresh && celebrations}
       />
       <div
         className={cx(
@@ -264,7 +278,7 @@ export function RaceFinish({ room, me, title, actions, error }: RaceFinishProps)
       >
         <div className="flex items-center gap-4">
           {mine?.place ? (
-            <PlaceBadge place={mine.place} animate={motion !== null} />
+            <PlaceBadge place={mine.place} animate={motion !== null && fresh} />
           ) : (
             <span className="text-5xl font-black tracking-tight text-fg-muted">–</span>
           )}
@@ -335,8 +349,28 @@ export function RaceFinish({ room, me, title, actions, error }: RaceFinishProps)
 
       {mine?.result && (
         <div className="grid grid-cols-2 divide-x divide-y divide-border border-y border-border sm:grid-cols-5 sm:divide-y-0">
-          <Stat label="Speed" value={Math.round(mine.result.wpm)} unit="wpm" />
-          <Stat label="Accuracy" value={mine.result.accuracy.toFixed(0)} unit="%" />
+          <Stat
+            label="Speed"
+            value={
+              <CountUp
+                value={Math.round(mine.result.wpm)}
+                seconds={counting ?? 0}
+                animate={counting !== null}
+              />
+            }
+            unit="wpm"
+          />
+          <Stat
+            label="Accuracy"
+            value={
+              <CountUp
+                value={Math.round(mine.result.accuracy)}
+                seconds={counting ?? 0}
+                animate={counting !== null}
+              />
+            }
+            unit="%"
+          />
           <Stat label="Time" value={seconds(mine.result.durationMs)} unit="s" />
           <Stat label="Races" value={mine.races ?? "–"} />
           <Stat

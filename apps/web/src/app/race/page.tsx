@@ -12,7 +12,7 @@ export default function RacePage() {
   return (
     <>
       <SiteHeader />
-      <main className="w-full px-4 pt-10 pb-24 sm:px-6">
+      <main className="mx-auto w-full max-w-page px-4 pt-10 pb-24 sm:px-6 lg:px-8">
         <RaceLobby />
       </main>
     </>

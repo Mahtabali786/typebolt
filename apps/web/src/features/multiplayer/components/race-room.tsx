@@ -45,7 +45,7 @@ import {
 import { RaceFinish, type FinishAction } from "./race-finish";
 import { RaceDisplaySettings } from "./race-display-settings";
 import { useRacerCursors } from "../lib/view-prefs";
-import { RaceTrack } from "./race-track";
+import { RaceTrack, RaceViewControls } from "./race-track";
 import { ServerUpdateNotice } from "./server-update-notice";
 import { RoomSettings } from "./room-settings";
 import { PartySearch } from "./party-search";
@@ -435,6 +435,7 @@ export function RaceRoomView({ code }: { code: string }) {
   const present = room.players.filter((player) => player.outcome !== "LEFT");
   const seated = room.players.filter((player) => player.outcome !== "LEFT").length;
 
+  const onTrack = phase.kind === "countdown" || phase.kind === "racing";
   const statusText =
     phase.kind === "lobby"
       ? lobbyStatus(room, me)
@@ -505,10 +506,22 @@ export function RaceRoomView({ code }: { code: string }) {
           Back to lobby
         </button>
       </div>
+      {/* While counting down and racing the track below says it all: the status row steps
+          aside (still announced), so the text sits higher on the screen. */}
+      {onTrack && (
+        <p role="status" aria-live="polite" className="sr-only">
+          {statusText}
+          {phase.kind === "countdown" &&
+            `: starts in ${String(countdownSeconds(phase.remainingMs))} seconds`}
+        </p>
+      )}
       <div
-        role="status"
-        aria-live="polite"
-        className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm"
+        role={onTrack ? undefined : "status"}
+        aria-live={onTrack ? undefined : "polite"}
+        className={cx(
+          "flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm",
+          onTrack && "hidden",
+        )}
       >
         <span className="flex flex-wrap items-center gap-3">
           <PlayerStack players={present} me={me} />
@@ -534,7 +547,7 @@ export function RaceRoomView({ code }: { code: string }) {
           {phase.kind === "lobby" && room.visibility !== "MATCH" && (
             <Chip>
               {room.quickJoin && room.players.every((player) => !player.virtual) && seated === 1
-                ? `Nobody else yet: bots join in ${String(Math.round(RACE_LIMITS.botFillMs / 1000))} s`
+                ? "Waiting for players…"
                 : room.startMode === "host"
                   ? "Starts on its own when the room is full"
                   : `Starts ${String(Math.round(RACE_LIMITS.quickJoinWindowMs / 1000))} s after the 2nd player joins`}
@@ -568,7 +581,7 @@ export function RaceRoomView({ code }: { code: string }) {
       {phase.kind === "lobby" && user && !user.isGuest && (
         <PartySearch socket={socket} room={room} isHost={isHost} me={me} />
       )}
-      <div aria-hidden="true" className="h-px w-full bg-border" />
+      {!onTrack && <div aria-hidden="true" className="h-px w-full bg-border" />}
     </div>
   );
 
@@ -673,13 +686,38 @@ export function RaceRoomView({ code }: { code: string }) {
     );
   }
 
-  // Countdown or racing.
+  // Countdown or racing. While the clock counts down, the players and the start bar hold the
+  // track's place; when it ends, the track takes over. The track keeps its space all along
+  // (just unseen), so the text never moves when the race starts.
+  const startRow = (
+    <div className="flex flex-wrap items-center gap-3 text-sm">
+      <PlayerStack players={present} me={me} />
+      <span>
+        <span className="font-semibold tabular-nums">{seated}</span>
+        <span className="text-fg-muted tabular-nums">/{room.maxPlayers}</span>
+        <span className="text-fg-muted"> · </span>
+        <span className="font-semibold">{statusText}</span>
+      </span>
+      {phase.kind === "countdown" && <StartProgress room={room} now={now} />}
+    </div>
+  );
   const players = (
     <RaceTrack
       players={room.players}
       me={me}
       racing={phase.kind === "racing"}
       controls={trackControls}
+      live
+    />
+  );
+  // While typing, the view controls sit at the end of the race's own stats row instead.
+  const typingTrack = (
+    <RaceTrack
+      players={room.players}
+      me={me}
+      racing={phase.kind === "racing"}
+      live
+      controlsElsewhere
     />
   );
   // Through while others still race: the results so far, with the race going on below.
@@ -726,10 +764,21 @@ export function RaceRoomView({ code }: { code: string }) {
         key={assignment.attemptId}
         test={assignment}
         header={header}
+        dense
+        statsExtra={<RaceViewControls extra={trackControls} />}
         banner={
           <div className="flex flex-col gap-4">
             {countdown}
-            {players}
+            {phase.kind === "countdown" ? (
+              <div className="relative">
+                <div className="invisible" aria-hidden="true">
+                  {typingTrack}
+                </div>
+                <div className="absolute inset-0 flex items-center">{startRow}</div>
+              </div>
+            ) : (
+              typingTrack
+            )}
             {knockedOut && (
               <Alert tone="info">
                 You&apos;re knocked out: you were furthest behind. Watch who survives.

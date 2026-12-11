@@ -279,6 +279,7 @@ function ContestRunner({
       onNext={next}
       nextLabel={starting ? "Preparing…" : "Try again"}
       inputLabel="Type the competition text shown"
+      dense
       header={
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>

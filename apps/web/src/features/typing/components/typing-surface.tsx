@@ -315,10 +315,13 @@ export function TypingSurface({
     };
   }, [fxMode]);
 
-  // Render a window of words that advances in steps, so long timed tests stay fast.
-  const start = isCode
-    ? 0
-    : Math.max(0, Math.floor((cursor.word - 20) / WINDOW_STEP) * WINDOW_STEP);
+  // Render a window of words that advances in steps, so long timed tests stay fast. It only
+  // ever starts at the first word of a line: cutting mid-line would re-wrap every line after
+  // it, and the whole text would visibly jump once (see the effect that advances it).
+  const [windowStart, setWindowStart] = useState(0);
+  // A new text (the caret back before the window): start from its beginning again.
+  if (cursor.word < windowStart) setWindowStart(0);
+  const start = isCode || cursor.word < windowStart ? 0 : windowStart;
   const words = isCode ? snapshot.words : snapshot.words.slice(start, start + WINDOW);
 
   // Where each word starts in typed characters (a word plus its separator), so another
@@ -335,6 +338,8 @@ export function TypingSurface({
     return starts;
   }, [snapshot.words]);
   const ghostRefs = useRef(new Map<string, HTMLDivElement>());
+  /** Each racer's "behind" (↑) and "ahead" (↓) chips, for a caret outside the visible lines. */
+  const edgeRefs = useRef(new Map<string, HTMLSpanElement>());
 
   // The text reflows without a keystroke when the box resizes (window, phone rotation, a
   // scrollbar appearing) or a web font finishes loading. Each reflow moves every character,
@@ -545,6 +550,27 @@ export function TypingSurface({
           if (index > moved.fxAt) glides.current.set(key, { ...moved, fxAt: index });
           placed.push({ element, key, box, x });
         }
+        // Where each caret is against the visible lines: above them (behind, on a line
+        // already scrolled away), inside, or below them (ahead).
+        const viewTop = scroll.current.offset;
+        const viewBottom = viewTop + (surface.current?.clientHeight ?? 0);
+        const firstAt = Number(root.querySelector<HTMLElement>("[data-at]")?.dataset.at ?? 0);
+        for (const { key, box } of placed) {
+          const index = Math.floor(glides.current.get(key)?.shown ?? 0);
+          const side = box
+            ? box.y + box.height / 2 < viewTop
+              ? "up"
+              : box.y + box.height / 2 > viewBottom
+                ? "down"
+                : null
+            : index < firstAt
+              ? "up"
+              : "down";
+          for (const edge of ["up", "down"] as const) {
+            const chip = edgeRefs.current.get(`${key}:${edge}`);
+            if (chip) chip.style.display = side === edge ? "" : "none";
+          }
+        }
         for (const { element, key, box, x } of placed) {
           if (!box) {
             element.style.visibility = "hidden";
@@ -566,14 +592,36 @@ export function TypingSurface({
     };
   }, [racing, motion, rtl, look.rivalEffects, fxSettings, fxMode]);
 
-  // Scroll so the current line is the second visible one (the first with only two lines).
+  // Advance the window once the caret is well past its start, to the first word of a line
+  // at least 20 words back: the lines from there on keep their breaks, so nothing moves.
+  useLayoutEffect(() => {
+    if (isCode) return;
+    if (cursor.word - start < 20 + WINDOW_STEP) return;
+    const root = inner.current;
+    if (!root) return;
+    let lineTop = -Infinity;
+    let best = start;
+    for (const element of root.querySelectorAll<HTMLElement>("[data-w]")) {
+      const index = Number(element.dataset.w);
+      if (index > cursor.word - 20) break;
+      if (element.offsetTop > lineTop + 1) {
+        lineTop = element.offsetTop;
+        best = index;
+      }
+    }
+    if (best > start) setWindowStart(best);
+  }, [cursor.word, start, isCode]);
+
+  // Scroll so the current line is always the top one: finished lines go out of view, and
+  // only the line being typed and the ones still to come are shown.
   useLayoutEffect(() => {
     const element = inner.current;
     if (isCode || !element) return;
-    const lineHeight = parseFloat(getComputedStyle(element).lineHeight);
+    const lineHeight = parseFloat(getComputedStyle(element).lineHeight) || 1;
     const word = currentWord.current;
     const top = word ? (layoutBox(word, element)?.y ?? 0) : scroll.current.offset;
-    const offset = Math.max(0, top - (look.visibleLines > 2 ? lineHeight : 0));
+    // Whole lines: a word sits a little below the top of its line box.
+    const offset = Math.max(0, Math.floor((top + lineHeight / 3) / lineHeight) * lineHeight);
     const windowMoved = scroll.current.start !== start;
     scroll.current.start = start;
     if (windowMoved) snapNext.current = true;
@@ -926,6 +974,7 @@ export function TypingSurface({
     const element = (
       <Word
         key={index}
+        index={index}
         word={word}
         current={isCurrent}
         currentRef={currentWord}
@@ -1040,14 +1089,12 @@ export function TypingSurface({
                 else ghostRefs.current.delete(ghost.key);
               }}
               aria-hidden="true"
-              className="pointer-events-none invisible absolute top-0 left-0 w-[2px] rounded-full opacity-80"
-              style={{
-                background: ghost.color ?? "var(--tl-fg-subtle)",
-                boxShadow: `0 0 6px ${ghost.color ?? "transparent"}`,
-              }}
+              // Light: other racers' carets are a hint beside the text, never on par with yours.
+              className="pointer-events-none invisible absolute top-0 left-0 w-[2px] rounded-full opacity-40"
+              style={{ background: ghost.color ?? "var(--tl-fg-subtle)" }}
             >
               <span
-                className="absolute top-full left-0 mt-px rounded-sm px-1 font-sans text-[10px] leading-tight font-medium whitespace-nowrap text-white"
+                className="absolute top-full left-0 mt-px rounded-sm px-1 font-sans text-[10px] leading-tight font-medium whitespace-nowrap text-white opacity-90"
                 style={{ background: ghost.color ?? "var(--tl-fg-muted)" }}
               >
                 {ghost.label}
@@ -1057,6 +1104,36 @@ export function TypingSurface({
           {wordNodes}
         </div>
       </div>
+      {ghosts && ghosts.length > 0 && !isCode && (
+        <>
+          {(["up", "down"] as const).map((edge) => (
+            <div
+              key={edge}
+              aria-hidden="true"
+              className={cx(
+                "pointer-events-none absolute end-0 z-10 flex gap-1",
+                edge === "up" ? "-top-5" : "-bottom-5",
+              )}
+            >
+              {ghosts.map((ghost) => (
+                <span
+                  key={ghost.key}
+                  ref={(element) => {
+                    const id = `${ghost.key}:${edge}`;
+                    if (element) edgeRefs.current.set(id, element);
+                    else edgeRefs.current.delete(id);
+                  }}
+                  title={edge === "up" ? `${ghost.label} is behind` : `${ghost.label} is ahead`}
+                  className="rounded-full px-1.5 font-sans text-[10px] leading-4 font-medium whitespace-nowrap text-white opacity-60"
+                  style={{ display: "none", background: ghost.color ?? "var(--tl-fg-muted)" }}
+                >
+                  {edge === "up" ? "↑" : "↓"} {ghost.label}
+                </span>
+              ))}
+            </div>
+          ))}
+        </>
+      )}
       {fxMode !== "off" && (
         // Effects may fly past the text's edges: the canvas reaches beyond them.
         <canvas
@@ -1070,6 +1147,8 @@ export function TypingSurface({
 }
 
 interface WordProps {
+  /** The word's index in the whole text (`data-w`: where lines start, for the window). */
+  index: number;
   word: EngineSnapshot["words"][number];
   current: boolean;
   currentRef: RefObject<HTMLSpanElement | null>;
@@ -1089,6 +1168,7 @@ interface WordProps {
 }
 
 const Word = memo(function Word({
+  index,
   word,
   current,
   currentRef,
@@ -1121,7 +1201,7 @@ const Word = memo(function Word({
 
   // A word keeps the space after it: a line can't start with a space that didn't fit.
   return (
-    <span className={word.separator === " " ? "whitespace-nowrap" : undefined}>
+    <span data-w={index} className={word.separator === " " ? "whitespace-nowrap" : undefined}>
       {isCode && word.indent && <span aria-hidden="true">{word.indent}</span>}
       <span
         ref={current ? currentRef : undefined}

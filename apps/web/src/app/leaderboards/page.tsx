@@ -13,7 +13,7 @@ export default function LeaderboardsPage() {
   return (
     <>
       <SiteHeader />
-      <main className="mx-auto w-full max-w-5xl px-6 pt-10 pb-24">
+      <main className="mx-auto w-full max-w-page px-4 pt-10 pb-24 sm:px-6 lg:px-8">
         <header className="mb-8">
           <p className="text-xs font-semibold tracking-[0.18em] text-accent uppercase">Rankings</p>
           <h1 className="mt-1 text-3xl font-bold tracking-tight sm:text-4xl">Leaderboards</h1>

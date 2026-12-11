@@ -375,7 +375,7 @@ export function TypingTest({
 
   return (
     <TypingStage display={look} motion={motion} bare={page}>
-      <div ref={layout} className="flex flex-col gap-5">
+      <div ref={layout} className="flex flex-col gap-4">
         <div className="transition-opacity duration-300 focus-within:opacity-100 hover:opacity-100 typing:opacity-0">
           <TestToolbar
             setup={built.setup}

@@ -10,7 +10,7 @@ export default async function TournamentPage({ params }: PageProps<"/tournaments
   return (
     <>
       <SiteHeader />
-      <main className="mx-auto w-full max-w-page px-6 pt-8 pb-24">
+      <main className="mx-auto w-full max-w-page px-4 pt-8 pb-24 sm:px-6 lg:px-8">
         <TournamentView slug={slug.toLowerCase()} />
       </main>
     </>

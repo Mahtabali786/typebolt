@@ -2536,6 +2536,31 @@
     @apply outline-2 outline-offset-2 outline-accent;
   }
 
+  /* Everything clickable shows the hand (Tailwind v4 leaves buttons on the arrow); disabled
+     controls show that they can't be used. */
+  button,
+  [role="button"],
+  [role="tab"],
+  [role="option"],
+  [role="menuitem"],
+  [role="switch"],
+  [role="radio"],
+  [role="checkbox"],
+  summary,
+  select,
+  label:has(> input[type="checkbox"], > input[type="radio"]),
+  input[type="checkbox"],
+  input[type="radio"],
+  input[type="range"],
+  input[type="color"],
+  input[type="file"] {
+    cursor: pointer;
+  }
+  :is(button, select, input):disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+
   /*
    * Scrollbars everywhere: thin, light and in the theme's own muted ink, on a clear track.
    * Chromium and Safari take the ::-webkit-scrollbar rules (which allow a narrower bar than
@@ -2710,5 +2735,132 @@ html:not([data-signed-in]) .tl-when-signed-in {
   }
   50% {
     opacity: 0;
+  }
+}
+
+/* ---- Finish celebrations: the light behind each level's badge (see finish-celebration). */
+.cel-aura {
+  position: absolute;
+  inset: -45%;
+  border-radius: 9999px;
+  pointer-events: none;
+  z-index: -1;
+}
+/* Level 1: a golden ring that swells and fades. */
+.cel-aura-ring {
+  border: 3px solid color-mix(in srgb, #ffd166 80%, transparent);
+  box-shadow:
+    0 0 18px color-mix(in srgb, #ffd166 60%, transparent),
+    inset 0 0 18px color-mix(in srgb, #ffd166 40%, transparent);
+  animation: cel-ring 1.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+/* Level 2: a neon glow that pulses twice and settles. */
+.cel-aura-neon {
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, #8a5cff 55%, transparent),
+    color-mix(in srgb, #3fd0ff 25%, transparent) 55%,
+    transparent
+  );
+  animation: cel-neon 2.2s ease-out both;
+}
+.cel-neon {
+  filter: drop-shadow(0 0 6px #8a5cff) drop-shadow(0 0 14px #3fd0ff);
+  animation-fill-mode: both;
+}
+/* Level 3: slow golden rays of light turning behind the trophy. */
+.cel-aura-rays {
+  inset: -90%;
+  background: repeating-conic-gradient(
+    from 0deg,
+    color-mix(in srgb, #ffd166 38%, transparent) 0deg 9deg,
+    transparent 9deg 24deg
+  );
+  mask-image: radial-gradient(closest-side, #000 25%, transparent 75%);
+  animation:
+    cel-rays-spin 9s linear 1,
+    cel-rays-in 6s ease-out both;
+}
+@keyframes cel-scale-in {
+  0% {
+    transform: scale(0.3);
+    opacity: 0;
+    filter: blur(8px);
+  }
+  60% {
+    transform: scale(1.12);
+    opacity: 1;
+    filter: blur(0) drop-shadow(0 0 6px #8a5cff) drop-shadow(0 0 14px #3fd0ff);
+  }
+  100% {
+    transform: scale(1);
+    filter: drop-shadow(0 0 4px #8a5cff) drop-shadow(0 0 8px #3fd0ff);
+  }
+}
+@keyframes cel-ring {
+  0% {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+  35% {
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1.35);
+    opacity: 0;
+  }
+}
+@keyframes cel-neon {
+  0% {
+    transform: scale(0.5);
+    opacity: 0;
+  }
+  20% {
+    transform: scale(1.1);
+    opacity: 1;
+  }
+  40% {
+    opacity: 0.55;
+  }
+  55% {
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 0.35;
+  }
+}
+@keyframes cel-rays-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+@keyframes cel-rays-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  20% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  70% {
+    opacity: 0.7;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+/* Skipped: the lights go at once. */
+[data-cel-skipped] .cel-aura {
+  display: none;
+}
+[data-still] .cel-aura,
+html[data-page-hidden] .cel-aura {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cel-aura {
+    display: none;
   }
 }

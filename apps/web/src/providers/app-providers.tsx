@@ -7,6 +7,7 @@ import { createQueryClient } from "@/lib/query-client";
 
 import { AppearanceLayer } from "@/features/appearance/components/appearance-layer";
 import { AppearanceSync } from "@/features/appearance/components/appearance-sync";
+import { ChosenPattern } from "@/features/appearance/components/chosen-pattern";
 import { ChosenThemeSync } from "@/features/appearance/components/chosen-theme-sync";
 
 import { AuthProvider } from "./auth-provider";
@@ -24,6 +25,8 @@ export function AppProviders({ children }: { children: ReactNode }) {
         <AppearanceSync />
         {/* The theme chosen in the settings, applied to every page. */}
         <ChosenThemeSync />
+        {/* And its background pattern, behind every page. */}
+        <ChosenPattern />
         <AppearanceLayer />
         {children}
       </AuthProvider>

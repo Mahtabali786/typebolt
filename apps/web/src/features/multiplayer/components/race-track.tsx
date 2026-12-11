@@ -21,7 +21,7 @@ import { RaceCharacterFigure, type CharacterPose } from "./race-character";
 const MODES: readonly { value: TrackMode; label: string }[] = [
   { value: "auto", label: "Auto" },
   { value: "lanes", label: "Lanes" },
-  { value: "compact", label: "Text only" },
+  { value: "compact", label: "Compact" },
 ];
 /** Auto shows lanes up to this many racers on a wide screen, and one shared bar beyond it. */
 const AUTO_LANES_MAX = 8;
@@ -82,11 +82,14 @@ function poseOf(player: RacePlayer, racing: boolean): CharacterPose {
 
 function Lane({
   player,
+  place,
   me,
   racing,
   look,
 }: {
   player: RacePlayer;
+  /** Live place, shown from the start (see `placeOf`). */
+  place: number;
   me: boolean;
   racing: boolean;
   look: TrackLook;
@@ -119,7 +122,7 @@ function Lane({
           me ? "text-accent" : "text-fg-muted",
         )}
       >
-        {racing && player.position ? ordinal(player.position) : "–"}
+        {racing && !left ? ordinal(place) : "–"}
       </span>
       <span className="flex min-w-0 items-center gap-2 leading-tight">
         <span className="size-2.5 shrink-0 rounded-full" style={{ background: color }} />
@@ -134,7 +137,8 @@ function Lane({
               {me ? "You" : player.displayName}
             </span>
             {player.guest && <GuestBadge />}
-            {player.virtual && <VirtualBadge virtual={player.virtual} />}
+            {/* Bots race like anyone else; only a ghost (a past run) is marked. */}
+            {player.virtual?.kind === "ghost" && <VirtualBadge virtual={player.virtual} />}
             {!player.connected && !left && !player.result && (
               <span
                 className="size-1.5 shrink-0 animate-pulse rounded-full bg-warning"
@@ -258,14 +262,19 @@ function Lane({
 function CompactMarker({
   player,
   me,
+  leader,
   racing,
   look,
 }: {
   player: RacePlayer;
   me: boolean;
+  /** In the lead: wears a crown. */
+  leader: boolean;
   racing: boolean;
   look: TrackLook;
 }) {
+  const color = me ? "var(--tl-accent)" : playerColor(player.displayName);
+  const moving = racing && !player.finished && player.outcome !== "LEFT" && player.wpm > 0;
   const glide = useRacerGlide<HTMLSpanElement>(
     clamp(player.progress),
     racing,
@@ -279,7 +288,23 @@ function CompactMarker({
       className={cx("@container absolute inset-x-1 bottom-0.5", me && "z-10")}
       style={{ "--p": clamp(player.progress) } as CSSProperties}
     >
-      <span className="block w-fit will-change-transform" style={{ transform: travel("2rem") }}>
+      <span
+        className="relative block w-fit will-change-transform"
+        style={{ transform: travel("2rem") }}
+      >
+        {/* A streak behind the racer, longer the faster they type. */}
+        {moving && !look.still && (
+          <span
+            className="rt-streak"
+            style={
+              {
+                "--c": color,
+                width: `${String(Math.min(72, 12 + player.wpm * 0.5))}px`,
+              } as CSSProperties
+            }
+          />
+        )}
+        {leader && <span className="rt-crown">👑</span>}
         <RaceCharacterFigure
           character={me ? look.display.raceCharacter : player.character}
           skin={me ? look.display.raceSkin : player.skin}
@@ -288,11 +313,30 @@ function CompactMarker({
           pose={poseOf(player, racing)}
           wpm={player.wpm}
           animation={look.still ? "minimal" : look.display.raceAnimation}
-          size={me ? 2 : 1.75}
+          dust={look.display.raceDust && look.display.particleEffects}
+          speedLines={look.display.raceSpeedLines}
+          size={me ? 2.25 : 2}
           className={cx(me && "drop-shadow-[0_0_6px_var(--tl-accent)]")}
         />
       </span>
     </span>
+  );
+}
+
+/**
+ * A racer's place from the very start: the server's live position once they've typed, and
+ * before that behind everyone who has one or has got further (racers level share a place).
+ */
+export function placeOf(player: RacePlayer, players: readonly RacePlayer[]): number {
+  if (player.position) return player.position;
+  return (
+    1 +
+    players.filter(
+      (other) =>
+        other !== player &&
+        other.outcome !== "LEFT" &&
+        (other.position !== null || other.progress > player.progress),
+    ).length
   );
 }
 
@@ -302,37 +346,53 @@ function CompactTrack({
   me,
   racing,
   look,
+  controls,
 }: {
   players: RacePlayer[];
   me: string | undefined;
   racing: boolean;
   look: TrackLook;
+  /** The view controls, at the end of the standings line (no row of their own). */
+  controls?: ReactNode;
 }) {
   const mine = players.find((player) => player.username === me);
-  const leaders = players.filter((player) => player.outcome !== "LEFT").slice(0, 3);
+  const running = players.filter((player) => player.outcome !== "LEFT");
+  const leader = racing ? running[0] : undefined;
+  // You have your own entry: the list shows the three best of the others.
+  const leaders = running.filter((player) => player.username !== me).slice(0, 3);
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-1.5">
       <div
-        className="relative h-12 rounded-xl bg-surface-muted ring-1 ring-border ring-inset"
+        className="rt-strip relative h-12 overflow-hidden rounded-xl ring-1 ring-border ring-inset"
         aria-hidden="true"
       >
-        <span className="absolute inset-x-5 bottom-[0.45rem] border-t border-dashed border-fg-subtle/30" />
-        <Flag />
+        <span className="rt-ground" data-running={racing && !look.still ? "" : undefined} />
+        <span className="rt-flag absolute inset-y-0 end-0 w-5">
+          <Flag />
+        </span>
         {players.map((player) => (
           <CompactMarker
             key={player.username}
             player={player}
             me={player.username === me}
+            leader={player.username === leader?.username && player.wpm > 0}
             racing={racing}
             look={look}
           />
         ))}
       </div>
-      <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-fg-muted tabular-nums">
+      <div
+        className={cx(
+          "flex items-center gap-x-4 text-xs text-fg-muted tabular-nums",
+          // While typing: one line of fixed height, so the text below never moves; with the
+          // controls (lobby, results) it may wrap.
+          controls ? "min-h-6 flex-wrap gap-y-1" : "h-6 overflow-hidden whitespace-nowrap",
+        )}
+      >
         {mine && (
           <span className="flex items-center gap-1.5">
             <span className="font-semibold text-accent">
-              You {racing && mine.position ? ordinal(mine.position) : "–"}
+              You {racing ? ordinal(placeOf(mine, players)) : "–"}
             </span>
             · <span className="font-semibold text-fg">{mine.wpm}</span> wpm
           </span>
@@ -341,11 +401,12 @@ function CompactTrack({
           leaders.map((player) => (
             <span key={player.username} className="flex items-center gap-1.5">
               <Avatar name={player.displayName} url={player.avatarUrl} size="2xs" />
-              {player.position ? ordinal(player.position) : "–"} {player.displayName}{" "}
+              {ordinal(placeOf(player, players))} {player.displayName}{" "}
               <span className="font-semibold text-fg">{player.wpm}</span>
             </span>
           ))}
-      </p>
+        {controls && <span className="ms-auto flex flex-wrap items-center gap-2">{controls}</span>}
+      </div>
     </div>
   );
 }
@@ -357,6 +418,50 @@ interface RaceTrackProps {
   racing: boolean;
   /** Extra controls at the end of the control row (the display settings gear). */
   controls?: ReactNode;
+  /**
+   * The race is counting down or on: Auto shows the one compact track, so the text stays
+   * high on the screen, and the controls share its standings line.
+   */
+  live?: boolean;
+  /** The view controls are shown elsewhere (beside the race's own stats): none here. */
+  controlsElsewhere?: boolean;
+}
+
+/**
+ * The race view's own controls, small: racer carets in the text, the track layout, and
+ * whatever the page adds (reactions, the display settings).
+ */
+export function RaceViewControls({ extra }: { extra?: ReactNode }) {
+  const [mode, choose] = useTrackMode();
+  const [cursors, setCursors] = useRacerCursors();
+  return (
+    <span className="flex flex-wrap items-center justify-end gap-1.5 select-none">
+      <button
+        type="button"
+        aria-pressed={cursors === "on"}
+        title="Shows every racer as a caret in the text"
+        onClick={() => {
+          setCursors(cursors === "on" ? "off" : "on");
+        }}
+        className={cx(
+          "rounded-full border px-2 py-0.5 text-[11px] font-medium",
+          cursors === "on"
+            ? "border-accent/40 bg-accent-soft text-accent"
+            : "border-border text-fg-muted hover:text-fg",
+        )}
+      >
+        Racer carets
+      </button>
+      <SegmentedControl
+        label="Track layout"
+        options={MODES}
+        value={mode}
+        onChange={choose}
+        size="xs"
+      />
+      {extra}
+    </span>
+  );
 }
 
 /**
@@ -364,49 +469,38 @@ interface RaceTrackProps {
  * Progress, speed and position all come from the server's replay of each racer's keystrokes;
  * between its updates each racer glides at their measured speed.
  */
-export function RaceTrack({ players, me, racing, controls }: RaceTrackProps) {
-  const [mode, choose] = useTrackMode();
-  const [cursors, setCursors] = useRacerCursors();
+export function RaceTrack({
+  players,
+  me,
+  racing,
+  controls,
+  live = false,
+  controlsElsewhere = false,
+}: RaceTrackProps) {
+  const [mode] = useTrackMode();
   const wide = useWideScreen();
   const { preferences } = useTypingPreferences();
   const motion = useMotion(preferences.display);
   const effects = useAppearanceStore((state) => state.appearance.raceEffects);
   const look: TrackLook = { display: preferences.display, effects, still: motion === null };
   const ordered = racing
-    ? [...players].sort(
-        (a, b) => (a.position ?? Number.MAX_SAFE_INTEGER) - (b.position ?? Number.MAX_SAFE_INTEGER),
-      )
+    ? [...players].sort((a, b) => placeOf(a, players) - placeOf(b, players))
     : players;
-  const lanes = mode === "lanes" || (mode === "auto" && wide && players.length <= AUTO_LANES_MAX);
+  const lanes =
+    mode === "lanes" || (mode === "auto" && !live && wide && players.length <= AUTO_LANES_MAX);
+  const viewControls = <RaceViewControls extra={controls} />;
   return (
     <section aria-label="Racers" className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center justify-end gap-3">
-        <button
-          type="button"
-          aria-pressed={cursors === "on"}
-          title="Shows every racer as a caret in the text"
-          onClick={() => {
-            setCursors(cursors === "on" ? "off" : "on");
-          }}
-          className={cx(
-            "rounded-full border px-3 py-1 text-xs font-medium",
-            cursors === "on"
-              ? "border-accent/40 bg-accent-soft text-accent"
-              : "border-border text-fg-muted hover:text-fg",
-          )}
-        >
-          Racer carets
-        </button>
-        <span className="text-xs text-fg-subtle">lanes</span>
-        <SegmentedControl label="Track layout" options={MODES} value={mode} onChange={choose} />
-        {controls}
-      </div>
+      {lanes && !controlsElsewhere && (
+        <div className="flex flex-wrap items-center justify-end gap-3">{viewControls}</div>
+      )}
       {lanes ? (
         <ol className="flex flex-col gap-0.5">
           {ordered.map((player) => (
             <Lane
               key={player.username}
               player={player}
+              place={placeOf(player, players)}
               me={player.username === me}
               racing={racing}
               look={look}
@@ -414,7 +508,13 @@ export function RaceTrack({ players, me, racing, controls }: RaceTrackProps) {
           ))}
         </ol>
       ) : (
-        <CompactTrack players={ordered} me={me} racing={racing} look={look} />
+        <CompactTrack
+          players={ordered}
+          me={me}
+          racing={racing}
+          look={look}
+          controls={controlsElsewhere ? undefined : viewControls}
+        />
       )}
     </section>
   );

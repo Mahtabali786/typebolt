@@ -133,6 +133,8 @@ beforeAll(async () => {
       quickJoinWindowMs: QUICK_WINDOW_MS,
       inactiveMs: INACTIVE_MS,
       botFillMs: BOT_FILL_MS,
+      botGapMs: [40, 80],
+      botCountOverride: 4,
       knockoutEveryMs: 400,
       lobbyReconnectMs: 400,
       standingsIntervalMs: 100,
@@ -219,13 +221,29 @@ describe("how rooms start", () => {
 describe("bots and ghosts", () => {
   it("fills a quiet Quick Join with labelled bots that race, and never stores them", async () => {
     const { socket } = user("ann");
+    const seen: { latest: RoomState | null } = { latest: null };
+    socket.on("room:state", (state) => {
+      seen.latest = state;
+    });
     const alone = ok(await socket.emitWithAck("room:quick", { language: "de" }));
     expect(alone.players).toHaveLength(1);
     const filled = await next(socket, "room:state", (room) =>
       room.players.some((player) => player.virtual !== null),
     );
-    const bots = filled.players.filter((player) => player.virtual);
-    expect(bots).toHaveLength(3);
+    // The first bot starts the countdown; the rest (1 to 6 in all) drop in one by one.
+    expect(filled.players.filter((player) => player.virtual)).toHaveLength(1);
+    const full =
+      (seen.latest?.players ?? []).filter((player) => player.virtual).length === 4
+        ? seen.latest
+        : await next(
+            socket,
+            "room:state",
+            (room) => room.players.filter((player) => player.virtual).length === 4,
+          );
+    expect(full?.state).toBe("COUNTDOWN");
+    const bots = (full?.players ?? []).filter((player) => player.virtual);
+    expect(bots).toHaveLength(4);
+    expect(new Set(bots.map((bot) => bot.username)).size).toBe(bots.length);
     for (const bot of bots) {
       expect(bot.virtual?.kind).toBe("bot");
       expect(bot.virtual?.label).toMatch(/^Bot · \d+ wpm$/);

@@ -4,6 +4,7 @@ import { UserMenu } from "@/features/auth/components/user-menu";
 import { VerifyEmailBanner } from "@/features/auth/components/verify-email-banner";
 import { AnnouncementBanner } from "@/features/system/components/announcement-banner";
 
+import { HeaderSettings } from "./header-settings";
 import { HEADER_TOOLBAR_ID } from "./header-toolbar";
 import { Logo } from "./logo";
 
@@ -66,7 +67,11 @@ export function SiteHeader() {
         </div>
         <div className="flex items-center gap-3">
           {/* A page's own controls (the typing test's settings button), filled by a portal. */}
-          <div id={HEADER_TOOLBAR_ID} className="flex items-center empty:hidden" />
+          <div id={HEADER_TOOLBAR_ID} className="peer flex items-center empty:hidden" />
+          {/* Every other page: the same settings, from the header. */}
+          <div className="hidden peer-empty:flex">
+            <HeaderSettings />
+          </div>
           <UserMenu />
         </div>
       </header>

@@ -4,6 +4,8 @@ import { LANGUAGES, type LanguageCode } from "@typinglab/shared";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { shortDuration, StatChip } from "@/components/ui/stat-chip";
+
 import { useScheduledContest } from "../api";
 
 /** A tick every 30 s, so "ends in" stays current. */
@@ -18,15 +20,6 @@ function useNow(): number {
     };
   }, []);
   return now;
-}
-
-/** "2 d 5 h", "5 h 12 min" or "12 min" left. */
-function timeLeft(endsAt: string, now: number): string {
-  const minutes = Math.max(0, Math.floor((Date.parse(endsAt) - now) / 60_000));
-  const hours = Math.floor(minutes / 60);
-  const days = Math.floor(hours / 24);
-  if (days > 0) return `${String(days)} d ${String(hours % 24)} h`;
-  return hours > 0 ? `${String(hours)} h ${String(minutes % 60)} min` : `${String(minutes)} min`;
 }
 
 /**
@@ -52,9 +45,9 @@ export function DailyRaceCard({
   return (
     <Link
       href={`/competitions/${contest.code}`}
-      className="group flex flex-wrap items-center justify-between gap-4 rounded-(--radius-card) border border-accent/40 bg-accent-soft/50 px-5 py-4 transition-colors hover:border-accent"
+      className="group flex items-center justify-between gap-4 rounded-(--radius-card) border border-accent/40 bg-accent-soft/50 px-5 py-4 transition-colors hover:border-accent"
     >
-      <span className="flex items-center gap-4">
+      <span className="flex min-w-0 flex-1 items-center gap-4">
         <span
           aria-hidden="true"
           className="flex size-11 shrink-0 flex-col items-center justify-center rounded-xl bg-accent leading-none text-accent-fg"
@@ -68,27 +61,41 @@ export function DailyRaceCard({
             </>
           )}
         </span>
-        <span className="flex flex-col gap-0.5">
-          <span className="font-semibold">
-            {weekly ? "Weekly cup" : "Daily race"} · {LANGUAGES[language].name}
+        <span className="flex min-w-0 flex-col gap-1.5">
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span
+              className="font-semibold"
+              title={weekly ? "Best result of the week wins" : "Same text for everyone today"}
+            >
+              {weekly ? "Weekly cup" : "Daily race"} · {LANGUAGES[language].name}
+            </span>
+            <StatChip icon="clock" label="Ends in">
+              {shortDuration(contest.endsAt, now)}
+            </StatChip>
           </span>
-          <span className="text-sm text-fg-muted">
-            {weekly ? "Best result of the week wins" : "Same text for everyone today"} ·{" "}
-            {contest.participants === 0
-              ? "be the first to set a time"
-              : `${String(contest.participants)} ${contest.participants === 1 ? "typist" : "typists"}`}
-            {contest.leader && (
-              <>
-                {" "}
-                · leader {contest.leader.displayName}, {Math.round(contest.leader.wpm)} wpm
-              </>
-            )}{" "}
-            · ends in {timeLeft(contest.endsAt, now)}
+          <span className="flex flex-wrap items-center gap-1.5">
+            <StatChip icon="people" label="Typists">
+              {contest.participants}
+            </StatChip>
+            {contest.finished > 0 && (
+              <StatChip icon="tries" label="Tries">
+                {contest.finished}
+              </StatChip>
+            )}
+            {contest.leader ? (
+              <StatChip icon="crown" label="Leader" strong>
+                {contest.leader.displayName} · {Math.round(contest.leader.wpm)} wpm
+              </StatChip>
+            ) : (
+              <StatChip icon="crown" label="Leader">
+                No time yet
+              </StatChip>
+            )}
           </span>
         </span>
       </span>
-      <span className="rounded-full bg-accent px-4 py-1.5 text-sm font-semibold text-accent-fg transition-transform group-hover:scale-105">
-        {weekly ? "Enter the cup" : "Play today’s race"}
+      <span className="shrink-0 rounded-full bg-accent px-4 py-1.5 text-sm font-semibold text-accent-fg transition-transform group-hover:scale-105">
+        {weekly ? "Enter" : "Play"}
       </span>
     </Link>
   );
