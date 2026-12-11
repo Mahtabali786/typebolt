@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  raceSeasonSchema,
   raceUnlockStatsSchema,
   onlinePlayersSchema,
   publicRoomSummarySchema,
@@ -54,6 +55,15 @@ export function useRaceUnlocks(enabled: boolean) {
     queryKey: ["races", "unlocks"],
     enabled,
     queryFn: ({ signal }) => apiRequest("/races/unlocks", raceUnlockStatsSchema, { signal }),
+    staleTime: 60_000,
+  });
+}
+
+/** The ranked season now, and the player's rating in it (null rating before a first race). */
+export function useRaceSeason() {
+  return useQuery({
+    queryKey: ["races", "season"],
+    queryFn: ({ signal }) => apiRequest("/races/season", raceSeasonSchema.nullable(), { signal }),
     staleTime: 60_000,
   });
 }

@@ -1,4 +1,10 @@
-import { RATING, rateRace, type RatingChange } from "@typinglab/shared";
+import {
+  RATING,
+  rateRace,
+  seasonQuarter,
+  seasonStartRating,
+  type RatingChange,
+} from "@typinglab/shared";
 
 import { prisma } from "../../services/database.js";
 
@@ -32,8 +38,21 @@ export async function rateCompetition(
     if (participants.length < 2) return [];
     const userIds = participants.map((participant) => participant.userId);
 
+    // A first race this season starts half way back from last season's rating.
+    const season = await tx.season.findUniqueOrThrow({
+      where: { id: seasonId },
+      select: { number: true },
+    });
+    const previous = await tx.competitionRating.findMany({
+      where: { userId: { in: userIds }, season: { number: season.number - 1 } },
+      select: { userId: true, rating: true },
+    });
+    const carried = new Map(previous.map((row) => [row.userId, row.rating]));
     await tx.competitionRating.createMany({
-      data: userIds.map((userId) => ({ userId, seasonId, rating: RATING.initial })),
+      data: userIds.map((userId) => {
+        const rating = seasonStartRating(carried.get(userId));
+        return { userId, seasonId, rating, peakRating: rating };
+      }),
       skipDuplicates: true,
     });
     const rows = await tx.$queryRaw<
@@ -74,11 +93,41 @@ export async function rateCompetition(
   });
 }
 
-/** The season active at `instant`, for new ranked races. */
-export function findActiveSeason(instant = new Date()) {
-  return prisma.season.findFirst({
-    where: { startsAt: { lte: instant }, endsAt: { gt: instant } },
+const seasonSelect = { id: true, number: true, name: true, endsAt: true } as const;
+
+/**
+ * The season active at `instant`, for new ranked races. When the last one has ended, the
+ * next opens by itself (a calendar quarter): ranked races never go unrated for want of one.
+ */
+export async function findActiveSeason(instant = new Date()) {
+  const where = { startsAt: { lte: instant }, endsAt: { gt: instant } };
+  const active = await prisma.season.findFirst({
+    where,
     orderBy: { startsAt: "desc" },
-    select: { id: true, number: true, name: true, endsAt: true },
+    select: seasonSelect,
   });
+  if (active) return active;
+  const latest = await prisma.season.findFirst({
+    orderBy: { number: "desc" },
+    select: { number: true, endsAt: true },
+  });
+  // Only forwards: a past instant (or one before the first season) has no season.
+  if (latest && latest.endsAt > instant) return null;
+  const number = (latest?.number ?? 0) + 1;
+  try {
+    return await prisma.season.create({
+      data: {
+        number,
+        name: `Season ${String(number)}`,
+        ...seasonQuarter(instant),
+        // Never before the last one ended.
+        ...(latest &&
+          latest.endsAt > seasonQuarter(instant).startsAt && { startsAt: latest.endsAt }),
+      },
+      select: seasonSelect,
+    });
+  } catch {
+    // Another request opened it first (season numbers are unique).
+    return prisma.season.findFirst({ where, orderBy: { startsAt: "desc" }, select: seasonSelect });
+  }
 }

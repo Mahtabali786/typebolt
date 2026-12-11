@@ -34,7 +34,7 @@ export default function HomePage() {
       <div className="tt-chrome">
         <SiteHeader />
       </div>
-      <main className="mx-auto flex w-full max-w-page flex-1 flex-col justify-center px-4 py-8 sm:px-6 sm:py-12 lg:px-8">
+      <main className="mx-auto flex w-full max-w-page flex-1 flex-col px-4 pt-6 pb-12 sm:px-6 sm:pt-10 lg:px-8">
         <h1 className="sr-only">{TYPING_TEST.heading}</h1>
         <TestAmbient />
         <TypingTestClient page />

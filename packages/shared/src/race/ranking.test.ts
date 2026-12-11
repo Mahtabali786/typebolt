@@ -25,3 +25,27 @@ describe("party rules", () => {
     expect(standings.map((standing) => standing.key)).toEqual(["tied", "careful", "fast"]);
   });
 });
+
+describe("knockout", () => {
+  const entry = (key: string, outAt: number | null, wpm = 60) => ({
+    key,
+    left: false,
+    outAt,
+    result:
+      outAt === null
+        ? { wpm, accuracy: 98, correctChars: 100, completed: true, verified: true }
+        : null,
+  });
+
+  it("puts the survivor first, then the knocked out, last out highest", () => {
+    const standings = rankRace(
+      [entry("first-out", 1000), entry("winner", null), entry("second-out", 2000)],
+      "knockout",
+    );
+    expect(standings.map((standing) => [standing.key, standing.place])).toEqual([
+      ["winner", 1],
+      ["second-out", 2],
+      ["first-out", 3],
+    ]);
+  });
+});

@@ -119,8 +119,14 @@ export function WatchRaceView({ code }: { code: string }) {
             Watching
           </span>
           <h1 className="text-xl font-bold">
-            {room.visibility === "MATCH" ? "Ranked race" : room.quickJoin ? "Quick Join" : "Race"} ·{" "}
-            {LANGUAGES[room.settings.language].name}
+            {room.tournament
+              ? `${room.tournament.name.split(" · ")[0] ?? "Tournament"} · Round ${String(room.tournament.round)}`
+              : room.visibility === "MATCH"
+                ? "Ranked race"
+                : room.quickJoin
+                  ? "Quick Join"
+                  : "Race"}{" "}
+            · {LANGUAGES[room.settings.language].name}
           </h1>
           <p className="text-sm text-fg-muted" role="status" aria-live="polite">
             {racers} {racers === 1 ? "racer" : "racers"} · {status}

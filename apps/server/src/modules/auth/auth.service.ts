@@ -59,6 +59,7 @@ export function toSessionUser(account: AccountRow): SessionUser {
     isGuest: account.isGuest,
     emailVerified: account.emailVerifiedAt !== null,
     avatarUrl: account.profile?.avatarUrl ?? null,
+    createdAt: account.createdAt.toISOString(),
   };
 }
 

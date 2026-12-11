@@ -62,6 +62,7 @@ export function raceActions(socket: AppSocket) {
     searchMatch: (language: LanguageCode = "en"): Promise<QueueStatus> =>
       settle(socket.emitWithAck("queue:join", { language })),
     cancelSearch: (): Promise<null> => settle(socket.emitWithAck("queue:leave", {})),
+    searchAsParty: (): Promise<QueueStatus> => settle(socket.emitWithAck("queue:party", {})),
   };
 }
 

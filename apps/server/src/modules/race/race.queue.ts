@@ -12,6 +12,8 @@ export interface QueueEntry {
   language: LanguageCode;
   skill: number | null;
   queuedAt: number;
+  /** Friends searching together (their room's code): always placed in the same race. */
+  party?: string | null;
 }
 
 /** Accepted skill difference at the start of a search, in wpm. */
@@ -37,11 +39,32 @@ export function compatible(a: QueueEntry, b: QueueEntry, now: number): boolean {
   return ranges.every((range) => range === null || difference <= range);
 }
 
+/** Searching players as units: a party, or one player alone. */
+function unitsOf(entries: readonly QueueEntry[]): QueueEntry[][] {
+  const parties = new Map<string, QueueEntry[]>();
+  const units: QueueEntry[][] = [];
+  for (const entry of entries) {
+    if (!entry.party) {
+      units.push([entry]);
+      continue;
+    }
+    const party = parties.get(entry.party);
+    if (party) party.push(entry);
+    else {
+      const members = [entry];
+      parties.set(entry.party, members);
+      units.push(members);
+    }
+  }
+  return units;
+}
+
 /**
  * Groups of players to start races with, taken longest-waiting first. A group is the
- * waiting player plus the closest compatible others, up to `matchSize`. Each player is
- * in at most one group, so one pass can never create two matches for the same person.
- * Players who have blocked each other are never grouped.
+ * waiting player (or party) plus the closest compatible others, up to `matchSize`. Each
+ * player is in at most one group, so one pass can never create two matches for the same
+ * person. Players who have blocked each other are never grouped. A party is placed whole
+ * and always with at least one player from outside it: friends don't rate off each other.
  */
 export function formGroups(
   entries: readonly QueueEntry[],
@@ -52,27 +75,40 @@ export function formGroups(
 ): QueueEntry[][] {
   const fits = (a: QueueEntry, b: QueueEntry) =>
     compatible(a, b, now) && !apart(a.userId, b.userId);
-  const waiting = [...entries].sort((a, b) => a.queuedAt - b.queuedAt);
-  const taken = new Set<string>();
+  const unitFits = (a: readonly QueueEntry[], b: readonly QueueEntry[]) =>
+    a.every((x) => b.every((y) => fits(x, y)));
+  const skillOf = (unit: readonly QueueEntry[]) => {
+    const known = unit.flatMap((member) => (member.skill === null ? [] : [member.skill]));
+    return known.length === 0 ? null : known.reduce((sum, value) => sum + value, 0) / known.length;
+  };
+  const waitedSince = (unit: readonly QueueEntry[]) =>
+    Math.min(...unit.map((member) => member.queuedAt));
+  const units = unitsOf(entries)
+    .filter((unit) => unit.length < matchSize)
+    .sort((a, b) => waitedSince(a) - waitedSince(b));
+  const taken = new Set<readonly QueueEntry[]>();
   const groups: QueueEntry[][] = [];
-  for (const entry of waiting) {
-    if (taken.has(entry.userId)) continue;
-    const closest = waiting
-      .filter((other) => !taken.has(other.userId) && fits(entry, other))
-      .sort(
-        (a, b) =>
-          Math.abs((a.skill ?? entry.skill ?? 0) - (entry.skill ?? 0)) -
-            Math.abs((b.skill ?? entry.skill ?? 0) - (entry.skill ?? 0)) || a.queuedAt - b.queuedAt,
-      )
-      .slice(0, matchSize - 1);
+  for (const unit of units) {
+    if (taken.has(unit)) continue;
+    const skill = skillOf(unit);
+    const distance = (other: readonly QueueEntry[]) =>
+      Math.abs((skillOf(other) ?? skill ?? 0) - (skill ?? 0));
+    const closest = units
+      .filter((other) => other !== unit && !taken.has(other) && unitFits(unit, other))
+      .sort((a, b) => distance(a) - distance(b) || waitedSince(a) - waitedSince(b));
     // Everyone in the group must accept everyone else, not just the first player.
-    const group = [entry];
+    const group: QueueEntry[][] = [unit];
+    let size = unit.length;
     for (const candidate of closest) {
-      if (group.every((member) => fits(member, candidate))) group.push(candidate);
+      if (size + candidate.length > matchSize) continue;
+      if (group.every((member) => unitFits(member, candidate))) {
+        group.push(candidate);
+        size += candidate.length;
+      }
     }
-    if (group.length < RACE_LIMITS.minPlayers) continue;
-    for (const member of group) taken.add(member.userId);
-    groups.push(group);
+    if (group.length < 2 || size < RACE_LIMITS.minPlayers) continue;
+    for (const member of group) taken.add(member);
+    groups.push(group.flat());
   }
   return groups;
 }

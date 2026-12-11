@@ -186,6 +186,24 @@ export function SoundSettingsPanel({
         <LookRow label="Sound on keypress">
           <Toggle label="Sound on keypress" checked={enabled} onChange={onEnabled} />
         </LookRow>
+        <LookRow
+          label="Race sounds"
+          hint="Countdown beeps, a pop when you overtake someone, a chime at the finish."
+        >
+          <Toggle
+            label="Race sounds"
+            checked={sound.race}
+            onChange={(race) => {
+              update({ race });
+              if (race) {
+                void loadSoundEngine().then((engine) => {
+                  engine.unlockAudio();
+                  engine.playRaceCue("go", { ...sound, race });
+                });
+              }
+            }}
+          />
+        </LookRow>
         {enabled && (
           <>
             <LookRow label="Silent mode" hint="Mutes every sound and keeps your choices.">

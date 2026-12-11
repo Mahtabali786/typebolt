@@ -84,6 +84,24 @@ export function rateRace(players: readonly RatedPlayer[]): RatingChange[] {
   });
 }
 
+/**
+ * A new season's starting rating: half way back to the start from last season's. Divisions
+ * reset enough to climb again, without wiping out who is good.
+ */
+export function seasonStartRating(previous: number | null | undefined): number {
+  if (previous === null || previous === undefined) return RATING.initial;
+  return Math.round(RATING.initial + (previous - RATING.initial) / 2);
+}
+
+/** The calendar quarter (UTC) containing `at`: each ranked season's span. */
+export function seasonQuarter(at: Date): { startsAt: Date; endsAt: Date } {
+  const startMonth = Math.floor(at.getUTCMonth() / 3) * 3;
+  return {
+    startsAt: new Date(Date.UTC(at.getUTCFullYear(), startMonth, 1)),
+    endsAt: new Date(Date.UTC(at.getUTCFullYear(), startMonth + 3, 1)),
+  };
+}
+
 export const RATING_TIERS = [
   { name: "Bronze", min: 0 },
   { name: "Silver", min: 1200 },

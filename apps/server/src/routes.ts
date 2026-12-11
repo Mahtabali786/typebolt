@@ -19,6 +19,7 @@ import { matchmakingRoutes } from "./modules/matchmaking/matchmaking.routes.js";
 import { platformRoutes } from "./modules/platform/platform.routes.js";
 import { practiceRoutes } from "./modules/practice/practice.routes.js";
 import { raceRoutes } from "./modules/race/race.routes.js";
+import { tournamentsRoutes } from "./modules/tournaments/tournaments.routes.js";
 import { blocksRoutes, friendsRoutes, reportsRoutes } from "./modules/social/social.routes.js";
 import { shareRoutes, testsRoutes } from "./modules/tests/tests.routes.js";
 import { typingRoutes } from "./modules/typing/typing.routes.js";
@@ -49,6 +50,7 @@ export function createApiRouter(): Router {
   api.use("/challenges", challengesRoutes);
   api.use("/competitions", competitionsRoutes);
   api.use("/contests", contestsRoutes);
+  api.use("/tournaments", tournamentsRoutes);
   api.use("/races", raceRoutes);
   api.use("/matchmaking", matchmakingRoutes);
   api.use("/leaderboards", leaderboardRoutes);

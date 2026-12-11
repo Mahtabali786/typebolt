@@ -93,6 +93,8 @@ export const sessionUserSchema = z.object({
   isGuest: z.boolean(),
   emailVerified: z.boolean(),
   avatarUrl: z.string().nullable(),
+  /** When the account was made (the email reminder waits a while before asking). */
+  createdAt: z.string().optional(),
 });
 export type SessionUser = z.infer<typeof sessionUserSchema>;
 

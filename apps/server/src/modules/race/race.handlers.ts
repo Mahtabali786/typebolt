@@ -65,6 +65,10 @@ export function registerRaceHandlers(
   bindAcked(socket, "friends:online", emptySchema, (_input, auth) =>
     race.onlineFriends(auth.userId),
   );
+  bindAcked(socket, "queue:party", emptySchema, (_input, auth) => {
+    race.assertOpen();
+    return matchmaking.joinParty(auth.userId);
+  });
   bindAcked(socket, "room:start", emptySchema, (_input, auth) => race.hostStart(auth.userId));
   bindAcked(socket, "room:ready", setReadySchema, (input, auth) =>
     race.setReady(auth.userId, input.ready),

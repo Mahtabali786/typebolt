@@ -24,6 +24,8 @@ const room = (patch: Partial<RoomState>): RoomState => ({
   startMode: "auto",
   quickJoin: false,
   practice: false,
+  source: null,
+  tournament: null,
   state: "WAITING",
   maxPlayers: 5,
   settings: {

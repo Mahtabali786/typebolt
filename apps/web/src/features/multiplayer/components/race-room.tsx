@@ -27,6 +27,7 @@ import type { TypingSession } from "@/features/typing/lib/typing-session";
 import { useLiveProgress } from "../hooks/use-live-progress";
 import { useRaceConnection } from "../hooks/use-race-connection";
 import { useRaceRoom } from "../hooks/use-race-room";
+import { useRaceSounds } from "../hooks/use-race-sounds";
 import { useRoomEmotes } from "../hooks/use-room-emotes";
 import { raceActions } from "../lib/race-actions";
 import { useServerClock } from "../hooks/use-server-clock";
@@ -47,6 +48,7 @@ import { useRacerCursors } from "../lib/view-prefs";
 import { RaceTrack } from "./race-track";
 import { ServerUpdateNotice } from "./server-update-notice";
 import { RoomSettings } from "./room-settings";
+import { PartySearch } from "./party-search";
 import { InviteFriends, InviteNotices } from "./room-invites";
 import { EmoteBar, ReactionFeed } from "./room-reactions";
 
@@ -345,6 +347,7 @@ export function RaceRoomView({ code }: { code: string }) {
 
   const phase = room ? racePhase(room, now) : null;
   const emotes = useRoomEmotes(socket, code);
+  useRaceSounds(room, phase, me);
   const sendEmote = useCallback((emote: RaceEmote) => raceActions(socket).emote(emote), [socket]);
   const [session, setSession] = useState<TypingSession | null>(null);
   const { rejected, lastAcceptedAt } = useLiveProgress(socket, session, phase?.kind === "racing");
@@ -418,8 +421,9 @@ export function RaceRoomView({ code }: { code: string }) {
     />
   );
   const language = LANGUAGES[room.settings.language].name;
-  const title =
-    room.visibility === "MATCH"
+  const title = room.tournament
+    ? `${room.tournament.name.split(" · ")[0] ?? "Tournament"} · Round ${String(room.tournament.round)}`
+    : room.visibility === "MATCH"
       ? "Ranked race"
       : room.practice
         ? "Ghost race"
@@ -551,7 +555,8 @@ export function RaceRoomView({ code }: { code: string }) {
               Start race
             </Button>
           )}
-          {room.visibility === "MATCH" && <Chip>Rated</Chip>}
+          {room.visibility === "MATCH" && !room.tournament && <Chip>Rated</Chip>}
+          {room.tournament && <Chip>Winner goes through</Chip>}
         </span>
       </div>
       {phase.kind === "lobby" &&
@@ -560,6 +565,9 @@ export function RaceRoomView({ code }: { code: string }) {
         room.visibility !== "MATCH" &&
         !room.practice &&
         seated < room.maxPlayers && <InviteFriends socket={socket} code={room.code} />}
+      {phase.kind === "lobby" && user && !user.isGuest && (
+        <PartySearch socket={socket} room={room} isHost={isHost} me={me} />
+      )}
       <div aria-hidden="true" className="h-px w-full bg-border" />
     </div>
   );
@@ -703,8 +711,13 @@ export function RaceRoomView({ code }: { code: string }) {
     lastAcceptedAt === null ? 0 : serverNow(clock?.offsetMs, lastAcceptedAt),
   );
   const idleLeftMs = activityAt + RACE_LIMITS.inactiveMs - now;
+  // Knockout: once out, the run stops counting and the text locks; the race plays on.
+  const knockedOut = room.settings.mode === "knockout" && meInRoom?.out === true;
   const idle =
-    phase.kind === "racing" && (session?.result ?? null) === null && idleLeftMs <= WARN_MS;
+    phase.kind === "racing" &&
+    !knockedOut &&
+    (session?.result ?? null) === null &&
+    idleLeftMs <= WARN_MS;
 
   return (
     <div className="flex flex-col gap-6">
@@ -717,6 +730,11 @@ export function RaceRoomView({ code }: { code: string }) {
           <div className="flex flex-col gap-4">
             {countdown}
             {players}
+            {knockedOut && (
+              <Alert tone="info">
+                You&apos;re knocked out: you were furthest behind. Watch who survives.
+              </Alert>
+            )}
             {rejected && (
               <Alert tone="error">
                 The server rejected your progress ({rejected}). This run won&apos;t be ranked.
@@ -724,7 +742,7 @@ export function RaceRoomView({ code }: { code: string }) {
             )}
           </div>
         }
-        blocked={phase.kind === "countdown"}
+        blocked={phase.kind === "countdown" || knockedOut}
         onSession={setSession}
         ghosts={ghosts}
         hideClock

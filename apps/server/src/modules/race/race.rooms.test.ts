@@ -14,7 +14,7 @@ import {
   type ServerToClientEvents,
 } from "@typinglab/shared";
 import { io as connect, type Socket } from "socket.io-client";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { createApp } from "../../app.js";
@@ -133,6 +133,7 @@ beforeAll(async () => {
       quickJoinWindowMs: QUICK_WINDOW_MS,
       inactiveMs: INACTIVE_MS,
       botFillMs: BOT_FILL_MS,
+      knockoutEveryMs: 400,
       lobbyReconnectMs: 400,
       standingsIntervalMs: 100,
       lateJoinCutoffMs: 100,
@@ -410,10 +411,16 @@ describe("reactions and colourways", () => {
 });
 
 describe("watching, invites and party rules", () => {
+  // Several room requests per test: stay inside the per-socket rate limits.
+  beforeEach(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 800));
+  });
+
   it("lets a visitor without an account watch a race, read-only", async () => {
     await leaveAll();
     const room = ok(
       await user("ann").socket.emitWithAck("room:create", {
+        startMode: "host",
         settings: { wordCount: 10, mode: "sudden-death" },
       }),
     );
@@ -439,6 +446,79 @@ describe("watching, invites and party rules", () => {
     expect(missing).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
     ok(await visitor.emitWithAck("room:unwatch", { code: room.code }));
     visitor.disconnect();
+    await leaveAll();
+  });
+
+  it("finds a ranked race for a party, together and against someone else", async () => {
+    await leaveAll();
+    const room = ok(
+      await user("ann").socket.emitWithAck("room:create", {
+        startMode: "host",
+        settings: { wordCount: 10 },
+      }),
+    );
+    ok(await user("kim").socket.emitWithAck("room:join", { code: room.code }));
+    // Only the host starts it.
+    const notHost = await user("kim").socket.emitWithAck("queue:party", {});
+    expect(notHost).toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
+
+    const kimSees = next(user("kim").socket, "queue:status", (status) => status.party.length > 0);
+    const status = ok(await user("ann").socket.emitWithAck("queue:party", {}));
+    expect(status.party).toHaveLength(2);
+    expect((await kimSees).party).toEqual(status.party);
+
+    // Another player searches alone: all three land in the same ranked race.
+    const matched = (name: Name) => next(user(name).socket, "queue:matched");
+    const [annMatch, kimMatch, bobMatch] = [matched("ann"), matched("kim"), matched("host")];
+    ok(await user("host").socket.emitWithAck("queue:join", { language: "en" }));
+    const codes = await Promise.all([annMatch, kimMatch, bobMatch]);
+    expect(new Set(codes.map((match) => match.code)).size).toBe(1);
+    const race = sockets.race.roomState(codes[0].code);
+    expect(race?.visibility).toBe("MATCH");
+    expect(race?.players.map((player) => player.username).sort()).toEqual(
+      [user("ann").username, user("host").username, user("kim").username].sort(),
+    );
+    await leaveAll();
+  });
+
+  it("stops a party's search for everyone when one of them cancels", async () => {
+    await leaveAll();
+    const room = ok(
+      await user("ann").socket.emitWithAck("room:create", {
+        startMode: "host",
+        settings: { wordCount: 10 },
+      }),
+    );
+    ok(await user("kim").socket.emitWithAck("room:join", { code: room.code }));
+    ok(await user("ann").socket.emitWithAck("queue:party", {}));
+    const annEnded = next(user("ann").socket, "queue:ended");
+    ok(await user("kim").socket.emitWithAck("queue:leave", {}));
+    expect(await annEnded).toMatchObject({ reason: "cancelled" });
+    // Still together in their room.
+    expect(sockets.race.roomState(room.code)?.players).toHaveLength(2);
+    await leaveAll();
+  });
+
+  it("knocks out the racer furthest behind on a beat, until one is left", async () => {
+    await leaveAll();
+    const room = ok(
+      await user("ann").socket.emitWithAck("room:create", {
+        startMode: "host",
+        settings: { wordCount: 10, mode: "knockout" },
+      }),
+    );
+    ok(await user("kim").socket.emitWithAck("room:join", { code: room.code }));
+    ok(await user("bob").socket.emitWithAck("room:join", { code: room.code }));
+    const outs = (state: RoomState) => state.players.filter((player) => player.out).length;
+    const first = next(user("ann").socket, "room:state", (state) => outs(state) === 1);
+    const second = next(user("ann").socket, "room:state", (state) => outs(state) === 2);
+    ok(await user("ann").socket.emitWithAck("room:start", {}));
+    await first;
+    // One is left: nobody more is knocked out.
+    const last = await second;
+    expect(last.state).toBe("IN_PROGRESS");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(outs(sockets.race.roomState(room.code) ?? last)).toBe(2);
     await leaveAll();
   });
 

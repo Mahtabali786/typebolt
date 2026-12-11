@@ -10,6 +10,7 @@ import {
   isLobbyState,
   type OnlineFriend,
   type RoomInviteEvent,
+  type TournamentMatchEvent,
   MAX_SEED,
   PRESENCE_LIST_MAX,
   ROOM_FACES_MAX,
@@ -61,6 +62,8 @@ import {
 export interface RaceBroadcaster {
   state(state: RoomState): void;
   assignment(userId: string, assignment: RaceAssignment): void;
+  /** A player's tournament race is ready (all their tabs). */
+  tournamentMatch(userId: string, event: TournamentMatchEvent): void;
   /** An invitation for one player (all their tabs). */
   invited(userId: string, event: RoomInviteEvent): void;
   /** Live standings for a room (throttled by the service). */
@@ -105,6 +108,8 @@ export interface RaceTimings {
   inactiveMs: number;
   /** A Quick Join room still alone after this long is filled with bots. */
   botFillMs: number;
+  /** Knockout rooms: how often the racer furthest behind is out. */
+  knockoutEveryMs: number;
 }
 
 export const DEFAULT_TIMINGS: RaceTimings = {
@@ -118,6 +123,7 @@ export const DEFAULT_TIMINGS: RaceTimings = {
   quickJoinWindowMs: RACE_LIMITS.quickJoinWindowMs,
   inactiveMs: RACE_LIMITS.inactiveMs,
   botFillMs: RACE_LIMITS.botFillMs,
+  knockoutEveryMs: 15_000,
 };
 
 /** Bots that join a quiet Quick Join room. */
@@ -654,6 +660,85 @@ export class RaceService {
   }
 
   /** Whether the user is seated in a room that hasn't ended (they can't queue or be matched). */
+  /**
+   * A room's players as a party for ranked search: asked by the host, in a room of people
+   * (not ranked, not a ghost race) that hasn't started, 2 to matchSize - 1 of them, all
+   * with accounts (ranked races are rated).
+   */
+  partyOf(hostId: string): {
+    code: string;
+    language: LanguageCode;
+    members: { userId: string; displayName: string }[];
+  } {
+    const room = this.registry.roomOf(hostId);
+    if (room?.hostId !== hostId) {
+      throw new SocketError("FORBIDDEN", "Only the room's host can start a party search");
+    }
+    if (room.visibility === "MATCH" || room.practice || !isLobbyState(room.state)) {
+      throw new SocketError("INVALID_STATE", "Search together from a room that hasn't started");
+    }
+    if (room.virtuals().length > 0) {
+      throw new SocketError("INVALID_STATE", "Bots can't come along to ranked races");
+    }
+    const members = room.humans().filter((player) => !player.left);
+    if (members.length < 2 || members.length >= RACE_LIMITS.matchSize) {
+      throw new SocketError(
+        "INVALID_STATE",
+        `A party is 2 to ${String(RACE_LIMITS.matchSize - 1)} players`,
+      );
+    }
+    if (members.some((player) => player.guest)) {
+      throw new SocketError("FORBIDDEN", "Everyone needs a free account to play ranked races");
+    }
+    return {
+      code: room.code,
+      language: room.settings.language,
+      members: members.map((player) => ({
+        userId: player.userId,
+        displayName: player.displayName,
+      })),
+    };
+  }
+
+  /** Whether the player is still waiting in room `code` (a party searching from it). */
+  waitingIn(userId: string, code: string): boolean {
+    const room = this.registry.roomOf(userId);
+    return room?.code === code && isLobbyState(room.state);
+  }
+
+  /**
+   * How a matched race ended, for the tournament: still running, or over with its winner
+   * (null when nobody won: cancelled, or no verified result). Gone rooms count as over.
+   */
+  matchOutcome(code: string): { done: false } | { done: true; winner: string | null } {
+    const room = this.registry.get(code);
+    if (!room) return { done: true, winner: null };
+    if (room.state === "FINISHED") {
+      return {
+        done: true,
+        winner: room.standings?.find((entry) => entry.place === 1)?.key ?? null,
+      };
+    }
+    if (room.state === "CANCELLED") return { done: true, winner: null };
+    return { done: false };
+  }
+
+  /** In a race that has started (not just a lobby): can't be pulled into another. */
+  isRacing(userId: string): boolean {
+    const room = this.registry.roomOf(userId);
+    return room?.state === "COUNTDOWN" || room?.state === "IN_PROGRESS";
+  }
+
+  /** Signed in on any tab right now (this instance). */
+  isOnline(userId: string): boolean {
+    return this.broadcast.socketsOf(userId).length > 0;
+  }
+
+  /** Tells a player their tournament race is ready. */
+  sendTournamentMatch(userId: string, event: TournamentMatchEvent): void {
+    this.broadcast.tournamentMatch(userId, event);
+  }
+
   isBusy(userId: string): boolean {
     const room = this.registry.roomOf(userId);
     return room !== undefined && !isFinalState(room.state);
@@ -663,7 +748,14 @@ export class RaceService {
    * A race arranged by matchmaking: everyone is seated and ready, and the countdown starts
    * at once. The room is closed to anyone else.
    */
-  async createMatch(userIds: string[], language: LanguageCode): Promise<RoomState> {
+  async createMatch(
+    userIds: string[],
+    language: LanguageCode,
+    options: {
+      wordCount?: number;
+      tournament?: { id: string; slug: string; name: string; round: number };
+    } = {},
+  ): Promise<RoomState> {
     this.assertOpen();
     const profiles = await Promise.all(userIds.map((userId) => this.profile(userId)));
     for (const userId of userIds) {
@@ -673,19 +765,31 @@ export class RaceService {
     const [host, ...others] = profiles;
     if (!host || others.length === 0) throw new SocketError("INVALID_STATE", "Too few players");
     const code = this.registry.newCode();
-    const settings = { ...DEFAULT_SETTINGS, language };
+    const settings = {
+      ...DEFAULT_SETTINGS,
+      language,
+      ...(options.wordCount !== undefined && { wordCount: options.wordCount }),
+    };
     // Matched races are ranked: they count towards the current season's ratings.
-    const season = await findActiveSeason(new Date(this.now()));
+    // Tournament matches aren't (a bracket is its own contest).
+    const season = options.tournament ? null : await findActiveSeason(new Date(this.now()));
     const competitionId = await raceRepository.createCompetition({
       code,
       hostId: host.userId,
       visibility: "MATCH",
       settings: { ...settings, maxPlayers: profiles.length },
       seasonId: season?.id ?? null,
+      tournament: options.tournament
+        ? { id: options.tournament.id, round: options.tournament.round }
+        : null,
     });
     const now = this.now();
     const room = new RaceRoom(code, competitionId, "MATCH", profiles.length, settings, host, now);
     for (const profile of others) room.addPlayer(profile, now, true);
+    if (options.tournament) {
+      const { slug, name, round } = options.tournament;
+      room.tournament = { slug, name, round };
+    }
     for (const player of room.active()) player.ready = true;
     room.syncReadiness(now);
     this.registry.add(room);
@@ -839,6 +943,7 @@ export class RaceService {
     const { settings } = room;
     let text: string;
     let passageId: string | null = null;
+    let source: RaceText["source"] = null;
     const passage =
       settings.text === "passage"
         ? await raceRepository.randomPassage(settings.language, (count) =>
@@ -848,6 +953,7 @@ export class RaceService {
     if (passage) {
       text = passage.content;
       passageId = passage.id;
+      source = passage.title ? { title: passage.title, attribution: passage.attribution } : null;
     } else {
       const words = {
         ...DEFAULT_TEST_SETUP,
@@ -867,6 +973,7 @@ export class RaceService {
       seed,
       setup,
       passageId,
+      source,
       engine: buildTest(setup, seed).engine,
       length: graphemes(setup.customText.trim()).length,
     };
@@ -1038,6 +1145,7 @@ export class RaceService {
         .filter(
           (player) =>
             player.result === null &&
+            player.knockedOutAt === null &&
             !(player.live?.stats().finished ?? false) &&
             now - (player.lastInputAt ?? room.startsAt ?? now) >= this.timings.inactiveMs,
         );
@@ -1069,6 +1177,7 @@ export class RaceService {
     let last = "";
     const timer = setInterval(() => {
       if (room.state !== "IN_PROGRESS") return;
+      if (room.settings.mode === "knockout") this.knockOut(room);
       room.sampleTraces(this.now());
       const players = room.liveStandings();
       const signature = JSON.stringify(players);
@@ -1078,6 +1187,42 @@ export class RaceService {
     }, this.timings.standingsIntervalMs);
     timer.unref();
     room.timers.set("standings", timer);
+  }
+
+  /**
+   * Knockout: every `knockoutEveryMs` the racer furthest behind is out, until one is left
+   * (those already through the text are safe). Their run stops counting; the room is told.
+   */
+  private knockOut(room: RaceRoom): void {
+    const now = this.now();
+    const since = room.lastKnockoutAt ?? room.startsAt ?? now;
+    if (now - since < this.timings.knockoutEveryMs) return;
+    const standings = new Map(room.liveStandings().map((entry) => [entry.username, entry]));
+    const still = [...room.players.values()].filter((player) => {
+      const live = standings.get(player.username);
+      return (
+        !player.left &&
+        player.attemptId !== null &&
+        player.knockedOutAt === null &&
+        player.result === null &&
+        live !== undefined &&
+        !live.finished &&
+        !live.rejected
+      );
+    });
+    room.lastKnockoutAt = now;
+    if (still.length < 2) return;
+    const last = still.reduce((worst, player) => {
+      const a = standings.get(player.username);
+      const b = standings.get(worst.username);
+      if (!a || !b) return worst;
+      return a.progress < b.progress || (a.progress === b.progress && a.wpm < b.wpm)
+        ? player
+        : worst;
+    });
+    last.knockedOutAt = now;
+    this.publish(room);
+    if (room.allSubmitted()) void this.finish(room);
   }
 
   /**
@@ -1155,6 +1300,7 @@ export class RaceService {
       result: player.result,
       left: player.left,
       cleanChars: player.live?.cleanChars ?? null,
+      outAt: player.knockedOutAt,
     });
     const mode = room.settings.mode;
     room.standings = rankRace(raced.map(entry), mode);

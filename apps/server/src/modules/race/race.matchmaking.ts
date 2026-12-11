@@ -36,6 +36,8 @@ export class MatchmakingService {
   /** Players whose matched race is being created right now. */
   private readonly placing = new Set<string>();
   private matching = false;
+  /** Searching parties: room code to the members' names (shown to each of them). */
+  private readonly parties = new Map<string, string[]>();
   private readonly timer: NodeJS.Timeout;
   private readonly timeoutMs: number;
 
@@ -82,13 +84,82 @@ export class MatchmakingService {
     return this.statusOf(entry);
   }
 
-  /** Stops a search (cancel, disconnect or joining a room). No-op when not searching. */
+  /**
+   * The host's room searches for a ranked race together: everyone in it is queued as one
+   * party, waits in the room meanwhile, and is placed in the same race.
+   */
+  async joinParty(hostId: string): Promise<QueueStatus> {
+    if (!(await getPlatformSettings()).matchmakingEnabled) {
+      throw new SocketError("FORBIDDEN", "Matchmaking is paused at the moment");
+    }
+    const party = this.race.partyOf(hostId);
+    if (this.parties.has(party.code)) {
+      const mine = this.entries.get(hostId);
+      if (mine) return this.statusOf(mine);
+    }
+    for (const member of party.members) {
+      if (this.isQueued(member.userId)) {
+        throw new SocketError("INVALID_STATE", `${member.displayName} is already searching`);
+      }
+    }
+    const skills = await Promise.all(
+      party.members.map((member) => raceRepository.recentSkill(member.userId)),
+    );
+    const queuedAt = this.now();
+    // Checked again after the await: a member may have left or started searching.
+    const again = this.race.partyOf(hostId);
+    if (
+      again.code !== party.code ||
+      again.members.length !== party.members.length ||
+      party.members.some((member) => this.isQueued(member.userId))
+    ) {
+      throw new SocketError("INVALID_STATE", "The room changed: try again");
+    }
+    this.parties.set(
+      party.code,
+      party.members.map((member) => member.displayName),
+    );
+    party.members.forEach((member, index) => {
+      this.entries.set(member.userId, {
+        userId: member.userId,
+        language: party.language,
+        skill: skills[index] ?? null,
+        queuedAt,
+        party: party.code,
+      });
+    });
+    for (const member of party.members) {
+      const entry = this.entries.get(member.userId);
+      if (entry) this.broadcast.status(member.userId, this.statusOf(entry));
+    }
+    void this.tick();
+    const mine = this.entries.get(hostId);
+    if (!mine) throw new SocketError("INVALID_STATE", "The search ended");
+    return this.statusOf(mine);
+  }
+
+  /**
+   * Stops a search (cancel, disconnect or joining a room). No-op when not searching. A
+   * party searches together: one member stopping stops it for all (and tells them).
+   */
   async leave(userId: string, notify = false): Promise<void> {
     const entry = this.entries.get(userId);
     if (!entry) return;
     this.entries.delete(userId);
     await this.record(entry, "CANCELLED");
     if (notify) this.broadcast.ended(userId, "cancelled");
+    if (entry.party) await this.endParty(entry.party, "cancelled");
+  }
+
+  /** Ends a party's search for everyone still in it. */
+  private async endParty(code: string, reason: "timeout" | "cancelled"): Promise<void> {
+    this.parties.delete(code);
+    for (const member of [...this.entries.values()]) {
+      if (member.party !== code) continue;
+      this.entries.delete(member.userId);
+      await this.record(member, reason === "timeout" ? "TIMED_OUT" : "CANCELLED");
+      this.broadcast.ended(member.userId, reason);
+    }
   }
 
   /** One matching pass: time out stale searches, then form and start matches. */
@@ -104,13 +175,22 @@ export class MatchmakingService {
           // Stored before the player is told, so what they see is already on record.
           await this.record(entry, "TIMED_OUT");
           this.broadcast.ended(entry.userId, "timeout");
+          if (entry.party) await this.endParty(entry.party, "timeout");
         }
       }
-      // Someone who joined a room meanwhile is no longer searching.
+      // Someone who joined a room meanwhile is no longer searching. A party waits in its
+      // own room; a member who left it (or a room that started) ends the party's search.
       for (const entry of [...this.entries.values()]) {
-        if (this.searching(entry) && this.race.isBusy(entry.userId)) {
-          this.entries.delete(entry.userId);
-          await this.record(entry, "CANCELLED");
+        if (!this.searching(entry)) continue;
+        const stillThere = entry.party
+          ? this.race.waitingIn(entry.userId, entry.party)
+          : !this.race.isBusy(entry.userId);
+        if (stillThere) continue;
+        this.entries.delete(entry.userId);
+        await this.record(entry, "CANCELLED");
+        if (entry.party) {
+          this.broadcast.ended(entry.userId, "cancelled");
+          await this.endParty(entry.party, "cancelled");
         }
       }
       const blocked = await blockedPairKeys([...this.entries.keys()]);
@@ -146,6 +226,13 @@ export class MatchmakingService {
     const [first] = group;
     if (!first) return;
     try {
+      // Parties wait in their room: out of it now, into the race.
+      for (const member of group) {
+        if (member.party) {
+          this.parties.delete(member.party);
+          await this.race.leave(member.userId);
+        }
+      }
       const room = await this.race.createMatch(
         group.map((member) => member.userId),
         first.language,
@@ -176,6 +263,7 @@ export class MatchmakingService {
       language: entry.language,
       queuedAt: entry.queuedAt,
       skill: entry.skill === null ? null : Math.round(entry.skill),
+      party: entry.party ? (this.parties.get(entry.party) ?? []) : [],
       rangeWpm: range === null ? null : Math.round(range),
       searching: [...this.entries.values()].filter((other) => other.language === entry.language)
         .length,

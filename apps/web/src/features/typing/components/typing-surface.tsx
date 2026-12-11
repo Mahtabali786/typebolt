@@ -33,6 +33,7 @@ import type { CelebrationKind } from "../lib/celebrations";
 import { typingTextStyle } from "../lib/fonts";
 import { useReducedMotion, type MotionPreset } from "../lib/motion";
 import { animateCorrect, animateIncorrect, animateWord, errorFeedback } from "../lib/char-motion";
+import { stepGlide, updateTarget, type GlideTrack } from "../lib/racer-glide";
 import { EffectsEngine, effectMode, playRivalChar, playTypedChar } from "../lib/typing-effects";
 
 const STATE_CLASS: Record<CharState, string> = {
@@ -159,6 +160,8 @@ export interface GhostCursor {
   color?: string | undefined;
   /** The racer's typing effect, played where their caret passes. */
   effect?: RaceEffect | undefined;
+  /** Their live speed: where a new caret's glide starts from. */
+  wpm?: number | undefined;
 }
 
 interface CaretBox {
@@ -190,6 +193,11 @@ export function layoutBox(target: HTMLElement, root: HTMLElement): CaretBox | nu
   // Not inside root (or not rendered): there is no position to show.
   if (node !== root) return null;
   return { x, y, width: target.offsetWidth, height: target.offsetHeight };
+}
+
+/** Two character boxes on the same line (less than half a line apart). */
+function sameLine(a: CaretBox, b: CaretBox): boolean {
+  return Math.abs(a.y - b.y) < Math.max(a.height, b.height) / 2;
 }
 
 /** Where the caret goes for a style, from the box of the character it sits on. */
@@ -327,8 +335,6 @@ export function TypingSurface({
     return starts;
   }, [snapshot.words]);
   const ghostRefs = useRef(new Map<string, HTMLDivElement>());
-  /** Where each racer caret was last placed, to glide along a line but jump between lines. */
-  const ghostPlaced = useRef(new Map<string, { y: number; at: number }>());
 
   // The text reflows without a keystroke when the box resizes (window, phone rotation, a
   // scrollbar appearing) or a web font finishes loading. Each reflow moves every character,
@@ -459,44 +465,106 @@ export function TypingSurface({
     };
   }, [paceRunning, paceWpm, rtl]);
 
-  // Racer cursors: placed on the character each one will type next; hidden when that
-  // character is outside the rendered window.
-  useLayoutEffect(() => {
-    const root = inner.current;
-    if (!root || !ghosts) return;
-    for (const ghost of ghosts) {
-      const element = ghostRefs.current.get(ghost.key);
-      if (!element) continue;
-      const target = root.querySelector<HTMLElement>(`[data-at="${String(ghost.at)}"]`);
-      const box = target ? layoutBox(target, root) : null;
-      if (!box) {
-        element.style.visibility = "hidden";
-        ghostPlaced.current.delete(ghost.key);
-        continue;
-      }
-      // Updates arrive twice a second: glide over the same interval along a line, so the
-      // caret moves steadily like the typist; a new line (or a relayout) is a jump.
-      const previous = ghostPlaced.current.get(ghost.key);
-      const glide =
-        motion !== null && previous?.y === box.y && previous.at !== ghost.at && !snapNext.current;
-      // The racer's effect on the characters they typed since the last update.
-      const engine = effects.current;
-      if (engine && look.rivalEffects && ghost.effect && previous && ghost.at > previous.at) {
-        const from = Math.max(previous.at, ghost.at - RIVAL_EFFECTS_PER_STEP);
-        for (let at = from; at < ghost.at; at++) {
-          const typed = root.querySelector<HTMLElement>(`[data-at="${String(at)}"]`);
-          if (typed?.dataset.state) {
-            playRivalChar(engine, typed, ghost.effect, at, ghost.color, fxSettings, fxMode);
+  // Racer cursors glide continuously (lib/racer-glide.ts): progress reports update each
+  // racer's target, and every animation frame moves the caret on at their own speed,
+  // between characters along a line. A caret is hidden while its character is outside the
+  // rendered window.
+  const glides = useRef(new Map<string, GlideTrack & { fxAt: number; ghost: GhostCursor }>());
+  useEffect(() => {
+    const now = performance.now();
+    const seen = new Set<string>();
+    for (const ghost of ghosts ?? []) {
+      seen.add(ghost.key);
+      const current = glides.current.get(ghost.key);
+      const track = updateTarget(current, ghost.at, now, ghost.wpm);
+      glides.current.set(ghost.key, {
+        ...track,
+        fxAt: current?.fxAt ?? Math.floor(track.shown),
+        ghost,
+      });
+    }
+    for (const key of [...glides.current.keys()]) {
+      if (!seen.has(key)) glides.current.delete(key);
+    }
+  }, [ghosts]);
+  const racing = (ghosts?.length ?? 0) > 0;
+  useEffect(() => {
+    if (!racing) return;
+    let frame = 0;
+    let last = performance.now();
+    const heights = new Map<string, number>();
+    const tick = (now: number) => {
+      const seconds = Math.min(0.1, Math.max(0, (now - last) / 1000));
+      last = now;
+      const root = inner.current;
+      if (root) {
+        // Read every position first, then write: no layout thrashing between racers.
+        const placed: { element: HTMLDivElement; key: string; box: CaretBox | null; x: number }[] =
+          [];
+        for (const [key, entry] of glides.current) {
+          const element = ghostRefs.current.get(key);
+          if (!element) continue;
+          const moved =
+            motion === null
+              ? { ...entry, shown: entry.target }
+              : { ...entry, ...stepGlide(entry, now, seconds) };
+          glides.current.set(key, moved);
+          const index = Math.floor(moved.shown);
+          const fraction = moved.shown - index;
+          const here = root.querySelector<HTMLElement>(`[data-at="${String(index)}"]`);
+          let box = here ? layoutBox(here, root) : null;
+          // The space between words is its own box and sits a few pixels off the letters'
+          // line: on a space, keep the line's height from the letter before it.
+          if (box && here && here.dataset.state === undefined) {
+            const before = root.querySelector<HTMLElement>(`[data-at="${String(index - 1)}"]`);
+            const letter = before ? layoutBox(before, root) : null;
+            if (letter && sameLine(letter, box)) {
+              box = { ...box, y: letter.y, height: letter.height };
+            }
+          }
+          let x = box ? (rtl ? box.x + box.width : box.x) : 0;
+          if (box && fraction > 0) {
+            const nextElement = root.querySelector<HTMLElement>(`[data-at="${String(index + 1)}"]`);
+            const next = nextElement ? layoutBox(nextElement, root) : null;
+            // Along a line only: the next line is reached by moving onto its first character.
+            if (next && sameLine(next, box)) {
+              x += ((rtl ? next.x + next.width : next.x) - x) * fraction;
+            }
+          }
+          // The racer's effect on characters their caret has just passed.
+          const engine = effects.current;
+          const { ghost } = moved;
+          if (engine && look.rivalEffects && ghost.effect && index > moved.fxAt) {
+            for (let at = Math.max(moved.fxAt, index - RIVAL_EFFECTS_PER_STEP); at < index; at++) {
+              const typed = root.querySelector<HTMLElement>(`[data-at="${String(at)}"]`);
+              if (typed?.dataset.state) {
+                playRivalChar(engine, typed, ghost.effect, at, ghost.color, fxSettings, fxMode);
+              }
+            }
+          }
+          if (index > moved.fxAt) glides.current.set(key, { ...moved, fxAt: index });
+          placed.push({ element, key, box, x });
+        }
+        for (const { element, key, box, x } of placed) {
+          if (!box) {
+            element.style.visibility = "hidden";
+            continue;
+          }
+          element.style.visibility = "visible";
+          element.style.transform = `translate(${String(x)}px, ${String(box.y)}px)`;
+          if (heights.get(key) !== box.height) {
+            heights.set(key, box.height);
+            element.style.height = `${String(box.height)}px`;
           }
         }
       }
-      ghostPlaced.current.set(ghost.key, { y: box.y, at: ghost.at });
-      element.style.transition = glide ? "transform 0.5s linear" : "none";
-      element.style.visibility = "visible";
-      element.style.transform = `translate(${String(rtl ? box.x + box.width : box.x)}px, ${String(box.y)}px)`;
-      element.style.height = `${String(box.height)}px`;
-    }
-  });
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [racing, motion, rtl, look.rivalEffects, fxSettings, fxMode]);
 
   // Scroll so the current line is the second visible one (the first with only two lines).
   useLayoutEffect(() => {

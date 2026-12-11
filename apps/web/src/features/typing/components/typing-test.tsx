@@ -375,31 +375,34 @@ export function TypingTest({
 
   return (
     <TypingStage display={look} motion={motion} bare={page}>
-      <div ref={layout} className={cx("flex flex-col", page ? "gap-6" : "gap-5")}>
-        <div className="flex items-start gap-2 transition-opacity duration-300 focus-within:opacity-100 hover:opacity-100 typing:opacity-0">
-          <div className="min-w-0 flex-1">
-            <TestToolbar setup={built.setup} onChange={setSetup} />
-          </div>
-          <div className="flex shrink-0 gap-1.5">
-            <HeaderSlot inline={!page || full}>{settingsButton}</HeaderSlot>
-            {page && (
-              <IconButton
-                label={full ? "Exit fullscreen" : "Fullscreen"}
-                onClick={() => {
-                  toggleFullscreen();
-                  input.current?.focus();
-                }}
-              >
-                <path
-                  d={
-                    full
-                      ? "M8 4h2v6H4V8h4V4Zm6 0h2v4h4v2h-6V4ZM4 14h6v6H8v-4H4v-2Zm10 0h6v2h-4v4h-2v-6Z"
-                      : "M4 4h6v2H6v4H4V4Zm10 0h6v6h-2V6h-4V4ZM4 14h2v4h4v2H4v-6Zm14 0h2v6h-6v-2h4v-4Z"
-                  }
-                />
-              </IconButton>
-            )}
-          </div>
+      <div ref={layout} className="flex flex-col gap-5">
+        <div className="transition-opacity duration-300 focus-within:opacity-100 hover:opacity-100 typing:opacity-0">
+          <TestToolbar
+            setup={built.setup}
+            onChange={setSetup}
+            trailing={
+              <>
+                <HeaderSlot inline={!page || full}>{settingsButton}</HeaderSlot>
+                {page && (
+                  <IconButton
+                    label={full ? "Exit fullscreen" : "Fullscreen"}
+                    onClick={() => {
+                      toggleFullscreen();
+                      input.current?.focus();
+                    }}
+                  >
+                    <path
+                      d={
+                        full
+                          ? "M8 4h2v6H4V8h4V4Zm6 0h2v4h4v2h-6V4ZM4 14h6v6H8v-4H4v-2Zm10 0h6v2h-4v4h-2v-6Z"
+                          : "M4 4h6v2H6v4H4V4Zm10 0h6v6h-2V6h-4V4ZM4 14h2v4h4v2H4v-6Zm14 0h2v6h-6v-2h4v-4Z"
+                      }
+                    />
+                  </IconButton>
+                )}
+              </>
+            }
+          />
         </div>
 
         <div data-enter className="flex flex-col gap-3">

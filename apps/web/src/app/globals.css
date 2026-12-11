@@ -2491,7 +2491,7 @@
 
 /* The width shared by the site header and the typing page, so their edges line up. */
 @theme {
-  --container-page: 88rem;
+  --container-page: 64rem;
 }
 
 @theme inline {

@@ -265,6 +265,21 @@ export function playCompletion(settings: SoundSettings): void {
   play(settings.completion, "enter", settings, settings.master / 100);
 }
 
+/** A moment in a race, as a sound (see `SoundSettings.race`). */
+export type RaceCue = "tick" | "go" | "pass" | "finish";
+const RACE_CUES: Record<RaceCue, { sound: SoundChoice; volume: number }> = {
+  tick: { sound: "digital-blip", volume: 0.7 },
+  go: { sound: "futuristic-pulse", volume: 0.9 },
+  pass: { sound: "soft-pop", volume: 0.6 },
+  finish: { sound: "sci-fi-confirm", volume: 1 },
+};
+
+export function playRaceCue(cue: RaceCue, settings: SoundSettings): void {
+  if (!settings.race || settings.silent || settings.master <= 0) return;
+  const { sound, volume } = RACE_CUES[cue];
+  play(sound, "enter", settings, (settings.master / 100) * volume);
+}
+
 /** A preview in the settings: a keyboard, a key's sound, or any single sound. */
 export function previewSound(
   settings: SoundSettings,

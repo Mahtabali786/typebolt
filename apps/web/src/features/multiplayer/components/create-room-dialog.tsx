@@ -245,7 +245,7 @@ export function CreateRoomDialog({
 
         <div className="flex flex-col gap-1.5">
           <span className="text-sm font-medium">Rules</span>
-          <div role="radiogroup" aria-label="Race rules" className="grid grid-cols-3 gap-2">
+          <div role="radiogroup" aria-label="Race rules" className="grid grid-cols-2 gap-2">
             {RACE_MODE_OPTIONS.map((option) => (
               <button
                 key={option.value}

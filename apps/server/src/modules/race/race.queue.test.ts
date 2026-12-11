@@ -55,3 +55,32 @@ describe("matchmaking rules", () => {
     expect(groups[0]).toHaveLength(2);
   });
 });
+
+describe("parties", () => {
+  const member = (userId: string, party: string, skill: number | null = null): QueueEntry => ({
+    ...entry(userId, skill),
+    party,
+  });
+
+  it("places a party whole, and only with someone from outside it", () => {
+    const party = [member("ann", "P1"), member("kim", "P1")];
+    // Friends alone: no rated race between them.
+    expect(formGroups(party, 0)).toEqual([]);
+    expect(ids(formGroups([...party, entry("bob", null)], 0))).toEqual([["ann", "bob", "kim"]]);
+  });
+
+  it("never splits a party that wouldn't fit", () => {
+    const party = [member("a", "P"), member("b", "P"), member("c", "P")];
+    const groups = formGroups([...party, entry("x", null), entry("y", null)], 0, 4);
+    // a, b, c and one more: the other solo player waits.
+    expect(groups).toHaveLength(1);
+    expect(groups[0]?.filter((e) => e.party === "P")).toHaveLength(3);
+    expect(groups[0]).toHaveLength(4);
+  });
+
+  it("checks every member's skill against the others", () => {
+    const party = [member("slow", "P", 30), member("fast", "P", 90)];
+    // A 31 wpm player suits "slow" but not "fast" yet.
+    expect(formGroups([...party, entry("near", 31)], 0)).toEqual([]);
+  });
+});

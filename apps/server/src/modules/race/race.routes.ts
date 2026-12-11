@@ -3,11 +3,14 @@ import {
   roomCodeSchema,
   uuidParam,
   type RaceLiveStats,
+  type RaceSeason,
 } from "@typinglab/shared";
 import { Router } from "express";
 import { z } from "zod";
 
+import { prisma } from "../../services/database.js";
 import { HttpError } from "../../utils/http-error.js";
+import { findActiveSeason } from "../rating/rating.service.js";
 import { handle } from "../../utils/http/handler.js";
 import { raceHistory, raceResult } from "./race.history.js";
 import { raceRepository } from "./race.repository.js";
@@ -20,6 +23,27 @@ export const raceRoutes = Router()
   .get(
     "/unlocks",
     handle({ auth: "required" }, ({ auth }) => raceRepository.unlockStats(auth.userId)),
+  )
+  // The current ranked season, and the player's rating in it (null before their first).
+  .get(
+    "/season",
+    handle({ auth: "optional" }, async ({ auth }): Promise<RaceSeason | null> => {
+      const season = await findActiveSeason();
+      if (!season) return null;
+      const mine = auth
+        ? await prisma.competitionRating.findUnique({
+            where: { userId_seasonId: { userId: auth.userId, seasonId: season.id } },
+            select: { rating: true, gamesPlayed: true },
+          })
+        : null;
+      return {
+        number: season.number,
+        name: season.name,
+        endsAt: season.endsAt.toISOString(),
+        rating: mine && mine.gamesPlayed > 0 ? Math.round(mine.rating) : null,
+        gamesPlayed: mine?.gamesPlayed ?? 0,
+      };
+    }),
   )
   .get(
     "/public",

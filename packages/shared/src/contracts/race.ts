@@ -228,6 +228,24 @@ export interface RacePlayer {
   effect: RaceEffect;
 }
 
+/** `GET /races/season`: the ranked season now, and your place in it. */
+export const raceSeasonSchema = z.object({
+  number: z.number().int(),
+  name: z.string(),
+  endsAt: z.string(),
+  /** Null until your first ranked race this season. */
+  rating: z.number().nullable(),
+  gamesPlayed: z.number().int(),
+});
+export type RaceSeason = z.infer<typeof raceSeasonSchema>;
+
+/** Where a library passage comes from: shown after a passage race. */
+export interface PassageSource {
+  title: string;
+  /** Author or work, when the passage is a quote; null for the site's own texts. */
+  attribution: string | null;
+}
+
 export interface RoomState {
   code: string;
   competitionId: string;
@@ -239,6 +257,10 @@ export interface RoomState {
   quickJoin: boolean;
   /** A race against ghosts (and bots): just this player, closed to everyone else. */
   practice: boolean;
+  /** A tournament match: its tournament and round. */
+  tournament: { slug: string; name: string; round: number } | null;
+  /** The passage's title and credit, once the race is over (passage races only). */
+  source: PassageSource | null;
   maxPlayers: number;
   settings: RaceSettings;
   players: RacePlayer[];
@@ -300,6 +322,8 @@ export interface QueueStatus {
   rangeWpm: number | null;
   /** Players searching in this language. */
   searching: number;
+  /** Searching as a party: everyone's names (you included); empty when searching alone. */
+  party: string[];
 }
 
 export interface QueueMatched {

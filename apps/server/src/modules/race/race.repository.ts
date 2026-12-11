@@ -227,11 +227,23 @@ export const raceRepository = {
     settings: RaceSettings & { maxPlayers: number };
     /** Matched races are RANKED and need the season they count towards. */
     seasonId?: string | null;
+    /** A tournament match: unrated, filed under its tournament and round. */
+    tournament?: { id: string; round: number } | null;
   }): Promise<string> {
-    const ranked = input.visibility === "MATCH" && Boolean(input.seasonId);
+    const ranked = input.visibility === "MATCH" && Boolean(input.seasonId) && !input.tournament;
     const competition = await prisma.competition.create({
       data: {
-        type: ranked ? "RANKED" : input.visibility === "PRIVATE" ? "PRIVATE" : "QUICK",
+        type: input.tournament
+          ? "TOURNAMENT"
+          : ranked
+            ? "RANKED"
+            : input.visibility === "PRIVATE"
+              ? "PRIVATE"
+              : "QUICK",
+        ...(input.tournament && {
+          tournamentId: input.tournament.id,
+          tournamentRound: input.tournament.round,
+        }),
         seasonId: ranked ? (input.seasonId ?? null) : null,
         visibility: input.visibility === "PUBLIC" ? "PUBLIC" : "LINK",
         roomCode: input.code,
@@ -325,7 +337,7 @@ export const raceRepository = {
     if (count === 0) return null;
     return prisma.typingPassage.findFirst({
       where,
-      select: { id: true, content: true },
+      select: { id: true, content: true, title: true, attribution: true },
       orderBy: { id: "asc" },
       skip: pick(count),
     });

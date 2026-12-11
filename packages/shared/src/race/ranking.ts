@@ -11,7 +11,7 @@ export type RaceOutcome = "FINISHED" | "DNF" | "LEFT";
  * before their first mistake (a clean run all the way, then by speed). "accuracy": the
  * most accurate first, speed only breaking ties.
  */
-export const RACE_MODES = ["standard", "sudden-death", "accuracy"] as const;
+export const RACE_MODES = ["standard", "sudden-death", "accuracy", "knockout"] as const;
 export type RaceMode = (typeof RACE_MODES)[number];
 
 export interface RaceEntry {
@@ -30,6 +30,8 @@ export interface RaceEntry {
    * the keystrokes); null when the run had none.
    */
   cleanChars?: number | null;
+  /** Knockout: when this racer was knocked out (server time); null while still in. */
+  outAt?: number | null;
 }
 
 export interface RaceStanding {
@@ -42,6 +44,7 @@ export function rankRace(
   entries: readonly RaceEntry[],
   mode: RaceMode = "standard",
 ): RaceStanding[] {
+  if (mode === "knockout") return rankKnockout(entries);
   const placed = entries
     .filter((entry) => !entry.left && entry.result?.verified === true)
     .sort((a, b) => {
@@ -79,6 +82,29 @@ export function rankRace(
     standings.push({ key: entry.key, place: null, outcome: entry.left ? "LEFT" : "DNF" });
   }
   return standings;
+}
+
+/**
+ * Knockout: those never knocked out first (ranked as a standard race among themselves),
+ * then the knocked out, the last to go placed highest. A knocked-out racer needs no result.
+ */
+function rankKnockout(entries: readonly RaceEntry[]): RaceStanding[] {
+  const isOut = (entry: RaceEntry) => entry.outAt !== null && entry.outAt !== undefined;
+  const survivors = rankRace(
+    entries.filter((entry) => !isOut(entry)),
+    "standard",
+  );
+  const placedSurvivors = survivors.filter((standing) => standing.place !== null);
+  let next = placedSurvivors.length + 1;
+  const knockedOut = entries
+    .filter((entry) => isOut(entry) && !entry.left)
+    .sort((a, b) => (b.outAt ?? 0) - (a.outAt ?? 0))
+    .map((entry) => ({ key: entry.key, place: next++, outcome: "DNF" as const }));
+  const rest = survivors.filter((standing) => standing.place === null);
+  const left = entries
+    .filter((entry) => isOut(entry) && entry.left)
+    .map((entry) => ({ key: entry.key, place: null, outcome: "LEFT" as const }));
+  return [...placedSurvivors, ...knockedOut, ...rest, ...left];
 }
 
 function sameResult(a: RaceEntry["result"], b: RaceEntry["result"]): boolean {

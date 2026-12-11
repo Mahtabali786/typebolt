@@ -24,7 +24,8 @@ import { errorMessage } from "@/lib/api-client";
 import { whenSocketSignedIn } from "@/lib/socket";
 import { cx } from "@/lib/cx";
 
-import { usePublicRooms, useRaceLiveStats } from "../api";
+import { DivisionBadge } from "@/components/ui/division-badge";
+import { usePublicRooms, useRaceLiveStats, useRaceSeason } from "../api";
 import { useMatchmaking } from "../hooks/use-matchmaking";
 import { useRaceConnection } from "../hooks/use-race-connection";
 import { formatElapsed, invitePath, raceErrorMessage } from "../lib/race";
@@ -32,6 +33,9 @@ import { raceActions } from "../lib/race-actions";
 import { DailyRaceCard } from "@/features/contests/components/daily-race-card";
 
 import { CreateRoomDialog } from "./create-room-dialog";
+import { TournamentCard } from "@/features/tournaments/components/tournament-card";
+import { TournamentMatchNotice } from "@/features/tournaments/components/tournament-match-notice";
+
 import { InviteNotices } from "./room-invites";
 import { ServerUpdateNotice } from "./server-update-notice";
 import { OnlinePlayers } from "./online-players";
@@ -331,7 +335,8 @@ export function RaceLobby() {
             )}
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        {/* Phones: Quick Join (the main action) on its own row first, the rest below. */}
+        <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto">
           <Button
             variant="ghost"
             disabled={(!online && !signedOut) || searching}
@@ -358,17 +363,19 @@ export function RaceLobby() {
             </span>
             Race your ghost
           </Button>
-          <QuickJoinButton
-            language={language}
-            onLanguage={setLanguage}
-            waiting={live?.waitingByLanguage ?? {}}
-            disabled={(!online && !signedOut) || searching}
-            pending={pending === "quick" || queued === "quick"}
-            onJoin={() => {
-              if (signedOut) void asGuest("quick");
-              else void enter("quick", () => actions.quick(language));
-            }}
-          />
+          <div className="order-first w-full sm:order-none sm:w-auto">
+            <QuickJoinButton
+              language={language}
+              onLanguage={setLanguage}
+              waiting={live?.waitingByLanguage ?? {}}
+              disabled={(!online && !signedOut) || searching}
+              pending={pending === "quick" || queued === "quick"}
+              onJoin={() => {
+                if (signedOut) void asGuest("quick");
+                else void enter("quick", () => actions.quick(language));
+              }}
+            />
+          </div>
         </div>
       </header>
 
@@ -397,6 +404,8 @@ export function RaceLobby() {
         <DailyRaceCard language={language} />
         <DailyRaceCard language={language} kind="weekly" />
       </div>
+      <TournamentCard />
+      <TournamentMatchNotice />
 
       {showOnline ? (
         <div className="border-b border-border pb-6">
@@ -526,7 +535,10 @@ export function RaceLobby() {
 
       <div className="grid gap-4 border-t border-border pt-8 md:grid-cols-2">
         <section className="flex flex-col gap-3 rounded-(--radius-card) border border-border bg-surface p-5">
-          <h2 className="font-semibold">Ranked quick match</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-semibold">Ranked quick match</h2>
+            <SeasonLine />
+          </div>
           {searching ? (
             <SearchStatus
               status={search.status}
@@ -615,5 +627,22 @@ export function RaceLobby() {
         />
       )}
     </div>
+  );
+}
+
+/** "Season 4 · 20 days left", and your division once you've raced ranked this season. */
+function SeasonLine() {
+  const season = useRaceSeason().data;
+  // Days are coarse: the time the lobby opened is close enough.
+  const [openedAt] = useState(() => Date.now());
+  if (!season) return null;
+  const days = Math.max(0, Math.ceil((Date.parse(season.endsAt) - openedAt) / 86_400_000));
+  return (
+    <span className="flex items-center gap-2 text-xs text-fg-muted">
+      <span>
+        {season.name} · {days === 1 ? "last day" : `${String(days)} days left`}
+      </span>
+      {season.rating !== null && <DivisionBadge rating={season.rating} />}
+    </span>
   );
 }

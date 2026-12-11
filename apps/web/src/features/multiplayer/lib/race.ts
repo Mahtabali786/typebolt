@@ -115,6 +115,7 @@ export function racerCursors(
       color: playerColor(player.displayName),
       // Their own typing effect plays where their caret passes, the same on every screen.
       effect: player.effect,
+      wpm: player.wpm,
     }));
 }
 
@@ -192,6 +193,7 @@ export const RACE_MODE_OPTIONS: { value: RaceMode; label: string; hint: string }
   { value: "standard", label: "Standard", hint: "Fastest finish wins" },
   { value: "sudden-death", label: "Sudden death", hint: "One mistake and you're out" },
   { value: "accuracy", label: "Accuracy duel", hint: "Fewest mistakes wins" },
+  { value: "knockout", label: "Knockout", hint: "Last place is out every 15 s" },
 ];
 
 /** A highlight of a finished race for the results header. */

@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { expectedScore, pairScore, rateRace, RATING, ratingTier, tierProgress } from "./elo.js";
+import {
+  expectedScore,
+  pairScore,
+  rateRace,
+  RATING,
+  ratingTier,
+  seasonQuarter,
+  seasonStartRating,
+  tierProgress,
+} from "./elo.js";
 
 const player = (key: string, rating: number, place: number | null, gamesPlayed = 20) => ({
   key,
@@ -76,5 +85,19 @@ describe("divisions", () => {
     });
     expect(tierProgress(100).tier).toBe("Bronze");
     expect(tierProgress(2300)).toEqual({ tier: "Master", next: null, share: 1 });
+  });
+});
+
+describe("seasons", () => {
+  it("starts a new season half way back to the start", () => {
+    expect(seasonStartRating(undefined)).toBe(1500);
+    expect(seasonStartRating(1900)).toBe(1700);
+    expect(seasonStartRating(1100)).toBe(1300);
+  });
+
+  it("runs each season for a calendar quarter, in UTC", () => {
+    const { startsAt, endsAt } = seasonQuarter(new Date("2026-12-11T15:00:00Z"));
+    expect(startsAt.toISOString()).toBe("2026-10-01T00:00:00.000Z");
+    expect(endsAt.toISOString()).toBe("2027-01-01T00:00:00.000Z");
   });
 });

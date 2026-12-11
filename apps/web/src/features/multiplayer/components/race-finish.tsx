@@ -278,6 +278,14 @@ export function RaceFinish({ room, me, title, actions, error }: RaceFinishProps)
             <span className="text-sm text-fg-muted">
               {title} · {language} · {racers} {racers === 1 ? "racer" : "racers"}
             </span>
+            {room.source && (
+              <span className="text-sm text-fg-muted">
+                <span aria-hidden="true">📖 </span>
+                You typed{" "}
+                <cite className="font-medium text-fg not-italic">“{room.source.title}”</cite>
+                {room.source.attribution && <> · {room.source.attribution}</>}
+              </span>
+            )}
             {moments.length > 0 && (
               <ul aria-label="Race highlights" className="mt-2 flex flex-wrap gap-1.5">
                 {moments.map((moment, index) => (
@@ -528,15 +536,17 @@ export function RaceFinish({ room, me, title, actions, error }: RaceFinishProps)
           <span>
             {live
               ? `${String(racing.length)} still racing: places can change until everyone is through.`
-              : room.visibility === "MATCH"
-                ? "Ranked race: ratings change with every result."
-                : room.practice
-                  ? "Ghost race: only your own result is saved. Beat your best and it becomes your next ghost."
-                  : room.players.some((player) => player.virtual)
-                    ? "Everyone is through. Bots aren't saved with the race; your place among people is."
-                    : room.visibility === "PUBLIC"
-                      ? "Everyone is through. Rematch opens a new room with the same settings; others can join too."
-                      : "Everyone is through. Rematch opens a new room with the same settings."}
+              : room.tournament
+                ? "Tournament match: the winner goes through to the next round."
+                : room.visibility === "MATCH"
+                  ? "Ranked race: ratings change with every result."
+                  : room.practice
+                    ? "Ghost race: only your own result is saved. Beat your best and it becomes your next ghost."
+                    : room.players.some((player) => player.virtual)
+                      ? "Everyone is through. Bots aren't saved with the race; your place among people is."
+                      : room.visibility === "PUBLIC"
+                        ? "Everyone is through. Rematch opens a new room with the same settings; others can join too."
+                        : "Everyone is through. Rematch opens a new room with the same settings."}
           </span>
           {!live && (
             <Link

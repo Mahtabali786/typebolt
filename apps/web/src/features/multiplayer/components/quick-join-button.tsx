@@ -56,7 +56,7 @@ export function QuickJoinButton({
         type="button"
         disabled={disabled || pending}
         onClick={onJoin}
-        className="flex min-w-32 flex-col items-center justify-center rounded-s-lg bg-accent px-5 py-1.5 text-accent-fg hover:opacity-90 disabled:opacity-60"
+        className="flex min-w-32 flex-1 flex-col items-center justify-center rounded-s-lg bg-accent px-5 py-1.5 text-accent-fg hover:opacity-90 disabled:opacity-60"
       >
         <span className="flex items-center gap-2 text-sm font-semibold">
           {pending && <Spinner />} Quick Join

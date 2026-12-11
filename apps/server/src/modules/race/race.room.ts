@@ -5,7 +5,9 @@ import {
   RACE_LIMITS,
   rankRace,
   transition,
+  isFinalState,
   type LiveStanding,
+  type PassageSource,
   type RaceCharacter,
   type RaceSkin,
   type RaceEffect,
@@ -68,6 +70,8 @@ export interface Player extends PlayerProfile {
   trace: number[];
   /** Server time of the last batch with new keystrokes (inactive racers are removed). */
   lastInputAt: number | null;
+  /** Knockout: when the server knocked this racer out; null while still in. */
+  knockedOutAt: number | null;
   /** A bot or a ghost (race.virtual.ts); null for people. */
   virtual: VirtualRacer | null;
   /** A virtual racer's place on its timeline, once the race text is known. */
@@ -89,6 +93,8 @@ export interface RaceText {
   engine: EngineConfig;
   length: number;
   passageId: string | null;
+  /** The library passage's title and credit (passage races only). */
+  source: PassageSource | null;
   expiresAt: string;
 }
 
@@ -100,10 +106,14 @@ export class RaceRoom {
   quickJoin = false;
   /** A race against ghosts (RoomState.practice): nobody else can join. */
   practice = false;
+  /** A tournament match: which tournament and round (shown instead of "Ranked race"). */
+  tournament: { slug: string; name: string; round: number } | null = null;
   hostId: string;
   readonly players = new Map<string, Player>();
   countdownStartedAt: number | null = null;
   startsAt: number | null = null;
+  /** Knockout: the last time someone was knocked out (or the start). */
+  lastKnockoutAt: number | null = null;
   endsAt: number | null = null;
   text: RaceText | null = null;
   /** The text picked while the room waits, shown to everyone and used by the race. */
@@ -158,6 +168,7 @@ export class RaceRoom {
       result: null,
       trace: [],
       lastInputAt: null,
+      knockedOutAt: null,
       virtual: null,
       pace: null,
     };
@@ -276,7 +287,7 @@ export class RaceRoom {
    */
   backToLobby(now: number): void {
     this.moveTo("WAITING", now);
-    this.countdownStartedAt = this.startsAt = this.endsAt = null;
+    this.countdownStartedAt = this.startsAt = this.endsAt = this.lastKnockoutAt = null;
     this.text = null;
     for (const [userId, player] of this.players) {
       if (player.left) {
@@ -343,7 +354,11 @@ export class RaceRoom {
   /** Everyone still racing has a result, so the race can end before the time limit. */
   allSubmitted(): boolean {
     const racing = this.active();
-    return racing.length > 0 && racing.every((player) => player.result !== null);
+    // A knocked-out racer is done: the race doesn't wait for their submission.
+    return (
+      racing.length > 0 &&
+      racing.every((player) => player.result !== null || player.knockedOutAt !== null)
+    );
   }
 
   clearTimers(): void {
@@ -397,6 +412,7 @@ export class RaceRoom {
           result: player.result,
           left: false,
           cleanChars: player.live?.cleanChars ?? null,
+          outAt: player.knockedOutAt,
         })),
       this.settings.mode,
     );
@@ -432,7 +448,9 @@ export class RaceRoom {
           position: current?.position ?? null,
           rejected: current?.rejected ?? false,
           // Sudden death: made a mistake (their run counts up to it).
-          out: this.settings.mode === "sudden-death" && (player.live?.cleanChars ?? null) !== null,
+          out:
+            player.knockedOutAt !== null ||
+            (this.settings.mode === "sudden-death" && (player.live?.cleanChars ?? null) !== null),
           result: player.result && {
             wpm: player.result.wpm,
             accuracy: player.result.accuracy,
@@ -459,6 +477,7 @@ export class RaceRoom {
       startMode: this.startMode,
       quickJoin: this.quickJoin,
       practice: this.practice,
+      tournament: this.tournament,
       state: this.state,
       maxPlayers: this.maxPlayers,
       settings: this.settings,
@@ -470,6 +489,8 @@ export class RaceRoom {
       reason: this.reason,
       nextCode: this.nextCode,
       preview: this.visibility === "MATCH" ? null : (this.pendingText?.setup.customText ?? null),
+      // Named once the race is over: a quote's source is part of the reveal.
+      source: isFinalState(this.state) ? (this.text?.source ?? null) : null,
     };
   }
 }

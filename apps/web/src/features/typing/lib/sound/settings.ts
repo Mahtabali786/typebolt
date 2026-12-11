@@ -63,6 +63,8 @@ export interface SoundSettings {
   /** A held key repeating: a softer press each time, or silence. */
   hold: boolean;
   completion: "off" | EffectSound | (typeof ENTER_SOUNDS)[number];
+  /** Races: countdown beeps, a pop when you overtake someone, a chime at the finish. */
+  race: boolean;
   keys: Record<SoundKey, KeySound>;
 }
 
@@ -79,6 +81,7 @@ export const DEFAULT_SOUND: SoundSettings = {
   incorrect: "electronic-beep",
   hold: true,
   completion: "sci-fi-confirm",
+  race: false,
   keys: {
     char: key("keyboard"),
     space: key("keyboard"),
@@ -169,6 +172,7 @@ export function repairSound(
           ? "key"
           : d.incorrect,
     hold: bool(raw.hold, d.hold),
+    race: bool(raw.race, d.race),
     completion:
       typeof raw.completion === "string" && COMPLETIONS.has(raw.completion)
         ? (raw.completion as SoundSettings["completion"])

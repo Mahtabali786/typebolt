@@ -14,6 +14,7 @@ const accountSelect = {
   isGuest: true,
   passwordHash: true,
   emailVerifiedAt: true,
+  createdAt: true,
   profile: { select: { displayName: true, avatarUrl: true } },
 } satisfies Prisma.UserSelect;
 

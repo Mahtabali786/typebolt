@@ -4,6 +4,7 @@
  * Client payloads are untrusted: the server validates each one with the schema
  * of the same name in `contracts/race.ts` before acting on it.
  */
+import type { TournamentMatchEvent } from "./tournaments.js";
 import type { LanguageCode } from "../constants/typing.js";
 import type {
   Ack,
@@ -50,6 +51,8 @@ export interface ServerToClientEvents {
   "server:draining": (payload: { until: number }) => void;
   /** Someone in the room sent a reaction. */
   "room:emote": (event: RaceEmoteEvent) => void;
+  /** Your next tournament race is ready (join it now: its countdown is running). */
+  "tournament:match": (event: TournamentMatchEvent) => void;
   /** A friend invited you to their room. */
   "room:invited": (event: RoomInviteEvent) => void;
   /** The whole room, after every change. */
@@ -107,4 +110,6 @@ export interface ClientToServerEvents {
   /** Quick match: search for opponents of similar skill. Idempotent while searching. */
   "queue:join": Acked<{ language?: LanguageCode }, QueueStatus>;
   "queue:leave": Acked<Record<string, never>, null>;
+  /** The host's room searches for a ranked race together (see MatchmakingService). */
+  "queue:party": Acked<Record<string, never>, QueueStatus>;
 }

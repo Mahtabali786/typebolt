@@ -7,7 +7,6 @@ import {
   CUSTOM_TEXT_MAX,
   DIFFICULTY_LEVELS,
   LANGUAGES,
-  MODE_RULES,
   PARAGRAPH_LENGTHS,
   TEST_SETUP_MODES,
   TIME_OPTIONS_SECONDS,
@@ -143,20 +142,26 @@ function CustomNumber({
 export interface TestToolbarProps {
   setup: TestSetup;
   onChange: (patch: Partial<TestSetup>) => void;
+  /** Extra controls at the end of the row (fullscreen, settings), spaced like the rest. */
+  trailing?: ReactNode;
 }
 
 /**
  * Test configuration. Every choice maps to a field of the shared TestSetup; combinations
  * the rules do not allow are disabled with the reason (see `unavailableReason`).
  */
-export const TestToolbar = memo(function TestToolbar({ setup, onChange }: TestToolbarProps) {
+export const TestToolbar = memo(function TestToolbar({
+  setup,
+  onChange,
+  trailing,
+}: TestToolbarProps) {
   const [customLength, setCustomLength] = useState(false);
   const generated = setup.mode === "time" || setup.mode === "words";
   const isPresetTime = (TIME_OPTIONS_SECONDS as readonly number[]).includes(setup.seconds);
   const isPresetCount = (WORD_COUNT_OPTIONS as readonly number[]).includes(setup.wordCount);
 
   return (
-    <div className="flex flex-col items-center gap-2.5">
+    <div className="flex flex-col items-center gap-2">
       <div className="flex flex-wrap items-center justify-center gap-2">
         <Group label="Mode">
           {TEST_SETUP_MODES.map((mode) => (
@@ -270,45 +275,6 @@ export const TestToolbar = memo(function TestToolbar({ setup, onChange }: TestTo
             ))}
           </Group>
         )}
-      </div>
-
-      {(customLength ||
-        (setup.mode === "time" && !isPresetTime) ||
-        (setup.mode === "words" && !isPresetCount)) &&
-        generated && (
-          <div className="flex items-center gap-2">
-            {setup.mode === "time" ? (
-              <CustomNumber
-                key="seconds"
-                label="Seconds"
-                value={setup.seconds}
-                min={CUSTOM_DURATION_LIMITS_SECONDS.min}
-                max={CUSTOM_DURATION_LIMITS_SECONDS.max}
-                onCommit={(seconds) => {
-                  onChange({ seconds });
-                }}
-              />
-            ) : (
-              <CustomNumber
-                key="words"
-                label="Words"
-                value={setup.wordCount}
-                min={WORD_COUNT_LIMITS.min}
-                max={WORD_COUNT_LIMITS.max}
-                onCommit={(wordCount) => {
-                  onChange({ wordCount });
-                }}
-              />
-            )}
-            <span className="text-xs text-fg-subtle">
-              {setup.mode === "time"
-                ? `${String(CUSTOM_DURATION_LIMITS_SECONDS.min)}–${String(CUSTOM_DURATION_LIMITS_SECONDS.max)} s`
-                : `${String(WORD_COUNT_LIMITS.min)}–${String(WORD_COUNT_LIMITS.max)} words`}
-            </span>
-          </div>
-        )}
-
-      <div className="flex flex-wrap items-center justify-center gap-2">
         {generated && (
           <>
             <Select
@@ -372,7 +338,44 @@ export const TestToolbar = memo(function TestToolbar({ setup, onChange }: TestTo
             className="h-8 rounded-full text-xs"
           />
         )}
+        {trailing}
       </div>
+
+      {(customLength ||
+        (setup.mode === "time" && !isPresetTime) ||
+        (setup.mode === "words" && !isPresetCount)) &&
+        generated && (
+          <div className="flex items-center gap-2">
+            {setup.mode === "time" ? (
+              <CustomNumber
+                key="seconds"
+                label="Seconds"
+                value={setup.seconds}
+                min={CUSTOM_DURATION_LIMITS_SECONDS.min}
+                max={CUSTOM_DURATION_LIMITS_SECONDS.max}
+                onCommit={(seconds) => {
+                  onChange({ seconds });
+                }}
+              />
+            ) : (
+              <CustomNumber
+                key="words"
+                label="Words"
+                value={setup.wordCount}
+                min={WORD_COUNT_LIMITS.min}
+                max={WORD_COUNT_LIMITS.max}
+                onCommit={(wordCount) => {
+                  onChange({ wordCount });
+                }}
+              />
+            )}
+            <span className="text-xs text-fg-subtle">
+              {setup.mode === "time"
+                ? `${String(CUSTOM_DURATION_LIMITS_SECONDS.min)}–${String(CUSTOM_DURATION_LIMITS_SECONDS.max)} s`
+                : `${String(WORD_COUNT_LIMITS.min)}–${String(WORD_COUNT_LIMITS.max)} words`}
+            </span>
+          </div>
+        )}
 
       {setup.mode === "custom" && (
         <label className="flex w-full max-w-2xl flex-col gap-1 text-xs text-fg-muted">
@@ -390,12 +393,6 @@ export const TestToolbar = memo(function TestToolbar({ setup, onChange }: TestTo
           />
         </label>
       )}
-
-      <p className="max-w-2xl text-center text-xs text-fg-muted">
-        {MODE_RULES[setup.mode]}
-        {generated && setup.wordSet !== "common" && <> {MODE_RULES[setup.wordSet]}</>}
-        {setup.challenge !== "standard" && <> {MODE_RULES[setup.challenge]}</>}
-      </p>
     </div>
   );
 });
