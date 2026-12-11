@@ -8,6 +8,8 @@ import {
   graphemes,
   isFinalState,
   isLobbyState,
+  type OnlineFriend,
+  type RoomInviteEvent,
   MAX_SEED,
   PRESENCE_LIST_MAX,
   ROOM_FACES_MAX,
@@ -22,6 +24,8 @@ import {
   type PublicRoomSummary,
   type RaceAssignment,
   type RaceLiveStats,
+  type RaceEmote,
+  type RaceEmoteEvent,
   type RaceSettings,
   type RaceStandingsEvent,
   type OnlinePlayers,
@@ -43,11 +47,22 @@ import { raceRepository } from "./race.repository.js";
 import { LiveTracker } from "./race.live.js";
 import type { CompetitionResult, SubmissionCheck } from "./race.results.js";
 import { RaceRoom, type Player, type RaceText } from "./race.room.js";
+import {
+  botProfile,
+  botSpeeds,
+  botTimeline,
+  ghostProfile,
+  ghostTimeline,
+  PaceTracker,
+  virtualRandom,
+} from "./race.virtual.js";
 
 /** Side effects towards connected clients; implemented by the socket layer. */
 export interface RaceBroadcaster {
   state(state: RoomState): void;
   assignment(userId: string, assignment: RaceAssignment): void;
+  /** An invitation for one player (all their tabs). */
+  invited(userId: string, event: RoomInviteEvent): void;
   /** Live standings for a room (throttled by the service). */
   standings(event: RaceStandingsEvent): void;
   /** Subscribes or unsubscribes all of a user's sockets to a room's broadcasts. */
@@ -61,7 +76,14 @@ export interface RaceBroadcaster {
   onlineUsers(): string[];
   /** Tells a player they were taken out of a race. */
   removed(userId: string, code: string, reason: "inactive"): void;
+  /** Tells everyone connected that the server is about to restart. */
+  draining(until: number): void;
+  /** A reaction to everyone in a room. */
+  emote(event: RaceEmoteEvent): void;
 }
+
+/** Shown when a race can't start because the server is about to restart. */
+const DRAIN_MESSAGE = "TypeBolt is updating. New races open again in a minute or two.";
 
 export interface RaceTimings {
   countdownMs: number;
@@ -81,6 +103,8 @@ export interface RaceTimings {
   quickJoinWindowMs: number;
   /** Racers who type nothing for this long are removed from the race. */
   inactiveMs: number;
+  /** A Quick Join room still alone after this long is filled with bots. */
+  botFillMs: number;
 }
 
 export const DEFAULT_TIMINGS: RaceTimings = {
@@ -93,7 +117,13 @@ export const DEFAULT_TIMINGS: RaceTimings = {
   lateJoinCutoffMs: RACE_LIMITS.lateJoinCutoffMs,
   quickJoinWindowMs: RACE_LIMITS.quickJoinWindowMs,
   inactiveMs: RACE_LIMITS.inactiveMs,
+  botFillMs: RACE_LIMITS.botFillMs,
 };
+
+/** Bots that join a quiet Quick Join room. */
+const BOT_FILL = 3;
+/** The speed bots are built around for a player with no results yet (and guests). */
+const DEFAULT_BOT_WPM = 40;
 
 type CreateInput = z.output<typeof createRoomSchema>;
 
@@ -105,13 +135,15 @@ type CreateInput = z.output<typeof createRoomSchema>;
 /** A listed room's players, as faces (seated order). */
 function faces(room: RaceRoom): RaceFace[] {
   return room
-    .active()
+    .humans()
     .slice(0, ROOM_FACES_MAX)
     .map((player) => ({ name: player.displayName, avatarUrl: player.avatarUrl }));
 }
 
 export class RaceService {
   readonly registry = new RoomRegistry();
+  /** Set while the server winds down before a restart: the latest it waits (server clock). */
+  drainingUntil: number | null = null;
 
   constructor(
     private readonly broadcast: RaceBroadcaster,
@@ -133,11 +165,13 @@ export class RaceService {
       const host = open ? room.players.get(room.hostId) : undefined;
       const lead = Math.max(0, ...room.liveStandings().map((standing) => standing.progress));
       return {
-        code: null,
+        // Closed to joiners, open to watchers (public races only: a link-only room's code
+        // stays with its link).
+        code: open ? room.code : null,
         visibility: open ? ("PUBLIC" as const) : ("PRIVATE" as const),
         host: host?.displayName ?? "",
         hostAvatarUrl: host?.avatarUrl ?? null,
-        players: room.active().length,
+        players: room.humans().length,
         maxPlayers: room.maxPlayers,
         state: room.state,
         settings: room.settings,
@@ -155,7 +189,7 @@ export class RaceService {
         visibility: open ? ("PUBLIC" as const) : ("PRIVATE" as const),
         host: host?.displayName ?? "",
         hostAvatarUrl: host?.avatarUrl ?? null,
-        players: room.active().length,
+        players: room.humans().length,
         maxPlayers: room.maxPlayers,
         state: room.state,
         settings: room.settings,
@@ -181,7 +215,8 @@ export class RaceService {
     let racing = 0;
     let waiting = 0;
     for (const room of this.registry.all()) {
-      const players = room.active();
+      // People only: bots and ghosts never count as players online or racing.
+      const players = room.humans();
       const listed = room.visibility === "PUBLIC";
       if (room.state === "COUNTDOWN" || room.state === "IN_PROGRESS") {
         racing += players.length;
@@ -309,7 +344,85 @@ export class RaceService {
     if (current && current.code !== except) await this.leave(userId);
   }
 
+  /** A room someone may watch: any open one but a ghost race (one player's own). */
+  watchable(code: string): RoomState {
+    const room = this.registry.get(code);
+    if (!room || room.practice)
+      throw new SocketError("NOT_FOUND", "No race to watch with that code");
+    return room.snapshot(this.now());
+  }
+
+  /** A room a friend may be invited to, or sent to: a people's room still taking players. */
+  private invitable(room: RaceRoom | undefined): boolean {
+    return (
+      !!room &&
+      !room.practice &&
+      room.visibility !== "MATCH" &&
+      isLobbyState(room.state) &&
+      !room.isFull()
+    );
+  }
+
+  /** Sends an online friend an invitation to the player's room. */
+  async invite(userId: string, username: string): Promise<null> {
+    const room = this.seatedRoom(userId);
+    const me = room.players.get(userId);
+    if (!me || me.left) throw new SocketError("NOT_FOUND", "You are not in this room");
+    const full = room.isFull();
+    if (!this.invitable(room)) {
+      throw new SocketError(
+        full ? "ROOM_FULL" : "INVALID_STATE",
+        full ? "Your room is full" : "Invites are for rooms still taking players",
+      );
+    }
+    const friend = (await raceRepository.friends(userId)).find(
+      (candidate) => candidate.username === username,
+    );
+    if (!friend) throw new SocketError("FORBIDDEN", "You can invite your friends only");
+    if (this.broadcast.socketsOf(friend.id).length === 0) {
+      throw new SocketError("NOT_FOUND", `${friend.displayName} isn't online right now`);
+    }
+    this.broadcast.invited(friend.id, {
+      code: room.code,
+      from: { username: me.username, displayName: me.displayName },
+      language: room.settings.language,
+      at: this.now(),
+    });
+    return null;
+  }
+
+  /** The player's friends who are online, and the room each could be joined in. */
+  async onlineFriends(userId: string): Promise<OnlineFriend[]> {
+    const friends = await raceRepository.friends(userId);
+    return friends
+      .filter((friend) => this.broadcast.socketsOf(friend.id).length > 0)
+      .map((friend) => {
+        const room = this.registry.roomOf(friend.id);
+        return {
+          username: friend.username,
+          displayName: friend.displayName,
+          avatarUrl: friend.avatarUrl,
+          room: room && this.invitable(room) ? room.code : null,
+        };
+      });
+  }
+
+  /** A reaction from a player to their room (the socket layer rate-limits it). */
+  emote(userId: string, emote: RaceEmote): null {
+    const room = this.seatedRoom(userId);
+    const player = room.players.get(userId);
+    if (!player || player.left) throw new SocketError("NOT_FOUND", "You are not in this room");
+    this.broadcast.emote({ code: room.code, username: player.username, emote, at: this.now() });
+    return null;
+  }
+
+  /** Refuses anything that would start a new race while the server winds down. */
+  assertOpen(): void {
+    if (this.drainingUntil !== null) throw new SocketError("UNAVAILABLE", DRAIN_MESSAGE);
+  }
+
   async create(userId: string, input: CreateInput, startMode?: RoomStartMode): Promise<RoomState> {
+    this.assertOpen();
     await this.leaveCurrent(userId);
     const profile = await this.profile(userId);
     const code = this.registry.newCode();
@@ -358,7 +471,8 @@ export class RaceService {
 
   /** Whether the user and anyone in the room have blocked one another. */
   private async blockedIn(room: RaceRoom, userId: string): Promise<boolean> {
-    const pairs = await blockedPairKeys([userId, ...room.players.keys()]);
+    const people = [...room.players.values()].filter((player) => player.virtual === null);
+    const pairs = await blockedPairKeys([userId, ...people.map((player) => player.userId)]);
     return [...pairs].some((pair) => pair.includes(userId));
   }
 
@@ -372,6 +486,8 @@ export class RaceService {
       this.resend(room, userId);
       return room.snapshot(this.now());
     }
+    // Rejoining a room you're in (above) still works; taking a new seat doesn't.
+    this.assertOpen();
     if (await this.blockedIn(room, userId)) {
       throw new SocketError("FORBIDDEN", "You can't join this room");
     }
@@ -390,6 +506,7 @@ export class RaceService {
   }
 
   async quick(userId: string, language: LanguageCode): Promise<RoomState> {
+    this.assertOpen();
     const current = this.registry.roomOf(userId);
     if (current?.visibility === "PUBLIC" && isLobbyState(current.state)) {
       return current.snapshot(this.now());
@@ -406,7 +523,95 @@ export class RaceService {
     const room = this.registry.get(state.code);
     if (!room) return state;
     room.quickJoin = true;
+    this.armBotFill(room);
     return this.publish(room);
+  }
+
+  /**
+   * Nobody else in a Quick Join room after a few seconds: bots join, around the player's
+   * own speed, and the usual countdown starts (people can still join during it).
+   */
+  private armBotFill(room: RaceRoom): void {
+    this.schedule(room, "bots", this.timings.botFillMs, async () => {
+      if (!isLobbyState(room.state) || room.virtuals().length > 0) return;
+      const people = room.humans();
+      const [only] = people;
+      if (people.length !== 1 || !only) return;
+      const around =
+        (await raceRepository.recentAverageWpm(only.userId, room.settings.language)) ??
+        DEFAULT_BOT_WPM;
+      // The await let other events run: someone may have joined, or the room moved on.
+      if (!isLobbyState(room.state) || room.humans().length !== 1) return;
+      const random = virtualRandom(randomInt(0, MAX_SEED + 1));
+      const taken = new Set<string>();
+      const now = this.now();
+      botSpeeds(around, Math.min(BOT_FILL, room.maxPlayers - 1), random).forEach((wpm, index) => {
+        const bot = botProfile(index, wpm, random, taken);
+        taken.add(bot.profile.username);
+        room.addVirtual(bot.profile, bot.racer, now);
+      });
+      room.syncReadiness(now);
+      this.maybeAutoStart(room);
+      this.publish(room);
+    });
+  }
+
+  /**
+   * Race your ghost: the player's best race in the language, and the week's fastest (when
+   * that's someone else), replayed beside them. Bots make up the field when there aren't
+   * two ghosts. A room of its own, closed to everyone else; the countdown starts at once.
+   */
+  async ghost(userId: string, language: LanguageCode): Promise<RoomState> {
+    this.assertOpen();
+    const since = new Date(this.now() - GHOST_WEEK_MS);
+    const [own, top, average] = await Promise.all([
+      raceRepository.bestRun({ userId, language }),
+      raceRepository.bestRun({ language, since, excludeUserId: userId }),
+      raceRepository.recentAverageWpm(userId, language),
+    ]);
+    const state = await this.create(
+      userId,
+      {
+        visibility: "PRIVATE",
+        maxPlayers: RACE_LIMITS.maxPlayers,
+        settings: { ...DEFAULT_SETTINGS, language },
+        startMode: "auto",
+      },
+      "auto",
+    );
+    const room = this.registry.get(state.code);
+    if (!room) return state;
+    room.practice = true;
+    const now = this.now();
+    const ghosts = [
+      own &&
+        ghostProfile(
+          "you",
+          "Your best",
+          `Ghost · ${String(Math.round(own.wpm))} wpm`,
+          own,
+          own.character,
+        ),
+      top &&
+        ghostProfile(
+          "top",
+          top.displayName,
+          `Week's fastest · ${String(Math.round(top.wpm))} wpm`,
+          top,
+          top.character,
+        ),
+    ].filter((ghost) => ghost !== null);
+    for (const ghost of ghosts) room.addVirtual(ghost.profile, ghost.racer, now);
+    const random = virtualRandom(randomInt(0, MAX_SEED + 1));
+    const missing = Math.max(0, 2 - ghosts.length);
+    const taken = new Set<string>();
+    botSpeeds(average ?? own?.wpm ?? DEFAULT_BOT_WPM, missing, random).forEach((wpm, index) => {
+      const bot = botProfile(index, wpm, random, taken);
+      taken.add(bot.profile.username);
+      room.addVirtual(bot.profile, bot.racer, now);
+    });
+    await this.startCountdown(room, this.timings.countdownMs);
+    return room.snapshot(this.now());
   }
 
   /**
@@ -416,6 +621,7 @@ export class RaceService {
    * while others are still typing. A matched race can't be repeated.
    */
   async rematch(userId: string): Promise<RoomState> {
+    this.assertOpen();
     const room = this.registry.roomOf(userId);
     const through =
       room?.state === "IN_PROGRESS" && (room.players.get(userId)?.result ?? null) !== null;
@@ -425,6 +631,8 @@ export class RaceService {
     if (room.visibility === "MATCH") {
       throw new SocketError("FORBIDDEN", "Matched races can't be repeated. Search again");
     }
+    // Against ghosts again: a fresh run (your best may have just changed).
+    if (room.practice) return this.ghost(userId, room.settings.language);
     const next = room.nextCode ? this.registry.get(room.nextCode) : undefined;
     if (next?.isOpen(this.now()) && !next.isFull()) return this.join(userId, next.code);
     const settings = { ...room.settings };
@@ -435,8 +643,14 @@ export class RaceService {
       startMode: room.startMode,
     });
     room.nextCode = state.code;
+    const nextRoom = this.registry.get(state.code);
+    if (nextRoom && room.quickJoin) {
+      nextRoom.quickJoin = true;
+      this.armBotFill(nextRoom);
+      this.publish(nextRoom);
+    }
     this.publish(room);
-    return state;
+    return nextRoom ? nextRoom.snapshot(this.now()) : state;
   }
 
   /** Whether the user is seated in a room that hasn't ended (they can't queue or be matched). */
@@ -450,6 +664,7 @@ export class RaceService {
    * at once. The room is closed to anyone else.
    */
   async createMatch(userIds: string[], language: LanguageCode): Promise<RoomState> {
+    this.assertOpen();
     const profiles = await Promise.all(userIds.map((userId) => this.profile(userId)));
     for (const userId of userIds) {
       if (this.isBusy(userId)) throw new SocketError("INVALID_STATE", "A player is already racing");
@@ -512,7 +727,8 @@ export class RaceService {
   private async afterDeparture(room: RaceRoom): Promise<void> {
     const now = this.now();
     const remaining = room.active().length;
-    if (remaining === 0) {
+    // Bots and ghosts don't race on their own.
+    if (room.humans().length === 0) {
       await this.cancel(room, "Everyone left");
       return;
     }
@@ -574,7 +790,7 @@ export class RaceService {
     room.settings = { ...room.settings, ...changes };
     room.maxPlayers = maxPlayers;
     // New conditions: everyone confirms again.
-    for (const player of room.active()) player.ready = false;
+    for (const player of room.humans()) player.ready = false;
     room.syncReadiness(this.now());
     await raceRepository.updateSettings(room.competitionId, { ...room.settings, maxPlayers });
     if (Object.keys(changes).length > 0) this.prepareText(room);
@@ -607,6 +823,7 @@ export class RaceService {
       throw new SocketError("INVALID_STATE", "Matched races start on their own");
     }
     if (!isLobbyState(room.state)) throw new SocketError("INVALID_STATE", "The race has started");
+    this.assertOpen();
     if (!room.canStart()) {
       throw new SocketError("INVALID_STATE", "Wait for a second player to join");
     }
@@ -675,6 +892,7 @@ export class RaceService {
       ...text,
       expiresAt: new Date(now + countdownMs + this.timings.submissionGraceMs).toISOString(),
     };
+    this.pace(room);
     // Schedule the start first: issuing tests (also to players who join meanwhile) must
     // never delay the moment everyone starts.
     this.schedule(room, "start", room.startsAt - this.now(), () => this.beginRace(room));
@@ -692,8 +910,9 @@ export class RaceService {
     if (!text || countdownAt === null) return;
     for (;;) {
       if (!this.isCountdown(room, countdownAt)) return;
+      // People only: bots and ghosts run on their timelines, with no test of their own.
       const players = room
-        .active()
+        .humans()
         .filter((player) => player.attemptId === null && !room.issuing.has(player.userId));
       if (players.length === 0) return;
       for (const player of players) room.issuing.add(player.userId);
@@ -770,6 +989,37 @@ export class RaceService {
     this.schedule(room, "end", deadline, () => this.finish(room));
     this.startStandings(room);
     this.watchInactivity(room);
+    this.finishVirtuals(room);
+  }
+
+  /** Each bot and ghost gets its timeline for the race text (a new one per race). */
+  private pace(room: RaceRoom): void {
+    const text = room.text;
+    if (!text || room.startsAt === null || room.endsAt === null) return;
+    const random = virtualRandom(text.seed);
+    for (const player of room.virtuals()) {
+      const racer = player.virtual;
+      if (!racer) continue;
+      const times = racer.points
+        ? ghostTimeline(racer.points, text.length)
+        : botTimeline(text.length, racer.wpm, racer.accuracy, random);
+      player.pace = new PaceTracker(times, room.startsAt, room.endsAt, racer.accuracy, this.now);
+    }
+  }
+
+  /** A virtual racer's result is in when it finishes the text (or when the time runs out). */
+  private finishVirtuals(room: RaceRoom): void {
+    for (const player of room.virtuals()) {
+      const pace = player.pace;
+      if (!pace) continue;
+      const at = pace.finishAt ?? room.endsAt ?? this.now();
+      this.schedule(room, `virtual:${player.userId}`, at - this.now(), async () => {
+        if (room.state !== "IN_PROGRESS" || player.result) return;
+        player.result = pace.result;
+        if (room.allSubmitted()) await this.finish(room);
+        else this.publish(room);
+      });
+    }
   }
 
   /**
@@ -784,7 +1034,7 @@ export class RaceService {
       if (!racing()) return;
       const now = this.now();
       const idle = room
-        .active()
+        .humans()
         .filter(
           (player) =>
             player.result === null &&
@@ -855,6 +1105,11 @@ export class RaceService {
     return { received: outcome.received };
   }
 
+  /** Whether an attempt is a player's run in a ranked (matched) race. */
+  isRankedAttempt(attemptId: string): boolean {
+    return this.registry.roomOfAttempt(attemptId)?.visibility === "MATCH";
+  }
+
   /** Extra integrity flags for a race submission (see LiveTracker). */
   checkSubmission(check: SubmissionCheck): string[] {
     const room = this.registry.roomOfAttempt(check.attemptId);
@@ -892,20 +1147,25 @@ export class RaceService {
     room.clearTimers();
     room.moveTo("FINISHED", now);
     // Everyone who was given the race's test (left or not); not those who left before it.
-    const raced = [...room.players.values()].filter((player) => player.attemptId !== null);
-    room.standings = rankRace(
-      raced.map((player) => ({
-        key: player.userId,
-        result: player.result,
-        left: player.left,
-      })),
+    const raced = [...room.players.values()].filter(
+      (player) => player.attemptId !== null || player.virtual !== null,
     );
+    const entry = (player: Player) => ({
+      key: player.userId,
+      result: player.result,
+      left: player.left,
+      cleanChars: player.live?.cleanChars ?? null,
+    });
+    const mode = room.settings.mode;
+    room.standings = rankRace(raced.map(entry), mode);
+    // The record holds people only, placed among themselves: bots and ghosts aren't stored.
+    const people = rankRace(raced.filter((player) => player.virtual === null).map(entry), mode);
     let stored: boolean;
     try {
       stored = await raceRepository.finish(
         room.competitionId,
         new Date(now),
-        room.standings.map((standing) => ({
+        people.map((standing) => ({
           ...standing,
           userId: standing.key,
           attemptId: room.players.get(standing.key)?.attemptId ?? null,
@@ -946,10 +1206,25 @@ export class RaceService {
     }
     room.unlocked = await awardForRace(room.competitionId, new Date(now));
     try {
-      const raced = [...room.players.values()].filter((player) => player.attemptId !== null);
-      room.raceCounts = await raceRepository.finishedRaceCounts(
-        raced.map((player) => player.userId),
+      const raced = [...room.players.values()].filter(
+        (player) => player.attemptId !== null && player.virtual === null,
       );
+      const ids = raced.map((player) => player.userId);
+      const [counts, bests, streaks] = await Promise.all([
+        raceRepository.finishedRaceCounts(ids),
+        raceRepository.previousBests(
+          raced.map((player) => ({ userId: player.userId, attemptId: player.attemptId })),
+          room.settings.language,
+        ),
+        raceRepository.winStreaks(ids),
+      ]);
+      room.raceCounts = counts;
+      for (const id of ids) {
+        room.history.set(id, {
+          previousBest: bests.get(id) ?? null,
+          winStreak: streaks.get(id) ?? 0,
+        });
+      }
     } catch (error) {
       logger.error("Could not count races", { code: room.code, error: String(error) });
     }
@@ -1023,7 +1298,7 @@ export class RaceService {
         if (now - room.closedAt >= this.timings.closedRetentionMs) this.registry.remove(room);
         continue;
       }
-      const nobodyHere = room.active().every((player) => player.sockets.size === 0);
+      const nobodyHere = room.humans().every((player) => player.sockets.size === 0);
       if (
         isLobbyState(room.state) &&
         (nobodyHere || now - room.touchedAt >= this.timings.idleLobbyMs)
@@ -1031,6 +1306,26 @@ export class RaceService {
         if (nobodyHere && now - room.touchedAt < this.timings.lobbyReconnectMs) continue;
         await this.cancel(room, "The room was idle");
       }
+    }
+  }
+
+  /**
+   * Before a restart (a deploy): no new races or seats, rooms that haven't started are
+   * cancelled with the reason, and everyone connected is told. Races under way run to their
+   * end (results still arrive over HTTP); resolves once none are left, or after `maxMs`.
+   */
+  async drain(maxMs: number): Promise<void> {
+    const until = this.now() + maxMs;
+    this.drainingUntil = until;
+    this.broadcast.draining(until);
+    for (const room of this.registry.all()) {
+      if (isLobbyState(room.state) || room.state === "COUNTDOWN") {
+        await this.cancel(room, "The server is updating. Try again in a minute or two.");
+      }
+    }
+    const running = () => this.registry.all().some((room) => room.state === "IN_PROGRESS");
+    while (running() && this.now() < until) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
     }
   }
 
@@ -1094,11 +1389,15 @@ export class RaceService {
   }
 }
 
+/** How far back "the week's fastest" ghost is chosen from. */
+const GHOST_WEEK_MS = 7 * 24 * 60 * 60_000;
+
 const DEFAULT_SETTINGS: RaceSettings = {
   language: "en",
   text: "words",
   wordCount: 30,
   timeLimitSeconds: 120,
+  mode: "standard",
 };
 
 /** Quick Join rooms: a longer run of common words, like a one-minute test for most typists. */

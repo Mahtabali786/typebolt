@@ -22,6 +22,7 @@ import { cx } from "@/lib/cx";
 import { useContests, useContestStats, useCreateContest, type ContestListQuery } from "../api";
 import { shortSpan } from "../lib/format";
 import { CreateContestDialog } from "./create-contest-dialog";
+import { DailyRaceCard } from "./daily-race-card";
 
 type SortField = "participants" | "finished" | "startsAt" | "endsAt";
 
@@ -171,6 +172,11 @@ export function ContestsView() {
           )
         )}
       </header>
+
+      <div className="grid gap-3 lg:grid-cols-2">
+        <DailyRaceCard language={query.language === "all" ? "en" : query.language} />
+        <DailyRaceCard language={query.language === "all" ? "en" : query.language} kind="weekly" />
+      </div>
 
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_17rem]">
         <section aria-labelledby="running" className="flex flex-col gap-3">

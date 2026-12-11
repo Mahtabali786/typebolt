@@ -1,8 +1,10 @@
 import { z } from "zod";
 
+import type { LanguageCode } from "../constants/typing.js";
+import { RACE_MODES } from "../race/ranking.js";
 import { RACE_STATES } from "../race/state.js";
 import { testSetupSchema } from "../text/setup.js";
-import type { RaceCharacter, RaceEffect } from "./typing-display.js";
+import type { RaceCharacter, RaceEffect, RaceSkin } from "./typing-display.js";
 import { engineEventSchema } from "./tests.js";
 import { languageCodeSchema } from "./typing.js";
 
@@ -49,6 +51,8 @@ export const RACE_LIMITS = {
    * is in, so others can still join (rooms the host created wait for the host instead).
    */
   quickJoinWindowMs: 12_000,
+  /** A Quick Join room nobody else has joined after this long is filled with bots. */
+  botFillMs: 6_000,
   /** A racer who types nothing for this long during a race is removed (result not saved). */
   inactiveMs: 25_000,
 } as const;
@@ -77,6 +81,8 @@ const raceSettingFields = {
   text: z.enum(RACE_TEXT_SOURCES),
   wordCount: z.number().int().min(10).max(100),
   timeLimitSeconds: z.number().int().min(30).max(300),
+  /** Party rules for rooms players create (Quick Join and ranked are always "standard"). */
+  mode: z.enum(RACE_MODES),
 };
 
 export const raceSettingsSchema = z.strictObject({
@@ -84,6 +90,7 @@ export const raceSettingsSchema = z.strictObject({
   text: raceSettingFields.text.default("words"),
   wordCount: raceSettingFields.wordCount.default(30),
   timeLimitSeconds: raceSettingFields.timeLimitSeconds.default(120),
+  mode: raceSettingFields.mode.default("standard"),
 });
 export type RaceSettings = z.infer<typeof raceSettingsSchema>;
 
@@ -106,6 +113,39 @@ export type CreateRoomRequest = z.input<typeof createRoomSchema>;
 export const joinRoomSchema = z.strictObject({ code: roomCodeSchema });
 export const quickRaceSchema = z.strictObject({ language: languageCodeSchema.default("en") });
 export const setReadySchema = z.strictObject({ ready: z.boolean() });
+
+/** Reactions a racer can send to the room: a fixed set, so nothing needs moderating. */
+export const RACE_EMOTES = ["👋", "👏", "🔥", "😅", "😮", "gg"] as const;
+export type RaceEmote = (typeof RACE_EMOTES)[number];
+export const sendEmoteSchema = z.strictObject({ emote: z.enum(RACE_EMOTES) });
+
+/** A reaction shown over the sender's lane for a moment. */
+/** A friend asked you to their room (sent to every tab of the invited player). */
+export interface RoomInviteEvent {
+  code: string;
+  from: { username: string; displayName: string };
+  language: LanguageCode;
+  at: number;
+}
+
+/** A friend who is online now, and the room they're in (if it can be joined). */
+export interface OnlineFriend {
+  username: string;
+  displayName: string;
+  avatarUrl: string | null;
+  /** Their room while it is still taking players; null otherwise. */
+  room: string | null;
+}
+
+export const inviteFriendSchema = z.object({ username: z.string().trim().min(1).max(40) });
+
+export interface RaceEmoteEvent {
+  code: string;
+  username: string;
+  emote: RaceEmote;
+  /** Server time it was sent. */
+  at: number;
+}
 export const updateSettingsSchema = z.strictObject({
   /** Only the fields sent change (no defaults here: they would reset the others). */
   settings: z.strictObject(raceSettingFields).partial(),
@@ -133,6 +173,19 @@ export interface RacePlayer {
   isHost: boolean;
   /** Racing without an account, under a generated name. */
   guest: boolean;
+  /** The racer's colourway (always one they've unlocked). */
+  skin: RaceSkin;
+  /**
+   * A bot (filling a quiet Quick Join) or a ghost (replaying a past race), with its label.
+   * Never stored with the race and never rated.
+   */
+  virtual: { kind: "bot" | "ghost"; label: string } | null;
+  /**
+   * After the race (people with an account record): their best race speed in this language
+   * before this race (null on their first), and their wins in a row against other people,
+   * this race included. Null until the race is stored.
+   */
+  history: { previousBest: number | null; winStreak: number } | null;
   ready: boolean;
   connected: boolean;
   /** Live, from the server's replay of the player's keystrokes: 0–1 share of the text. */
@@ -145,6 +198,8 @@ export interface RacePlayer {
   position: number | null;
   /** The server rejected this player's progress as impossible or malformed. */
   rejected: boolean;
+  /** Sudden death: this racer made a mistake; their run counts up to it. */
+  out: boolean;
   /** Server-scored result once submitted. */
   result: {
     wpm: number;
@@ -182,6 +237,8 @@ export interface RoomState {
   startMode: RoomStartMode;
   /** Opened by Quick Join: titled "Quick Join" rather than after its host. */
   quickJoin: boolean;
+  /** A race against ghosts (and bots): just this player, closed to everyone else. */
+  practice: boolean;
   maxPlayers: number;
   settings: RaceSettings;
   players: RacePlayer[];
@@ -234,7 +291,7 @@ export interface ProgressAck {
 // --- Matchmaking ------------------------------------------------------------------------------
 
 export interface QueueStatus {
-  language: "en" | "ur";
+  language: LanguageCode;
   /** Server time the search started. */
   queuedAt: number;
   /** Recent average net wpm used for matching; null without enough history (matches anyone). */
@@ -370,6 +427,8 @@ export const RACE_ERROR_CODES = [
   "RATE_LIMITED",
   "INVALID_PROGRESS",
   "INTERNAL_ERROR",
+  /** The server is updating: races under way finish, new ones open again shortly. */
+  "UNAVAILABLE",
 ] as const;
 export type RaceErrorCode = (typeof RACE_ERROR_CODES)[number];
 

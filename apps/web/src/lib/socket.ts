@@ -11,6 +11,15 @@ export type AppSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 
 let socket: AppSocket | undefined;
 let signedIn = false;
+/** While the server winds down before a restart: the latest it waits (its clock). */
+let drainingUntil: number | null = null;
+const drainingListeners = new Set<() => void>();
+
+function setDraining(until: number | null): void {
+  if (drainingUntil === until) return;
+  drainingUntil = until;
+  for (const listener of drainingListeners) listener();
+}
 
 /**
  * One shared connection per tab, created lazily and connected on demand. The server reads
@@ -30,6 +39,14 @@ export function getSocket(): AppSocket {
     });
     socket.on("disconnect", () => {
       signedIn = false;
+    });
+    // Recorded here, before any component subscribes: the server says it on connecting.
+    socket.on("server:draining", ({ until }) => {
+      setDraining(until);
+    });
+    // A fresh connection is a fresh server (or the same one, which says so again).
+    socket.on("connect", () => {
+      setDraining(null);
     });
   }
   return socket;
@@ -66,4 +83,16 @@ export function reconnectSocket(): void {
   const current = getSocket();
   current.disconnect();
   current.connect();
+}
+
+/** Whether the server is winding down before a restart (see `server:draining`). */
+export function serverDrainingUntil(): number | null {
+  return drainingUntil;
+}
+
+export function onServerDraining(listener: () => void): () => void {
+  drainingListeners.add(listener);
+  return () => {
+    drainingListeners.delete(listener);
+  };
 }

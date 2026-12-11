@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { expectedScore, pairScore, rateRace, RATING, ratingTier } from "./elo.js";
+import { expectedScore, pairScore, rateRace, RATING, ratingTier, tierProgress } from "./elo.js";
 
 const player = (key: string, rating: number, place: number | null, gamesPlayed = 20) => ({
   key,
@@ -64,5 +64,17 @@ describe("multiplayer Elo", () => {
     expect(ratingTier(1500)).toBe("Gold");
     expect(ratingTier(2100)).toBe("Master");
     expect(ratingTier(500)).toBe("Bronze");
+  });
+});
+
+describe("divisions", () => {
+  it("knows the way to the next division, and the top one", () => {
+    expect(tierProgress(1500)).toEqual({
+      tier: "Gold",
+      next: { name: "Platinum", min: 1600 },
+      share: 0.5,
+    });
+    expect(tierProgress(100).tier).toBe("Bronze");
+    expect(tierProgress(2300)).toEqual({ tier: "Master", next: null, share: 1 });
   });
 });

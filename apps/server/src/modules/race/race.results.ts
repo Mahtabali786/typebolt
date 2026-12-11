@@ -50,3 +50,18 @@ export function onCompetitionSubmission(next: Verifier | null): void {
 export function checkCompetitionSubmission(check: SubmissionCheck): string[] {
   return verifier?.(check) ?? [];
 }
+
+/**
+ * Whether a competition submission belongs to a ranked race (its rhythm is reviewed: see
+ * `reviewRhythm`). Answered by the race service, which knows the rooms.
+ */
+type RankedCheck = (attemptId: string) => boolean;
+let rankedCheck: RankedCheck | null = null;
+
+export function onRankedCheck(next: RankedCheck | null): void {
+  rankedCheck = next;
+}
+
+export function isRankedAttempt(attemptId: string): boolean {
+  return rankedCheck?.(attemptId) ?? false;
+}

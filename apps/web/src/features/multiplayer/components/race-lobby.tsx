@@ -29,7 +29,11 @@ import { useMatchmaking } from "../hooks/use-matchmaking";
 import { useRaceConnection } from "../hooks/use-race-connection";
 import { formatElapsed, invitePath, raceErrorMessage } from "../lib/race";
 import { raceActions } from "../lib/race-actions";
+import { DailyRaceCard } from "@/features/contests/components/daily-race-card";
+
 import { CreateRoomDialog } from "./create-room-dialog";
+import { InviteNotices } from "./room-invites";
+import { ServerUpdateNotice } from "./server-update-notice";
 import { OnlinePlayers } from "./online-players";
 import { QuickJoinButton } from "./quick-join-button";
 import { RacesPlayed } from "./races-played";
@@ -148,7 +152,16 @@ function RoomRow({ room, fetchedAt }: { room: PublicRoomSummary; fetchedAt: numb
         <RoomStatus room={room} fetchedAt={fetchedAt} />
       </span>
       <span className="justify-self-end">
-        {racing ? null : room.code ? (
+        {racing ? (
+          room.code && (
+            <Link
+              href={`${invitePath(room.code)}?watch=1`}
+              className="rounded-md border border-border px-3 py-1 text-sm font-medium hover:bg-surface-muted"
+            >
+              Watch
+            </Link>
+          )
+        ) : room.code ? (
           <Link
             href={invitePath(room.code)}
             className="rounded-md border border-border px-3 py-1 text-sm font-medium hover:bg-surface-muted"
@@ -226,7 +239,7 @@ export function RaceLobby() {
   const isGuest = user?.isGuest === true;
   const [showOnline, setShowOnline] = useState(false);
   /** Signed out: the action waiting for the guest session to come online. */
-  const [queued, setQueued] = useState<"quick" | "create" | null>(null);
+  const [queued, setQueued] = useState<"quick" | "create" | "ghost" | null>(null);
   const { socket, status } = useRaceConnection();
   const actions = useMemo(() => raceActions(socket), [socket]);
   const [hovering, setHovering] = useState(false);
@@ -239,7 +252,7 @@ export function RaceLobby() {
   const [filter, setFilter] = useState<LanguageCode | "all">("all");
   const [showRaces, setShowRaces] = useState(true);
   const [code, setCode] = useState("");
-  const [pending, setPending] = useState<"quick" | "create" | null>(null);
+  const [pending, setPending] = useState<"quick" | "create" | "ghost" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // A match was found: open the race (its countdown has already started).
@@ -247,7 +260,7 @@ export function RaceLobby() {
     if (search.kind === "matched") router.push(invitePath(search.code));
   }, [search, router]);
 
-  const enter = async (kind: "quick" | "create", open: () => Promise<RoomState>) => {
+  const enter = async (kind: "quick" | "create" | "ghost", open: () => Promise<RoomState>) => {
     setPending(kind);
     setError(null);
     try {
@@ -262,7 +275,7 @@ export function RaceLobby() {
   const signedOut = status === "signed-out";
 
   /** Signed out: become a guest first, then (once the socket is signed in) do it. */
-  const asGuest = async (kind: "quick" | "create") => {
+  const asGuest = async (kind: "quick" | "create" | "ghost") => {
     setQueued(kind);
     setError(null);
     try {
@@ -275,6 +288,7 @@ export function RaceLobby() {
     }
     setQueued(null);
     if (kind === "create") setCreating(true);
+    else if (kind === "ghost") void enter("ghost", () => actions.ghost(language));
     else void enter("quick", () => actions.quick(language));
   };
   const searching = search.kind === "searching";
@@ -329,6 +343,21 @@ export function RaceLobby() {
           >
             Create room
           </Button>
+          <Button
+            variant="ghost"
+            disabled={(!online && !signedOut) || searching}
+            pending={pending === "ghost" || queued === "ghost"}
+            title={`Race your best run (and the week's fastest) in ${LANGUAGES[language].name}, any time`}
+            onClick={() => {
+              if (signedOut) void asGuest("ghost");
+              else void enter("ghost", () => actions.ghost(language));
+            }}
+          >
+            <span aria-hidden="true" className="me-1.5">
+              👻
+            </span>
+            Race your ghost
+          </Button>
           <QuickJoinButton
             language={language}
             onLanguage={setLanguage}
@@ -361,7 +390,13 @@ export function RaceLobby() {
           to keep your races and play ranked matches.
         </Alert>
       )}
+      <ServerUpdateNotice />
+      <InviteNotices socket={socket} />
       {error && <Alert tone="error">{error}</Alert>}
+      <div className="grid gap-3 lg:grid-cols-2">
+        <DailyRaceCard language={language} />
+        <DailyRaceCard language={language} kind="weekly" />
+      </div>
 
       {showOnline ? (
         <div className="border-b border-border pb-6">

@@ -202,6 +202,20 @@ async function recordContestResult(
 }
 
 export const testsRepository = {
+  /** A report for moderators about an attempt, opened by the system (no reporter). */
+  async reportForReview(attemptId: string, userId: string, flags: string[]) {
+    await prisma.reportedContent.create({
+      data: {
+        reporterId: null,
+        targetType: "ATTEMPT",
+        targetId: attemptId,
+        subjectUserId: userId,
+        reason: "CHEATING",
+        details: `Automatic review of a ranked race: unusual keystroke rhythm (${flags.join(", ")}). The result stands until a moderator decides.`,
+      },
+    });
+  },
+
   /** Creates the issued test and the user's in-progress attempt together. */
   async createIssuedTest(data: NewTest, options: IssueOptions = { context: "TEST" }) {
     const { userId, expiresAt, ...test } = data;

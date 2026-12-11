@@ -408,16 +408,12 @@ export function TypingTest({
 
         <div
           data-enter
-          className={cx(
-            "relative w-full cursor-text rounded-3xl px-5 py-5 shadow-sm ring-1 ring-border/50 sm:px-8 sm:py-6",
-            // On its own page the box is lightly frosted over the background, with a soft light.
-            page ? "tt-glass" : "bg-surface",
-          )}
+          // The text sits straight on the page: no box, border or padding around it.
+          className="relative w-full cursor-text"
           onClick={() => {
             input.current?.focus();
           }}
         >
-          {page && <div aria-hidden="true" className="tt-halo" />}
           <textarea
             data-typing-input
             ref={input}

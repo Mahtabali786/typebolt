@@ -1,8 +1,9 @@
-import type {
-  AdminChallenge,
-  ChallengeInput,
-  ChallengePatch,
-  LanguageCode,
+import {
+  LANGUAGE_CODES,
+  type AdminChallenge,
+  type ChallengeInput,
+  type ChallengePatch,
+  type LanguageCode,
 } from "@typinglab/shared";
 
 /**
@@ -61,7 +62,9 @@ export function emptyChallenge(from?: AdminChallenge): ChallengeForm {
     startsOn: from.startsOn,
     title: from.title,
     description: from.description,
-    language: from.languageCode === "ur" ? "ur" : "en",
+    language: (LANGUAGE_CODES as readonly string[]).includes(from.languageCode)
+      ? (from.languageCode as LanguageCode)
+      : "en",
     mode,
     length: String(mode === "time" ? (setup.seconds ?? 60) : (setup.wordCount ?? 25)),
     minWpm: String(criteria.minWpm ?? 0),

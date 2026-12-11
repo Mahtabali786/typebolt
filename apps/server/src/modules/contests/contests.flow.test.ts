@@ -6,6 +6,8 @@ import {
   contestSessionSchema,
   contestStatsSchema,
   contestSummarySchema,
+  dailyContestCode,
+  weeklyContestCode,
   submittedTestSchema,
   TypingEngine,
   type ContestSession,
@@ -107,6 +109,50 @@ describe("typing competitions", () => {
     const hours = (Date.parse(created.endsAt) - Date.parse(created.startsAt)) / 3_600_000;
     expect(hours).toBe(24);
     expect(created.participants).toBe(0);
+  });
+
+  it("opens one daily race per language and day, the same for everyone", async () => {
+    const first = await ann.client.get("/contests/daily?language=is");
+    expect(first.status).toBe(200);
+    const daily = data(contestSummarySchema).parse(await first.json()).data;
+    codes.push(daily.code);
+    expect(daily.daily).toBe(true);
+    expect(daily.host).toBeNull();
+    expect(daily.code).toBe(dailyContestCode("is", new Date()));
+    // From midnight to midnight, UTC.
+    expect(Date.parse(daily.startsAt) % 86_400_000).toBe(0);
+    expect(Date.parse(daily.endsAt) - Date.parse(daily.startsAt)).toBe(86_400_000);
+
+    // Someone else, at the same time: the same race, not a second one.
+    const [again, other] = await Promise.all([
+      bob.client.get("/contests/daily?language=is"),
+      bob.client.get("/contests/daily?language=is"),
+    ]);
+    for (const response of [again, other]) {
+      expect(data(contestSummarySchema).parse(await response.json()).data.code).toBe(daily.code);
+    }
+    expect(await prisma.contest.count({ where: { code: daily.code } })).toBe(1);
+    // A player-made competition is never "daily".
+    const made = data(contestSummarySchema).parse(
+      await (await ann.client.get(`/contests/${code}`)).json(),
+    ).data;
+    expect(made.daily).toBe(false);
+  });
+
+  it("opens one weekly cup per language, Monday to Monday", async () => {
+    const response = await ann.client.get("/contests/weekly?language=is");
+    expect(response.status).toBe(200);
+    const cup = data(contestSummarySchema).parse(await response.json()).data;
+    codes.push(cup.code);
+    expect(cup).toMatchObject({ weekly: true, daily: false, host: null });
+    expect(cup.code).toBe(weeklyContestCode("is", new Date()));
+    expect(new Date(cup.startsAt).getUTCDay()).toBe(1);
+    expect(Date.parse(cup.startsAt) % 86_400_000).toBe(0);
+    expect(Date.parse(cup.endsAt) - Date.parse(cup.startsAt)).toBe(7 * 86_400_000);
+    const again = data(contestSummarySchema).parse(
+      await (await bob.client.get("/contests/weekly?language=is")).json(),
+    ).data;
+    expect(again.code).toBe(cup.code);
   });
 
   it("refuses a public competition longer than a day, and guests", async () => {

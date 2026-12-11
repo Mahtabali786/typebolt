@@ -1,8 +1,14 @@
 "use client";
 
-import { graphemes, LANGUAGES, RACE_LIMITS, type RoomState } from "@typinglab/shared";
+import {
+  graphemes,
+  LANGUAGES,
+  RACE_LIMITS,
+  type RaceEmote,
+  type RoomState,
+} from "@typinglab/shared";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 
 import { Alert } from "@/components/ui/alert";
 import { Avatar } from "@/components/ui/avatar";
@@ -21,12 +27,15 @@ import type { TypingSession } from "@/features/typing/lib/typing-session";
 import { useLiveProgress } from "../hooks/use-live-progress";
 import { useRaceConnection } from "../hooks/use-race-connection";
 import { useRaceRoom } from "../hooks/use-race-room";
+import { useRoomEmotes } from "../hooks/use-room-emotes";
+import { raceActions } from "../lib/race-actions";
 import { useServerClock } from "../hooks/use-server-clock";
 import { useServerNow } from "../hooks/use-server-now";
 import {
   countdownSeconds,
   invitePath,
   lobbyStatus,
+  RACE_MODE_OPTIONS,
   racePhase,
   racerCursors,
   serverNow,
@@ -36,7 +45,10 @@ import { RaceFinish, type FinishAction } from "./race-finish";
 import { RaceDisplaySettings } from "./race-display-settings";
 import { useRacerCursors } from "../lib/view-prefs";
 import { RaceTrack } from "./race-track";
+import { ServerUpdateNotice } from "./server-update-notice";
 import { RoomSettings } from "./room-settings";
+import { InviteFriends, InviteNotices } from "./room-invites";
+import { EmoteBar, ReactionFeed } from "./room-reactions";
 
 function InviteLink({ code }: { code: string }) {
   const [copied, setCopied] = useState(false);
@@ -124,22 +136,37 @@ function PlayerStack({ players, me }: { players: RoomState["players"]; me: strin
   );
 }
 
+/** The big centred number shows only for the last seconds of the countdown. */
+const OVERLAY_FROM_MS = 3_000;
+
 /**
- * The countdown as a line under the header: full when it starts, empty at GO (server clock).
- * Silent elsewhere.
+ * The whole countdown as a small bar in the room's status line: it fills from the moment
+ * the second player is in until the start (server clock), its colour fading from amber to
+ * green, with the seconds left beside it.
  */
-function StartBar({ room, now }: { room: RoomState; now: number }) {
-  const counting =
-    room.state === "COUNTDOWN" && room.startsAt !== null && room.countdownStartedAt !== null;
-  const total = counting ? Math.max(1, (room.startsAt ?? 0) - (room.countdownStartedAt ?? 0)) : 1;
-  const share = counting ? Math.min(1, Math.max(0, ((room.startsAt ?? 0) - now) / total)) : 0;
+function StartProgress({ room, now }: { room: RoomState; now: number }) {
+  if (room.state !== "COUNTDOWN" || room.startsAt === null || room.countdownStartedAt === null) {
+    return null;
+  }
+  const total = Math.max(1, room.startsAt - room.countdownStartedAt);
+  const remaining = Math.max(0, room.startsAt - now);
+  const done = Math.min(1, 1 - remaining / total);
+  const color = `color-mix(in oklch, var(--tl-success) ${String(Math.round(done * 100))}%, var(--tl-warning))`;
   return (
-    <div aria-hidden="true" className="relative h-px w-full bg-border">
-      <span
-        className="absolute inset-y-[-1px] left-0 rounded-full bg-accent transition-[width] duration-200 ease-linear"
-        style={{ width: `${String(share * 100)}%` }}
-      />
-    </div>
+    <span className="flex items-center gap-2.5" aria-hidden="true">
+      <span className="relative h-1.5 w-[min(14rem,36vw)] overflow-hidden rounded-full bg-fg/10">
+        <span
+          className="absolute inset-y-0 left-0 rounded-full transition-[width] duration-200 ease-linear motion-reduce:transition-none"
+          style={{
+            width: `${String(done * 100)}%`,
+            background: `linear-gradient(90deg, color-mix(in oklch, ${color} 35%, transparent), ${color})`,
+          }}
+        />
+      </span>
+      <span className="min-w-[2.5ch] text-xs font-semibold tabular-nums" style={{ color }}>
+        {countdownSeconds(remaining)}s
+      </span>
+    </span>
   );
 }
 
@@ -192,10 +219,10 @@ function InactivityWarning({ remainingMs }: { remainingMs: number }) {
 }
 
 /**
- * The countdown, over the page from the moment it starts (the second player is in): a
- * frosted backdrop and a glass card counting down on the server's clock, so every player
- * sees the same number at the same moment; then "GO!" while the glass clears and typing
- * opens. It never takes clicks: the text below can be clicked to get ready.
+ * The last three seconds before the start, over the page: a frosted backdrop and a big
+ * 3, 2, 1 on the server's clock, so every player sees the same number at the same moment.
+ * At the start it is gone at once and typing opens (only the glass fades out behind).
+ * It never takes clicks: the text below can be clicked to get ready.
  */
 function CountdownOverlay({
   phase,
@@ -203,105 +230,67 @@ function CountdownOverlay({
   now,
   animate,
   cinematic,
-  players,
-  me,
 }: {
   phase: RacePhase;
   startsAt: number | null;
   now: number;
   animate: boolean;
-  /** Letterbox bars and a vignette during the countdown, opening at GO (Appearance). */
+  /** Letterbox bars and a vignette during the countdown, opening at the start (Appearance). */
   cinematic: boolean;
-  players: RoomState["players"];
-  me: string | undefined;
 }) {
-  const go = phase.kind === "racing" && startsAt !== null && now - startsAt < GO_MS;
-  if (phase.kind !== "countdown" && !go) return null;
-  const label = phase.kind === "countdown" ? String(countdownSeconds(phase.remainingMs)) : "GO!";
-  // How much of the current second is left: the ring sweeps it away.
-  const secondLeft = phase.kind === "countdown" ? (phase.remainingMs % 1000 || 1000) / 1000 : 0;
-  const r = 66;
-  const circumference = 2 * Math.PI * r;
+  const showing = phase.kind === "countdown" && phase.remainingMs <= OVERLAY_FROM_MS;
+  const clearing = phase.kind === "racing" && startsAt !== null && now - startsAt < GO_MS;
+  if (!showing && !clearing) return null;
+  const seconds = showing ? Math.max(1, countdownSeconds(phase.remainingMs)) : 0;
+  // Amber at 3, green at 1.
+  const color =
+    seconds >= 3
+      ? "var(--tl-warning)"
+      : seconds === 2
+        ? "color-mix(in oklch, var(--tl-warning) 50%, var(--tl-success))"
+        : "var(--tl-success)";
   return (
     <div
       role="timer"
       aria-live="assertive"
-      aria-label={phase.kind === "countdown" ? `Starting in ${label}` : "Go"}
+      aria-label={showing ? `Starting in ${String(seconds)}` : "Go"}
       className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center"
     >
       <span
         aria-hidden="true"
         className={cx(
-          "absolute inset-0 bg-bg/40 backdrop-blur-md transition-opacity duration-500",
-          animate && "animate-[tl-fade-in_0.35s_ease-out_both]",
+          "absolute inset-0 bg-bg/40 backdrop-blur-md transition-opacity duration-300",
+          animate && "animate-[tl-fade-in_0.3s_ease-out_both]",
         )}
-        style={{ opacity: go ? 0 : 1 }}
+        style={{ opacity: showing ? 1 : 0 }}
       />
       {cinematic && animate && (
         <>
-          <span className="rt-vignette" style={{ opacity: go ? 0 : 1 }} />
+          <span className="rt-vignette" style={{ opacity: showing ? 1 : 0 }} />
           <span
             className="rt-letterbox top-0 animate-[rt-bars-top_0.7s_cubic-bezier(0.2,0.7,0.2,1)_both]"
-            style={go ? { transform: "translateY(-100%)" } : undefined}
+            style={showing ? undefined : { transform: "translateY(-100%)" }}
           />
           <span
             className="rt-letterbox bottom-0 animate-[rt-bars-bottom_0.7s_cubic-bezier(0.2,0.7,0.2,1)_both]"
-            style={go ? { transform: "translateY(100%)" } : undefined}
+            style={showing ? undefined : { transform: "translateY(100%)" }}
           />
         </>
       )}
-      <div
-        className={cx(
-          "relative flex flex-col items-center gap-5 rounded-[2rem] border border-white/10 bg-surface/55 px-12 pt-8 pb-7 shadow-2xl ring-1 ring-black/10 backdrop-blur-2xl transition-[opacity,transform] duration-500",
-          go && "scale-105 opacity-0 delay-300",
-          animate && "animate-[tl-fade-up_0.4s_cubic-bezier(0.22,1,0.36,1)_both]",
-        )}
-      >
-        <span className="text-xs font-semibold tracking-[0.25em] text-fg-muted uppercase">
-          {go ? "Type!" : "Race starts in"}
+      {showing && (
+        <span
+          // A new element per number: each one pops in on its own.
+          key={seconds}
+          aria-hidden="true"
+          className={cx(
+            "relative text-[9rem] leading-none font-black tracking-tight tabular-nums drop-shadow-[0_4px_32px_rgb(0_0_0/0.35)] sm:text-[11rem]",
+            animate && "animate-[tl-count_0.9s_cubic-bezier(0.22,1,0.36,1)_both]",
+          )}
+          style={{ color }}
+        >
+          {seconds}
         </span>
-        <span className="relative flex size-40 items-center justify-center">
-          <svg viewBox="0 0 160 160" className="absolute inset-0 -rotate-90" aria-hidden="true">
-            <circle
-              cx="80"
-              cy="80"
-              r={r}
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="6"
-              className="text-fg/10"
-            />
-            <circle
-              key={label}
-              cx="80"
-              cy="80"
-              r={r}
-              fill="none"
-              stroke={go ? "var(--tl-success)" : "var(--tl-accent)"}
-              strokeWidth="6"
-              strokeLinecap="round"
-              strokeDasharray={circumference}
-              strokeDashoffset={circumference * (1 - (go ? 1 : secondLeft))}
-              className="transition-[stroke-dashoffset] duration-100 ease-linear"
-            />
-          </svg>
-          <span
-            // A new element per number: each one pops in on its own.
-            key={label}
-            className={cx(
-              "relative font-black tracking-tight tabular-nums drop-shadow-sm",
-              go ? "text-6xl text-success" : "text-8xl text-fg",
-              animate && "animate-[tl-count_0.9s_cubic-bezier(0.22,1,0.36,1)_both]",
-            )}
-          >
-            {label}
-          </span>
-        </span>
-        <span className="flex items-center gap-3 text-sm text-fg-muted">
-          <PlayerStack players={players} me={me} />
-          {players.length} {players.length === 1 ? "racer" : "racers"}
-        </span>
-      </div>
+      )}
     </div>
   );
 }
@@ -355,6 +344,8 @@ export function RaceRoomView({ code }: { code: string }) {
   const raceEffects = useAppearanceStore((state) => state.appearance.raceEffects);
 
   const phase = room ? racePhase(room, now) : null;
+  const emotes = useRoomEmotes(socket, code);
+  const sendEmote = useCallback((emote: RaceEmote) => raceActions(socket).emote(emote), [socket]);
   const [session, setSession] = useState<TypingSession | null>(null);
   const { rejected, lastAcceptedAt } = useLiveProgress(socket, session, phase?.kind === "racing");
   const [cursorsOn] = useRacerCursors();
@@ -424,19 +415,19 @@ export function RaceRoomView({ code }: { code: string }) {
       now={now}
       animate={motion !== null}
       cinematic={raceEffects.includes("start-cinematic")}
-      players={room.players.filter((player) => player.outcome !== "LEFT")}
-      me={me}
     />
   );
   const language = LANGUAGES[room.settings.language].name;
   const title =
     room.visibility === "MATCH"
       ? "Ranked race"
-      : room.quickJoin
-        ? "Quick Join"
-        : room.visibility === "PUBLIC"
-          ? `Room of ${host?.displayName ?? "…"}`
-          : "Private room";
+      : room.practice
+        ? "Ghost race"
+        : room.quickJoin
+          ? "Quick Join"
+          : room.visibility === "PUBLIC"
+            ? `Room of ${host?.displayName ?? "…"}`
+            : "Private room";
   const present = room.players.filter((player) => player.outcome !== "LEFT");
   const seated = room.players.filter((player) => player.outcome !== "LEFT").length;
 
@@ -451,8 +442,23 @@ export function RaceRoomView({ code }: { code: string }) {
             ? "Finished"
             : "Cancelled";
 
+  const meInRoomNow = room.players.find((player) => player.username === me);
+  // Reactions while waiting and once through: never while the player is typing.
+  const canEmote =
+    meInRoomNow !== undefined &&
+    meInRoomNow.outcome !== "LEFT" &&
+    (phase.kind === "lobby" || phase.kind === "finished" || meInRoomNow.result !== null);
+  const trackControls = (
+    <>
+      {canEmote && <EmoteBar onSend={sendEmote} />}
+      <RaceDisplaySettings />
+    </>
+  );
   const header = (
     <div className="flex flex-col gap-3">
+      <ReactionFeed shown={emotes} players={room.players} me={me} />
+      <InviteNotices socket={socket} current={room.code} />
+      <ServerUpdateNotice />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="text-xl font-bold tracking-tight">
@@ -463,9 +469,19 @@ export function RaceRoomView({ code }: { code: string }) {
               ? "Prose passage"
               : `${String(room.settings.wordCount)} words`}
           </Chip>
-          <Chip>up to {room.maxPlayers} players</Chip>
-          {room.visibility === "PRIVATE" && <Chip>Link only</Chip>}
-          {isHost && room.visibility !== "MATCH" && (
+          {room.settings.mode !== "standard" && (
+            <span className="rounded-full border border-accent/50 bg-accent-soft px-2.5 py-0.5 text-xs font-semibold text-accent">
+              {RACE_MODE_OPTIONS.find((option) => option.value === room.settings.mode)?.label} ·{" "}
+              {RACE_MODE_OPTIONS.find((option) => option.value === room.settings.mode)?.hint}
+            </span>
+          )}
+          {room.practice ? (
+            <Chip>Just you · not rated</Chip>
+          ) : (
+            <Chip>up to {room.maxPlayers} players</Chip>
+          )}
+          {room.visibility === "PRIVATE" && !room.practice && <Chip>Link only</Chip>}
+          {isHost && room.visibility !== "MATCH" && !room.practice && (
             <span className="rounded-full border border-accent/50 bg-accent-soft px-2 py-0.5 text-xs font-medium text-accent">
               You are host
             </span>
@@ -499,9 +515,12 @@ export function RaceRoomView({ code }: { code: string }) {
             <span className="font-semibold">{statusText}</span>
           </span>
           {phase.kind === "countdown" && (
-            <span className="rounded-full border border-warning/60 bg-warning/10 px-2.5 py-0.5 text-xs font-semibold text-warning tabular-nums">
-              Starts in {countdownSeconds(phase.remainingMs)}
-            </span>
+            <>
+              <span className="sr-only">
+                Starts in {countdownSeconds(phase.remainingMs)} seconds
+              </span>
+              <StartProgress room={room} now={now} />
+            </>
           )}
         </span>
         <span className="flex flex-wrap items-center gap-2">
@@ -510,9 +529,11 @@ export function RaceRoomView({ code }: { code: string }) {
           )}
           {phase.kind === "lobby" && room.visibility !== "MATCH" && (
             <Chip>
-              {room.startMode === "host"
-                ? "Starts on its own when the room is full"
-                : `Starts ${String(Math.round(RACE_LIMITS.quickJoinWindowMs / 1000))} s after the 2nd player joins`}
+              {room.quickJoin && room.players.every((player) => !player.virtual) && seated === 1
+                ? `Nobody else yet: bots join in ${String(Math.round(RACE_LIMITS.botFillMs / 1000))} s`
+                : room.startMode === "host"
+                  ? "Starts on its own when the room is full"
+                  : `Starts ${String(Math.round(RACE_LIMITS.quickJoinWindowMs / 1000))} s after the 2nd player joins`}
             </Chip>
           )}
           {phase.kind === "lobby" && isHost && room.startMode === "host" && (
@@ -533,7 +554,13 @@ export function RaceRoomView({ code }: { code: string }) {
           {room.visibility === "MATCH" && <Chip>Rated</Chip>}
         </span>
       </div>
-      <StartBar room={room} now={now} />
+      {phase.kind === "lobby" &&
+        user &&
+        !user.isGuest &&
+        room.visibility !== "MATCH" &&
+        !room.practice &&
+        seated < room.maxPlayers && <InviteFriends socket={socket} code={room.code} />}
+      <div aria-hidden="true" className="h-px w-full bg-border" />
     </div>
   );
 
@@ -541,12 +568,7 @@ export function RaceRoomView({ code }: { code: string }) {
     return (
       <div className="flex flex-col gap-6">
         {header}
-        <RaceTrack
-          players={room.players}
-          me={me}
-          racing={false}
-          controls={<RaceDisplaySettings />}
-        />
+        <RaceTrack players={room.players} me={me} racing={false} controls={trackControls} />
         <PreviewText
           text={room.preview}
           note={
@@ -611,7 +633,11 @@ export function RaceRoomView({ code }: { code: string }) {
         ]
       : [
           {
-            label: room.nextCode ? "Join the rematch" : "Rematch",
+            label: room.practice
+              ? "Race your ghost again"
+              : room.nextCode
+                ? "Join the rematch"
+                : "Rematch",
             pending: pending === "rematch",
             onClick: rematch,
           },
@@ -645,7 +671,7 @@ export function RaceRoomView({ code }: { code: string }) {
       players={room.players}
       me={me}
       racing={phase.kind === "racing"}
-      controls={<RaceDisplaySettings />}
+      controls={trackControls}
     />
   );
   // Through while others still race: the results so far, with the race going on below.

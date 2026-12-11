@@ -5,7 +5,11 @@ import {
   CONTEST_CREATE_LIMIT_PER_DAY,
   CONTEST_STANDINGS_MAX,
   CONTEST_TEST_SECONDS,
+  dailyContestCode,
+  weeklyContestCode,
+  cupWeekStart,
   LANGUAGE_CODES,
+  LANGUAGES,
   MAX_SEED,
   normalizeSetup,
   testSetupSchema,
@@ -65,7 +69,76 @@ function summary(row: ContestRow, leader: EntryRow | undefined): ContestSummary 
     startsAt: row.startsAt.toISOString(),
     endsAt: row.endsAt.toISOString(),
     leader: leader ? { ...player(leader.user), wpm: leader.wpm } : null,
+    daily: isDaily(row),
+    weekly: row.hostId === null && row.code === weeklyContestCode(row.languageCode, row.startsAt),
   };
+}
+
+/** The site's daily race: no host, and the fixed code of its language and day. */
+function isDaily(row: ContestRow): boolean {
+  return row.hostId === null && row.code === dailyContestCode(row.languageCode, row.startsAt);
+}
+
+/**
+ * Today's daily race in a language (UTC day), opened the first time anyone asks: one text
+ * for everyone, best verified result ranked, ending at midnight UTC.
+ */
+export async function getDailyContest(
+  language: LanguageCode,
+  now = new Date(),
+): Promise<ContestSummary> {
+  const startsAt = new Date(Math.floor(now.getTime() / DAY_MS) * DAY_MS);
+  return scheduledContest(
+    dailyContestCode(language, startsAt),
+    `Daily race · ${LANGUAGES[language].name}`,
+    language,
+    startsAt,
+    DAY_MS,
+    now,
+  );
+}
+
+/** This week's cup in a language (Monday to Monday, UTC): the daily race's longer cousin. */
+export async function getWeeklyContest(
+  language: LanguageCode,
+  now = new Date(),
+): Promise<ContestSummary> {
+  const startsAt = cupWeekStart(now);
+  return scheduledContest(
+    weeklyContestCode(language, startsAt),
+    `Weekly cup · ${LANGUAGES[language].name}`,
+    language,
+    startsAt,
+    7 * DAY_MS,
+    now,
+  );
+}
+
+/** A competition the site runs on a schedule: opened once, by whoever asks first. */
+async function scheduledContest(
+  code: string,
+  name: string,
+  language: LanguageCode,
+  startsAt: Date,
+  lengthMs: number,
+  now: Date,
+): Promise<ContestSummary> {
+  const row =
+    (await contestsRepository.findByCode(code)) ??
+    (await contestsRepository.createOnce({
+      code,
+      name,
+      visibility: "PUBLIC",
+      hostId: null,
+      languageCode: language,
+      setup: contestSetup(language),
+      seed: randomInt(0, MAX_SEED + 1),
+      startsAt,
+      endsAt: new Date(startsAt.getTime() + lengthMs),
+      createdAt: now,
+    }));
+  const [leader] = await contestsRepository.leaders([row.id]);
+  return summary(row, leader?.contestId === row.id ? leader : undefined);
 }
 
 function standing(entry: EntryRow, rank: number): ContestStanding {

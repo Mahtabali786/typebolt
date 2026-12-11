@@ -6,7 +6,10 @@ import { useMemo, type ReactNode } from "react";
 
 import { Avatar } from "@/components/ui/avatar";
 import { useAuth } from "@/features/auth/api";
+import { DivisionBadge } from "@/components/ui/division-badge";
 import { GuestBadge } from "@/features/auth/components/user-menu";
+
+import { VirtualBadge } from "./virtual-badge";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { useTypingPreferences } from "@/features/typing/hooks/use-typing-preferences";
 import { useMotion } from "@/features/typing/lib/motion";
@@ -21,6 +24,7 @@ import {
   formatDelta,
   ordinal,
   OUTCOME_LABELS,
+  raceMoments,
   resultBadges,
   speedSeries,
 } from "../lib/race";
@@ -222,6 +226,8 @@ export function RaceFinish({ room, me, title, actions, error }: RaceFinishProps)
   const badges = resultBadges(room.players);
   const rated = room.players.some((player) => player.rating !== null);
   const language = LANGUAGES[room.settings.language].name;
+  // Highlights once the standings are final (they can still change mid-race).
+  const moments = live ? [] : raceMoments(room.players, me, language);
   const words = room.preview ? room.preview.trim().split(/\s+/).length : room.settings.wordCount;
 
   // The rival on the chart: the runner-up when the player won, otherwise the winner.
@@ -272,6 +278,30 @@ export function RaceFinish({ room, me, title, actions, error }: RaceFinishProps)
             <span className="text-sm text-fg-muted">
               {title} · {language} · {racers} {racers === 1 ? "racer" : "racers"}
             </span>
+            {moments.length > 0 && (
+              <ul aria-label="Race highlights" className="mt-2 flex flex-wrap gap-1.5">
+                {moments.map((moment, index) => (
+                  <li
+                    key={moment.key}
+                    className={cx(
+                      "flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium",
+                      moment.key === "best" || moment.key === "streak" || moment.key === "promoted"
+                        ? "border-accent/50 bg-accent-soft text-accent"
+                        : "border-border bg-surface/70 text-fg",
+                      motion !== null && "animate-[tl-fade-up_0.45s_ease-out_both]",
+                    )}
+                    style={
+                      motion !== null
+                        ? { animationDelay: `${String(450 + index * 120)}ms` }
+                        : undefined
+                    }
+                  >
+                    <span aria-hidden="true">{moment.icon}</span>
+                    {moment.text}
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -315,6 +345,7 @@ export function RaceFinish({ room, me, title, actions, error }: RaceFinishProps)
                   >
                     {formatDelta(mine.rating.delta)}
                   </span>
+                  <DivisionBadge rating={mine.rating.after} progress className="mt-1.5" />
                 </>
               ) : (
                 words
@@ -424,6 +455,7 @@ export function RaceFinish({ room, me, title, actions, error }: RaceFinishProps)
                           {isMe ? "You" : player.displayName}
                         </span>
                         {player.guest && <GuestBadge />}
+                        {player.virtual && <VirtualBadge virtual={player.virtual} />}
                         {badges.get(player.username)?.map((badge) => (
                           <span
                             key={badge}
@@ -469,6 +501,10 @@ export function RaceFinish({ room, me, title, actions, error }: RaceFinishProps)
                       <td className="px-2 py-2.5 text-end tabular-nums">
                         {player.rating ? (
                           <>
+                            <DivisionBadge
+                              rating={player.rating.after}
+                              className="me-1.5 align-middle"
+                            />
                             {Math.round(player.rating.after)}{" "}
                             <span
                               className={player.rating.delta >= 0 ? "text-success" : "text-error"}
@@ -494,9 +530,13 @@ export function RaceFinish({ room, me, title, actions, error }: RaceFinishProps)
               ? `${String(racing.length)} still racing: places can change until everyone is through.`
               : room.visibility === "MATCH"
                 ? "Ranked race: ratings change with every result."
-                : room.visibility === "PUBLIC"
-                  ? "Everyone is through. Rematch opens a new room with the same settings; others can join too."
-                  : "Everyone is through. Rematch opens a new room with the same settings."}
+                : room.practice
+                  ? "Ghost race: only your own result is saved. Beat your best and it becomes your next ghost."
+                  : room.players.some((player) => player.virtual)
+                    ? "Everyone is through. Bots aren't saved with the race; your place among people is."
+                    : room.visibility === "PUBLIC"
+                      ? "Everyone is through. Rematch opens a new room with the same settings; others can join too."
+                      : "Everyone is through. Rematch opens a new room with the same settings."}
           </span>
           {!live && (
             <Link

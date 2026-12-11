@@ -1,4 +1,11 @@
-import type { Ack, RaceErrorCode, RacePlayer, RoomState } from "@typinglab/shared";
+import {
+  ratingTier,
+  type Ack,
+  type RaceErrorCode,
+  type RaceMode,
+  type RacePlayer,
+  type RoomState,
+} from "@typinglab/shared";
 
 import { nameHue } from "@/components/ui/avatar";
 import type { GhostCursor } from "@/features/typing/components/typing-surface";
@@ -178,4 +185,109 @@ export function finishHeadline(place: number | null, racers: number): string {
   if (place !== null && place <= 3) return `On the podium, ${ordinal(place)} place`;
   if (place !== null) return `You finished ${ordinal(place)}`;
   return "Not placed";
+}
+
+/** Room rules, as offered when creating a room and shown in its header. */
+export const RACE_MODE_OPTIONS: { value: RaceMode; label: string; hint: string }[] = [
+  { value: "standard", label: "Standard", hint: "Fastest finish wins" },
+  { value: "sudden-death", label: "Sudden death", hint: "One mistake and you're out" },
+  { value: "accuracy", label: "Accuracy duel", hint: "Fewest mistakes wins" },
+];
+
+/** A highlight of a finished race for the results header. */
+export interface RaceMoment {
+  key: "best" | "near-best" | "first" | "beat" | "photo" | "streak" | "promoted" | "demoted";
+  icon: string;
+  text: string;
+}
+
+/** Two finishers this close (ms) make a photo finish. */
+export const PHOTO_FINISH_MS = 500;
+
+/**
+ * What stands out about the player's race, from the final standings: a new race best (or
+ * a near miss), how many they beat, a photo finish with a neighbour, and a win streak.
+ */
+export function raceMoments(
+  players: readonly RacePlayer[],
+  me: string | undefined,
+  language: string,
+): RaceMoment[] {
+  const mine = players.find((player) => player.username === me);
+  const result = mine?.result;
+  if (!mine || !result) return [];
+  const moments: RaceMoment[] = [];
+  const history = mine.history;
+  if (history && result.completed && result.verified) {
+    const wpm = Math.round(result.wpm);
+    if (history.previousBest === null) {
+      moments.push({ key: "first", icon: "🏁", text: `First ${language} race on record` });
+    } else if (result.wpm > history.previousBest) {
+      moments.push({
+        key: "best",
+        icon: "⚡",
+        text: `New race best: ${String(wpm)} wpm (was ${String(Math.round(history.previousBest))})`,
+      });
+    } else if (history.previousBest - result.wpm <= 3) {
+      moments.push({
+        key: "near-best",
+        icon: "🎯",
+        text: `Just ${String(Math.max(1, Math.round(history.previousBest - result.wpm)))} wpm off your best`,
+      });
+    }
+  }
+  const others = players.filter((player) => player.username !== me && player.outcome !== null);
+  if (mine.place !== null && others.length > 0) {
+    const place = mine.place;
+    const beaten = others.filter((player) => player.place === null || player.place > place);
+    if (beaten.length > 0) {
+      moments.push({
+        key: "beat",
+        icon: "🏆",
+        text:
+          beaten.length === others.length
+            ? others.length === 1
+              ? `You beat ${others[0]?.displayName ?? "your rival"}`
+              : `You beat all ${String(others.length)} racers`
+            : `You beat ${String(beaten.length)} of ${String(others.length)} racers`,
+      });
+    }
+    const close = others
+      .filter(
+        (player) =>
+          player.place !== null &&
+          Math.abs(player.place - place) === 1 &&
+          player.result?.completed === true &&
+          result.completed,
+      )
+      .map((player) => ({
+        player,
+        gap: Math.abs((player.result?.durationMs ?? 0) - result.durationMs),
+      }))
+      .filter(({ gap }) => gap <= PHOTO_FINISH_MS)
+      .sort((a, b) => a.gap - b.gap)[0];
+    if (close) {
+      moments.push({
+        key: "photo",
+        icon: "📸",
+        text: `Photo finish with ${close.player.displayName}: ${(close.gap / 1000).toFixed(1)} s apart`,
+      });
+    }
+  }
+  // Ranked: a race that moved the player into another division.
+  if (mine.rating) {
+    const before = ratingTier(mine.rating.after - mine.rating.delta);
+    const after = ratingTier(mine.rating.after);
+    if (before !== after) {
+      moments.unshift(
+        mine.rating.delta > 0
+          ? { key: "promoted", icon: "⬆️", text: `Promoted to ${after}` }
+          : { key: "demoted", icon: "⬇️", text: `Down to ${after}: win it back next race` },
+      );
+    }
+  }
+  if (history && history.winStreak >= 2 && mine.place === 1) {
+    moments.push({ key: "streak", icon: "🔥", text: `${String(history.winStreak)} wins in a row` });
+  }
+  return moments;
 }

@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 
 import { Alert } from "@/components/ui/alert";
 import { Avatar } from "@/components/ui/avatar";
+import { DivisionBadge } from "@/components/ui/division-badge";
 import { Spinner } from "@/components/ui/spinner";
 import { useAuth } from "@/features/auth/api";
 import { ApiError, errorMessage } from "@/lib/api-client";
@@ -43,9 +44,16 @@ function Stats({ overview }: { overview: ProfileOverview }) {
     },
     {
       label: rating ? `Rating · Season ${String(rating.season)}` : "Rating",
-      value: rating ? `${String(rating.rating)} ${rating.tier}` : "Unrated",
+      value: rating ? (
+        <span className="flex flex-col gap-1">
+          {rating.rating}
+          <DivisionBadge rating={rating.rating} progress />
+        </span>
+      ) : (
+        "Unrated"
+      ),
     },
-  ];
+  ] satisfies { label: string; value: ReactNode }[];
   return (
     <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
       {tiles.map((tile) => (

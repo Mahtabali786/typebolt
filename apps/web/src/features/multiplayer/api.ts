@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  raceUnlockStatsSchema,
   onlinePlayersSchema,
   publicRoomSummarySchema,
   raceHistoryItemSchema,
@@ -47,6 +48,16 @@ export function useOnlinePlayers(enabled: boolean) {
 }
 
 /** Who is online, racing and waiting, for the lobby header. */
+/** The player's race stats behind the colourways they can pick (signed in only). */
+export function useRaceUnlocks(enabled: boolean) {
+  return useQuery({
+    queryKey: ["races", "unlocks"],
+    enabled,
+    queryFn: ({ signal }) => apiRequest("/races/unlocks", raceUnlockStatsSchema, { signal }),
+    staleTime: 60_000,
+  });
+}
+
 export function useRaceLiveStats() {
   return useQuery({
     queryKey: raceKeys.live,

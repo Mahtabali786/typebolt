@@ -165,6 +165,12 @@ docker compose -f docker-compose.prod.yml --env-file .env.production up -d --bui
   race registry and queue into Redis, add the Socket.IO Redis adapter and sticky sessions,
   and make the start-up clean-up per instance. The code has a seam for this
   (`modules/race/race.registry.ts`).
+- **Updates drain races first.** On SIGTERM (what `docker compose stop`/`up` sends) the API
+  stops taking new races and searches, cancels rooms that haven't started (with the reason),
+  tells every connected player the server is updating, and lets races under way finish for
+  up to `SHUTDOWN_DRAIN_MS` (150 s by default) before it exits. Keep the server's
+  `stop_grace_period` (170 s) longer than that, or Docker kills it mid-race. Set
+  `SHUTDOWN_DRAIN_MS=0` to stop at once.
 - **Web: stateless.** It can run as several replicas behind Caddy.
 - **Uploads** (avatars) are on a local volume; several hosts would need object storage.
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { LANGUAGE_CODES, LANGUAGES } from "../constants/typing.js";
 import {
   ENGLISH_ALTERNATING_EXTRA,
   ENGLISH_DIFFICULT,
@@ -56,11 +57,59 @@ describe("content", () => {
   });
 
   it("every language has a word list and paragraphs", () => {
-    expect(Object.keys(WORD_LISTS).sort()).toEqual(["en", "ur"]);
+    expect(Object.keys(WORD_LISTS).sort()).toEqual([...LANGUAGE_CODES].sort());
+    expect(LANGUAGE_CODES).toHaveLength(60);
+    for (const language of LANGUAGE_CODES) {
+      const words = WORD_LISTS[language];
+      expect(words.length, language).toBeGreaterThanOrEqual(80);
+      expect(new Set(words).size, language).toBe(words.length);
+      expect(
+        words.every((word) => word.length > 0 && !/\s/.test(word)),
+        language,
+      ).toBe(true);
+    }
     expect(ENGLISH_PARAGRAPHS.length).toBeGreaterThanOrEqual(10);
     expect(URDU_PARAGRAPHS.length).toBeGreaterThanOrEqual(5);
     for (const language of CODE_LANGUAGES)
       expect(CODE_SNIPPETS[language].length).toBeGreaterThan(2);
+  });
+});
+
+describe("typing languages", () => {
+  it("builds word tests and paragraphs in every language, in its direction", () => {
+    for (const language of LANGUAGE_CODES) {
+      const words = buildTest(setup({ mode: "words", wordCount: 25, language }), 7);
+      expect(words.engine.text.split(" "), language).toHaveLength(25);
+      expect(words.display.direction, language).toBe(LANGUAGES[language].direction);
+      const paragraph = buildTest(setup({ mode: "paragraph", language }), 7);
+      expect(paragraph.engine.text.length, language).toBeGreaterThan(50);
+      // The same seed gives the same text.
+      expect(buildTest(setup({ mode: "paragraph", language }), 7).engine.text).toBe(
+        paragraph.engine.text,
+      );
+    }
+  });
+
+  it("capitalises and punctuates as each language writes", () => {
+    const random = createSeededRandom(3);
+    const turkish = applyModifiers(
+      ["iyi", "ve", "bir", "gün"],
+      { punctuation: true, capitalization: false, numbers: false, language: "tr" },
+      random,
+    );
+    expect(turkish[0]).toMatch(/^İyi/);
+    const hindi = applyModifiers(
+      ["और", "के", "का", "की", "है", "में", "से", "को", "पर", "यह", "था", "थी", "थे"],
+      { punctuation: true, capitalization: true, numbers: false, language: "hi" },
+      createSeededRandom(5),
+    );
+    expect(hindi.at(-1)).toMatch(/[।?!]$/);
+    const chinese = applyModifiers(
+      ["我们", "你们", "他们", "时间", "今天"],
+      { punctuation: true, capitalization: false, numbers: false, language: "zh" },
+      createSeededRandom(5),
+    );
+    expect(chinese.at(-1)).toMatch(/[。？！]$/);
   });
 });
 

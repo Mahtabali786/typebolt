@@ -84,7 +84,9 @@ services:
       redis: { condition: service_healthy }
     # Live races are held in this process: run exactly one replica (docs/DEPLOYMENT.md §7).
     deploy: { replicas: 1 }
-    stop_grace_period: 15s
+    # On stop, races under way finish first (SHUTDOWN_DRAIN_MS, 150 s by default): leave
+    # room for that plus closing down.
+    stop_grace_period: 170s
     logging: *logging
 
   web:

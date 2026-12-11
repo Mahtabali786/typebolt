@@ -34,6 +34,8 @@ export const contestKeys = {
   all: ["contests"] as const,
   list: (query: ContestListQuery) => ["contests", "list", query] as const,
   stats: ["contests", "stats"] as const,
+  scheduled: (kind: "daily" | "weekly", language: LanguageCode) =>
+    ["contests", kind, language] as const,
   detail: (code: string, viewer: string) => ["contests", "detail", code, viewer] as const,
 };
 
@@ -55,6 +57,19 @@ export function useContests(query: ContestListQuery) {
       }),
     placeholderData: keepPreviousData,
     refetchInterval: 30_000,
+  });
+}
+
+/**
+ * Today's daily race or this week's cup in a language (opened on the server the first time
+ * anyone asks).
+ */
+export function useScheduledContest(kind: "daily" | "weekly", language: LanguageCode) {
+  return useQuery({
+    queryKey: contestKeys.scheduled(kind, language),
+    queryFn: ({ signal }) =>
+      apiRequest(`/contests/${kind}`, contestSummarySchema, { query: { language }, signal }),
+    refetchInterval: 60_000,
   });
 }
 

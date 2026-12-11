@@ -10,7 +10,7 @@ import { Logo } from "./logo";
 export function SiteHeader() {
   return (
     <div>
-      <header className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-4 px-6">
+      <header className="mx-auto flex h-16 w-full max-w-page items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
         <div className="flex items-center gap-6">
           <Logo />
           <nav aria-label="Main" className="hidden sm:block">

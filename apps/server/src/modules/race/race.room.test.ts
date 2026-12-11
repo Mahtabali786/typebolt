@@ -11,6 +11,7 @@ const profile = (name: string): PlayerProfile => ({
   avatarUrl: null,
   guest: false,
   character: "runner",
+  skin: "classic",
   effect: "particle-dissolve",
 });
 

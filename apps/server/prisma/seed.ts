@@ -7,7 +7,7 @@
 import { existsSync } from "node:fs";
 
 import { PrismaPg } from "@prisma/adapter-pg";
-import { catalogueRecords, WORD_LISTS } from "@typinglab/shared";
+import { catalogueRecords, LANGUAGES, WORD_LISTS } from "@typinglab/shared";
 
 import { PrismaClient } from "../src/generated/prisma/client.js";
 import { seedContent } from "./content/seed-content.js";
@@ -31,40 +31,37 @@ function currentQuarter(now: Date): { startsAt: Date; endsAt: Date } {
 }
 
 async function main(): Promise<void> {
-  await prisma.language.upsert({
-    where: { code: "en" },
-    create: { code: "en", name: "English", nativeName: "English", direction: "LTR" },
-    update: {},
-  });
-  await prisma.language.upsert({
-    where: { code: "ur" },
-    create: { code: "ur", name: "Urdu", nativeName: "اردو", direction: "RTL" },
-    update: { isActive: true },
-  });
-
-  await prisma.wordSet.upsert({
-    where: { slug: "english-200" },
-    create: {
-      slug: "english-200",
-      name: "English 200",
-      languageCode: "en",
-      difficulty: "BEGINNER",
-      words: [...WORD_LISTS.en],
-    },
-    update: { words: [...WORD_LISTS.en] },
-  });
-
-  await prisma.wordSet.upsert({
-    where: { slug: "urdu-common" },
-    create: {
-      slug: "urdu-common",
-      name: "Urdu common",
-      languageCode: "ur",
-      difficulty: "BEGINNER",
-      words: [...WORD_LISTS.ur],
-    },
-    update: { words: [...WORD_LISTS.ur] },
-  });
+  // Every typing language, and its common-words set (English and Urdu keep their old slugs).
+  for (const language of Object.values(LANGUAGES)) {
+    const row = {
+      name: language.name,
+      nativeName: language.nativeName,
+      direction: language.direction === "rtl" ? ("RTL" as const) : ("LTR" as const),
+    };
+    await prisma.language.upsert({
+      where: { code: language.code },
+      create: { code: language.code, ...row },
+      update: { ...row, isActive: true },
+    });
+    const words = [...WORD_LISTS[language.code]];
+    const slug =
+      language.code === "en"
+        ? "english-200"
+        : language.code === "ur"
+          ? "urdu-common"
+          : `${language.name.toLowerCase().replaceAll(" ", "-")}-common`;
+    await prisma.wordSet.upsert({
+      where: { slug },
+      create: {
+        slug,
+        name: language.code === "en" ? "English 200" : `${language.name} common`,
+        languageCode: language.code,
+        difficulty: "BEGINNER",
+        words,
+      },
+      update: { words },
+    });
+  }
 
   const now = new Date();
   const hasCurrentSeason = await prisma.season.findFirst({

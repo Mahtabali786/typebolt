@@ -220,10 +220,14 @@ function StartCard({
           {LANGUAGES[contest.language].name} words · the same text every try
         </p>
         {you && (
-          <p className="text-sm">
-            Your best: <span className="font-semibold tabular-nums">{Math.round(you.wpm)} wpm</span>{" "}
-            · #{you.rank} of {contest.participants} · {you.attempts}{" "}
-            {you.attempts === 1 ? "try" : "tries"}
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+            <span>
+              Your best:{" "}
+              <span className="font-semibold tabular-nums">{Math.round(you.wpm)} wpm</span> · #
+              {you.rank} of {contest.participants} · {you.attempts}{" "}
+              {you.attempts === 1 ? "try" : "tries"}
+            </span>
+            <ShareResult contest={contest} you={you} />
           </p>
         )}
         {error && <p className="text-sm text-error">{error}</p>}
@@ -363,8 +367,11 @@ export function ContestView({ code }: { code: string }) {
         <div className="flex flex-col gap-1">
           <p className="flex items-center gap-2 text-xs font-medium tracking-wide text-accent uppercase">
             <span className="rounded bg-accent-soft px-1.5 py-0.5">{data.language}</span>
-            {data.visibility === "PRIVATE" ? "Private competition" : "Public competition"} ·{" "}
-            {durationLabel(data.durationHours)}
+            {data.weekly
+              ? "Weekly cup · Monday to Monday, UTC"
+              : data.daily
+                ? "Daily race · a new one at midnight UTC"
+                : `${data.visibility === "PRIVATE" ? "Private competition" : "Public competition"} · ${durationLabel(data.durationHours)}`}
           </p>
           <h1 className="text-3xl font-bold tracking-tight">{titleOf(data)}</h1>
           <p className="text-sm text-fg-muted">
@@ -413,5 +420,53 @@ export function ContestView({ code }: { code: string }) {
         <Standings contest={data} now={now} />
       </section>
     </div>
+  );
+}
+
+/**
+ * Shares the player's standing as a few lines of text (the phone's share sheet, or the
+ * clipboard): the competition, place, speed and accuracy, and its link. Nothing is sent
+ * anywhere by the site itself.
+ */
+function ShareResult({ contest, you }: { contest: ContestDetail; you: ContestStanding }) {
+  const [copied, setCopied] = useState(false);
+  const share = async () => {
+    const url = `${window.location.origin}/competitions/${contest.code}`;
+    const day = new Date(contest.startsAt).toLocaleDateString(undefined, {
+      day: "numeric",
+      month: "short",
+      timeZone: "UTC",
+    });
+    const title = contest.weekly
+      ? `TypeBolt weekly cup · ${LANGUAGES[contest.language].name} · week of ${day}`
+      : contest.daily
+        ? `TypeBolt daily race · ${LANGUAGES[contest.language].name} · ${day}`
+        : `TypeBolt · ${contest.name ?? "Typing competition"}`;
+    const medal = you.rank === 1 ? "🥇" : you.rank === 2 ? "🥈" : you.rank === 3 ? "🥉" : "🏁";
+    const text = `${title}\n${medal} #${String(you.rank)} of ${String(contest.participants)} · ${String(Math.round(you.wpm))} wpm · ${String(Math.round(you.accuracy))}% accuracy`;
+    try {
+      if (typeof navigator.share === "function") {
+        await navigator.share({ title, text, url });
+        return;
+      }
+      await navigator.clipboard.writeText(`${text}\n${url}`);
+      setCopied(true);
+      window.setTimeout(() => {
+        setCopied(false);
+      }, 2000);
+    } catch {
+      // Closed the share sheet, or the clipboard was refused: nothing to do.
+    }
+  };
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        void share();
+      }}
+      className="rounded-full border border-border px-2.5 py-0.5 text-xs font-medium text-fg-muted hover:border-accent hover:text-accent"
+    >
+      {copied ? "Copied ✓" : "Share result"}
+    </button>
   );
 }

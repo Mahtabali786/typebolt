@@ -10,6 +10,8 @@ const createLimiter = createRateLimiter({ windowMs: 60 * 60_000, limit: 20 });
 export const contestsRoutes = Router()
   .get("/", contestsController.list)
   .get("/stats", contestsController.stats)
+  .get("/daily", contestsController.daily)
+  .get("/weekly", contestsController.weekly)
   .post("/", createLimiter, contestsController.create)
   .get("/:code", contestsController.get)
   .post("/:code/start", contestsController.start);

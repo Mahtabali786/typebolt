@@ -34,8 +34,12 @@ import { HttpError } from "../../utils/http-error.js";
 import { logger } from "../../utils/logger.js";
 import { recordLessonAttempt } from "../academy/academy.progress.js";
 import { awardForTest } from "../achievements/achievements.engine.js";
-import { checkCompetitionSubmission, reportCompetitionResult } from "../race/race.results.js";
-import { assessIntegrity } from "./tests.integrity.js";
+import {
+  checkCompetitionSubmission,
+  isRankedAttempt,
+  reportCompetitionResult,
+} from "../race/race.results.js";
+import { assessIntegrity, reviewRhythm } from "./tests.integrity.js";
 import { testsRepository, type IssueOptions } from "./tests.repository.js";
 
 const gzipAsync = promisify(gzip);
@@ -189,6 +193,11 @@ export async function submitTest(
     );
   }
   const verified = flags.length === 0;
+  // Ranked races: an unusual rhythm asks a moderator to look; the result itself stands.
+  const review =
+    verified && attempt.context === "COMPETITION" && isRankedAttempt(attemptId)
+      ? reviewRhythm(input.events)
+      : [];
 
   const configKey = attempt.test.configKey;
   const comparable = configKey !== NOT_COMPARABLE && verified;
@@ -259,7 +268,7 @@ export async function submitTest(
     userId: auth.userId,
     completedAt: now,
     integrityStatus: verified ? "VERIFIED" : "FLAGGED",
-    integrityFlags: flags,
+    integrityFlags: [...flags, ...review],
     result: {
       wpm: result.wpm,
       rawWpm: result.rawWpm,
@@ -279,7 +288,10 @@ export async function submitTest(
     replay: {
       keystrokes: new Uint8Array(await gzipAsync(JSON.stringify(input.events))),
       // Logs behind a personal record or a flag are kept for review; others expire.
-      retainUntil: isNew || !verified ? null : new Date(now.getTime() + REPLAY_RETENTION_MS),
+      retainUntil:
+        isNew || !verified || review.length > 0
+          ? null
+          : new Date(now.getTime() + REPLAY_RETENTION_MS),
     },
     mistakes: result.mistakes.slice(0, 500).map((mistake) => ({
       wordIndex: mistake.wordIndex,
@@ -315,6 +327,13 @@ export async function submitTest(
         : null,
   });
   if (!saved) throw new HttpError("CONFLICT", "This test was already submitted");
+  if (review.length > 0) {
+    await testsRepository
+      .reportForReview(attemptId, auth.userId, review)
+      .catch((error: unknown) => {
+        logger.error("Could not open a rhythm review", { attemptId, error: String(error) });
+      });
+  }
 
   // Races rank the server-scored result; the race service ignores late or unknown attempts.
   if (attempt.context === "COMPETITION") {

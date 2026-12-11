@@ -100,3 +100,21 @@ export function ratingTier(rating: number): RatingTier {
   for (const entry of RATING_TIERS) if (rating >= entry.min) tier = entry.name;
   return tier;
 }
+
+/** A rating's tier, the next one up and how far along the way there it is (0–1). */
+export function tierProgress(rating: number): {
+  tier: RatingTier;
+  next: { name: RatingTier; min: number } | null;
+  share: number;
+} {
+  const tier = ratingTier(rating);
+  const index = RATING_TIERS.findIndex((entry) => entry.name === tier);
+  const current = RATING_TIERS[index];
+  const next = RATING_TIERS[index + 1] ?? null;
+  if (!current || !next) return { tier, next: null, share: 1 };
+  return {
+    tier,
+    next: { name: next.name, min: next.min },
+    share: Math.min(1, Math.max(0, (rating - current.min) / (next.min - current.min))),
+  };
+}

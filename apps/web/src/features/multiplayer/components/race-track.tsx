@@ -5,6 +5,8 @@ import type { CSSProperties, ReactNode } from "react";
 
 import { Avatar } from "@/components/ui/avatar";
 import { GuestBadge } from "@/features/auth/components/user-menu";
+
+import { VirtualBadge } from "./virtual-badge";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useTypingPreferences } from "@/features/typing/hooks/use-typing-preferences";
 import { useMotion } from "@/features/typing/lib/motion";
@@ -100,6 +102,8 @@ function Lane({
   const { display } = look;
   // Your own character follows your settings at once; others race as they chose.
   const character = me ? display.raceCharacter : player.character;
+  // Others' colourways come checked by the server; your own follows your settings.
+  const skin = me ? display.raceSkin : player.skin;
   const color = playerColor(player.displayName);
   return (
     <li
@@ -130,6 +134,7 @@ function Lane({
               {me ? "You" : player.displayName}
             </span>
             {player.guest && <GuestBadge />}
+            {player.virtual && <VirtualBadge virtual={player.virtual} />}
             {!player.connected && !left && !player.result && (
               <span
                 className="size-1.5 shrink-0 animate-pulse rounded-full bg-warning"
@@ -145,8 +150,10 @@ function Lane({
                   ? `Finished ${ordinal(player.place)}`
                   : "Finished"
                 : racing
-                  ? `${String(percent)}%`
-                  : "In the room"}
+                  ? player.out
+                    ? `Out at ${String(percent)}%`
+                    : `${String(percent)}%`
+                  : (player.virtual?.label ?? "In the room")}
           </span>
         </span>
       </span>
@@ -189,7 +196,11 @@ function Lane({
           />
         )}
         <span
-          className="absolute start-1 bottom-0.5 will-change-transform"
+          className={cx(
+            "absolute start-1 bottom-0.5 will-change-transform",
+            // A ghost is a see-through replay.
+            player.virtual?.kind === "ghost" && "opacity-55 saturate-50",
+          )}
           style={{ transform: travel("3rem") }}
         >
           {look.effects.includes("avatar-glow") && (
@@ -201,6 +212,7 @@ function Lane({
           )}
           <RaceCharacterFigure
             character={character}
+            skin={skin}
             name={player.displayName}
             avatarUrl={player.avatarUrl}
             pose={poseOf(player, racing)}
@@ -270,6 +282,7 @@ function CompactMarker({
       <span className="block w-fit will-change-transform" style={{ transform: travel("2rem") }}>
         <RaceCharacterFigure
           character={me ? look.display.raceCharacter : player.character}
+          skin={me ? look.display.raceSkin : player.skin}
           name={player.displayName}
           avatarUrl={player.avatarUrl}
           pose={poseOf(player, racing)}

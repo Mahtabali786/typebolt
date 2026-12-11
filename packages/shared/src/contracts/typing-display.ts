@@ -35,6 +35,38 @@ export const TYPING_THEMES = [
   "carbon",
   "espresso",
   "deep-sea",
+  // More dark themes
+  "dusk",
+  "nebula",
+  "ember",
+  "abyss",
+  "plum",
+  "moss",
+  "cobalt",
+  "volcano",
+  "polar-night",
+  "lagoon",
+  "rosewood",
+  "storm",
+  "copper",
+  "jade",
+  "orchid",
+  // More light themes
+  "linen",
+  "mint",
+  "lavender",
+  "peach",
+  "sky",
+  "lemon",
+  "rose",
+  "glacier",
+  "latte",
+  "cloud",
+  "meadow",
+  "coral",
+  "porcelain",
+  "honey",
+  "seafoam",
 ] as const;
 export type TypingTheme = (typeof TYPING_THEMES)[number];
 
@@ -250,6 +282,77 @@ export function caretFxLevel(wpm: number, thresholds: readonly number[]): 1 | 2 
  */
 export const RACE_CHARACTERS = ["runner", "fox", "robot", "rocket", "avatar"] as const;
 export type RaceCharacter = (typeof RACE_CHARACTERS)[number];
+
+/**
+ * Racer colourways. "classic" is the colour of the player's name, for everyone; the others
+ * are earned by racing (RACE_SKIN_INFO). The server checks a colourway is unlocked before
+ * anyone else sees it.
+ */
+export const RACE_SKINS = ["classic", "ember", "frost", "gold", "neon"] as const;
+export type RaceSkin = (typeof RACE_SKINS)[number];
+
+/** What a player has done in races, for unlocking colourways. */
+export interface RaceUnlockStats {
+  /** Races finished. */
+  races: number;
+  /** Races won against at least one other person. */
+  wins: number;
+  /** Fastest verified race, in wpm. */
+  bestWpm: number;
+}
+
+export const RACE_SKIN_INFO: Record<
+  RaceSkin,
+  {
+    label: string;
+    /** Body and shade colours; null: the player's own name colour. */
+    colors: { main: string; dark: string } | null;
+    requirement: string;
+    /** How far along the player is (0–1), from their race stats. */
+    progress: (stats: RaceUnlockStats) => number;
+  }
+> = {
+  classic: {
+    label: "Classic",
+    colors: null,
+    requirement: "Your name's own colour",
+    progress: () => 1,
+  },
+  ember: {
+    label: "Ember",
+    colors: { main: "#ff6a2b", dark: "#a8300c" },
+    requirement: "Finish 10 races",
+    progress: (stats) => stats.races / 10,
+  },
+  frost: {
+    label: "Frost",
+    colors: { main: "#7fd3ff", dark: "#2b6f9e" },
+    requirement: "Finish 50 races",
+    progress: (stats) => stats.races / 50,
+  },
+  gold: {
+    label: "Gold",
+    colors: { main: "#f2c230", dark: "#94680a" },
+    requirement: "Win 10 races against other people",
+    progress: (stats) => stats.wins / 10,
+  },
+  neon: {
+    label: "Neon",
+    colors: { main: "#ff3fd8", dark: "#5a1fd1" },
+    requirement: "Race at 100 wpm or more",
+    progress: (stats) => stats.bestWpm / 100,
+  },
+};
+
+export const raceUnlockStatsSchema = z.object({
+  races: z.number().int().nonnegative(),
+  wins: z.number().int().nonnegative(),
+  bestWpm: z.number().nonnegative(),
+});
+
+export function isSkinUnlocked(skin: RaceSkin, stats: RaceUnlockStats): boolean {
+  return RACE_SKIN_INFO[skin].progress(stats) >= 1;
+}
 
 /**
  * How racers move on this player's screen. Smooth: a natural run cycle. Bouncy: livelier,
@@ -499,6 +602,8 @@ const fields = {
   /** Keyboard guide keys tinted by the finger that presses them. */
   fingerColors: z.boolean(),
   raceCharacter: z.enum(RACE_CHARACTERS),
+  /** The racer's colourway (unlocked by racing; the server falls back to "classic"). */
+  raceSkin: z.enum(RACE_SKINS),
   raceAnimation: z.enum(RACE_ANIMATIONS),
   /** Race track effects: the trail of distance covered, dust behind runners, speed lines. */
   raceTrail: z.boolean(),
@@ -584,6 +689,7 @@ export const DEFAULT_TYPING_DISPLAY: TypingDisplay = {
   paceCaret: true,
   fingerColors: true,
   raceCharacter: "runner",
+  raceSkin: "classic",
   raceAnimation: "bouncy",
   raceTrail: true,
   raceDust: true,
@@ -875,6 +981,7 @@ export const typingDisplaySchema = z.preprocess(
       paceCaret: fields.paceCaret.catch(d.paceCaret),
       fingerColors: fields.fingerColors.catch(d.fingerColors),
       raceCharacter: fields.raceCharacter.catch(d.raceCharacter),
+      raceSkin: fields.raceSkin.catch(d.raceSkin),
       raceAnimation: fields.raceAnimation.catch(d.raceAnimation),
       raceTrail: fields.raceTrail.catch(d.raceTrail),
       raceDust: fields.raceDust.catch(d.raceDust),

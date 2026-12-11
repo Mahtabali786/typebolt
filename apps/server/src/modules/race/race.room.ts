@@ -7,6 +7,7 @@ import {
   transition,
   type LiveStanding,
   type RaceCharacter,
+  type RaceSkin,
   type RaceEffect,
   type RacePlayer,
   type RaceSettings,
@@ -20,7 +21,8 @@ import {
 } from "@typinglab/shared";
 
 import { SocketError } from "../../sockets/events.js";
-import type { LiveTracker } from "./race.live.js";
+import type { LiveStats, LiveTracker } from "./race.live.js";
+import type { PaceTracker, VirtualRacer } from "./race.virtual.js";
 
 /**
  * One race room: players, readiness, host and the lifecycle state. Pure domain logic with
@@ -34,6 +36,8 @@ export interface PlayerProfile {
   displayName: string;
   avatarUrl: string | null;
   character: RaceCharacter;
+  /** Always one the player has unlocked (checked when the profile is read). */
+  skin: RaceSkin;
   effect: RaceEffect;
   /** Racing without an account. */
   guest: boolean;
@@ -64,6 +68,19 @@ export interface Player extends PlayerProfile {
   trace: number[];
   /** Server time of the last batch with new keystrokes (inactive racers are removed). */
   lastInputAt: number | null;
+  /** A bot or a ghost (race.virtual.ts); null for people. */
+  virtual: VirtualRacer | null;
+  /** A virtual racer's place on its timeline, once the race text is known. */
+  pace: PaceTracker | null;
+}
+
+/** Where a racer is: from their validated keystrokes, or a virtual racer's timeline. */
+function tracker(player: Player): {
+  count: number;
+  stats(): LiveStats;
+  typedChars(): number;
+} | null {
+  return player.live ?? player.pace;
 }
 
 export interface RaceText {
@@ -81,6 +98,8 @@ export class RaceRoom {
   startMode: RoomStartMode = "auto";
   /** Opened by Quick Join (see RoomState.quickJoin). */
   quickJoin = false;
+  /** A race against ghosts (RoomState.practice): nobody else can join. */
+  practice = false;
   hostId: string;
   readonly players = new Map<string, Player>();
   countdownStartedAt: number | null = null;
@@ -96,6 +115,8 @@ export class RaceRoom {
   ratings = new Map<string, { after: number; delta: number }>();
   /** After the race: each player's finished races in total, and achievements unlocked. */
   raceCounts = new Map<string, number>();
+  /** After the race: each person's earlier best and win streak (RacePlayer.history). */
+  history = new Map<string, { previousBest: number | null; winStreak: number }>();
   unlocked = new Map<string, { code: string; name: string }[]>();
   reason: string | null = null;
   /** Joining closes this long before the start (`RaceTimings.lateJoinCutoffMs`). */
@@ -137,7 +158,27 @@ export class RaceRoom {
       result: null,
       trace: [],
       lastInputAt: null,
+      virtual: null,
+      pace: null,
     };
+  }
+
+  /** Seats a bot or a ghost: always ready, never host. */
+  addVirtual(profile: PlayerProfile, racer: VirtualRacer, now: number): Player {
+    const player = { ...this.newPlayer(profile, now), virtual: racer, ready: true };
+    this.players.set(profile.userId, player);
+    this.touchedAt = now;
+    return player;
+  }
+
+  /** The people still taking part (not bots or ghosts). */
+  humans(): Player[] {
+    return this.active().filter((player) => player.virtual === null);
+  }
+
+  /** Virtual racers seated in the room. */
+  virtuals(): Player[] {
+    return this.active().filter((player) => player.virtual !== null);
   }
 
   /** Players still taking part (not left). */
@@ -169,6 +210,7 @@ export class RaceRoom {
    * closed to anyone else.
    */
   isOpen(now: number): boolean {
+    if (this.practice) return false;
     if (isLobbyState(this.state)) return true;
     return (
       this.visibility !== "MATCH" &&
@@ -223,7 +265,7 @@ export class RaceRoom {
 
   /** The longest-seated connected player becomes host (any active player if none are). */
   private migrateHost(): void {
-    const candidates = this.active().sort((a, b) => a.joinedAt - b.joinedAt);
+    const candidates = this.humans().sort((a, b) => a.joinedAt - b.joinedAt);
     const next = candidates.find((player) => player.sockets.size > 0) ?? candidates[0];
     if (next) this.hostId = next.userId;
   }
@@ -289,7 +331,7 @@ export class RaceRoom {
     if (this.startsAt === null || now < this.startsAt) return;
     const second = Math.floor((now - this.startsAt) / 1000);
     for (const player of this.players.values()) {
-      const live = player.live;
+      const live = tracker(player);
       if (!live || player.left) continue;
       const done = live.stats().finished && player.trace.length > 0;
       if (done && player.trace.at(-1) === live.typedChars()) continue;
@@ -313,14 +355,14 @@ export class RaceRoom {
   liveStandings(): LiveStanding[] {
     const stats = [...this.players.values()].map((player) => ({
       player,
-      stats: player.live?.stats() ?? null,
+      stats: tracker(player)?.stats() ?? null,
     }));
     const positions = livePositions(
       stats
         // Ranked once they've typed something; before that nobody leads.
         .filter(
           ({ player, stats: live }) =>
-            live && !player.left && !live.rejected && (player.live?.count ?? 0) > 0,
+            live && !player.left && !live.rejected && (tracker(player)?.count ?? 0) > 0,
         )
         .map(({ player, stats: live }) => ({
           key: player.userId,
@@ -350,7 +392,13 @@ export class RaceRoom {
     return rankRace(
       [...this.players.values()]
         .filter((player) => player.result !== null && !player.left)
-        .map((player) => ({ key: player.userId, result: player.result, left: false })),
+        .map((player) => ({
+          key: player.userId,
+          result: player.result,
+          left: false,
+          cleanChars: player.live?.cleanChars ?? null,
+        })),
+      this.settings.mode,
     );
   }
 
@@ -369,17 +417,22 @@ export class RaceRoom {
           displayName: player.displayName,
           avatarUrl: player.avatarUrl,
           character: player.character,
+          skin: player.skin,
           effect: player.effect,
           isHost: player.userId === this.hostId,
           guest: player.guest,
+          virtual: player.virtual && { kind: player.virtual.kind, label: player.virtual.label },
+          history: this.history.get(player.userId) ?? null,
           ready: player.ready,
-          connected: player.sockets.size > 0,
+          connected: player.virtual !== null || player.sockets.size > 0,
           progress: current?.progress ?? 0,
           wpm: current?.wpm ?? 0,
           accuracy: current?.accuracy ?? 100,
           finished: current?.finished ?? false,
           position: current?.position ?? null,
           rejected: current?.rejected ?? false,
+          // Sudden death: made a mistake (their run counts up to it).
+          out: this.settings.mode === "sudden-death" && (player.live?.cleanChars ?? null) !== null,
           result: player.result && {
             wpm: player.result.wpm,
             accuracy: player.result.accuracy,
@@ -405,6 +458,7 @@ export class RaceRoom {
       visibility: this.visibility,
       startMode: this.startMode,
       quickJoin: this.quickJoin,
+      practice: this.practice,
       state: this.state,
       maxPlayers: this.maxPlayers,
       settings: this.settings,

@@ -50,6 +50,8 @@ export class LiveTracker {
   private finishedAt: number | null = null;
   /** Why the live progress was rejected; null while it is valid. */
   rejection: string | null = null;
+  /** Characters typed before the first mistake; null while there has been none. */
+  cleanChars: number | null = null;
 
   constructor(
     config: EngineConfig,
@@ -90,7 +92,11 @@ export class LiveTracker {
         if (length > MAX_INSERT_GRAPHEMES) return this.reject("Pasted text");
         this.insertedChars += length;
       }
+      const clean = this.cleanChars === null ? this.typedChars() : null;
       if (!this.engine.apply(event).accepted) return this.reject("Malformed keystroke sequence");
+      if (clean !== null && this.engine.snapshot(event.at).live.errors > 0) {
+        this.cleanChars = clean;
+      }
       this.received.push(event);
       this.firstAt ??= event.at;
       this.lastAt = event.at;

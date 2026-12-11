@@ -91,6 +91,16 @@ export const contestsRepository = {
     return prisma.contest.count({ where: { hostId, createdAt: { gte: since } } });
   },
 
+  /** Creates the competition with this code unless it exists (two first visitors at once). */
+  createOnce(data: Prisma.ContestUncheckedCreateInput & { code: string }) {
+    return prisma.contest.upsert({
+      where: { code: data.code },
+      create: data,
+      update: {},
+      include: contestInclude,
+    });
+  },
+
   create(data: Prisma.ContestUncheckedCreateInput) {
     return prisma.contest.create({ data, include: contestInclude });
   },

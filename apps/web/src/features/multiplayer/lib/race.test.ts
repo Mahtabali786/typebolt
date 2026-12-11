@@ -8,6 +8,7 @@ import {
   lobbyStatus,
   ordinal,
   racerCursors,
+  raceMoments,
   resultBadges,
   speedSeries,
   finishHeadline,
@@ -22,9 +23,16 @@ const room = (patch: Partial<RoomState>): RoomState => ({
   visibility: "PRIVATE",
   startMode: "auto",
   quickJoin: false,
+  practice: false,
   state: "WAITING",
   maxPlayers: 5,
-  settings: { language: "en", text: "words", wordCount: 30, timeLimitSeconds: 120 },
+  settings: {
+    language: "en",
+    text: "words",
+    wordCount: 30,
+    timeLimitSeconds: 120,
+    mode: "standard",
+  },
   players: [],
   serverTime: 0,
   countdownStartedAt: null,
@@ -154,5 +162,73 @@ describe("race helpers", () => {
 
   it("signs rating changes", () => {
     expect([12.44, -3, 0].map(formatDelta)).toEqual(["+12.4", "-3.0", "0.0"]);
+  });
+});
+
+describe("race moments", () => {
+  const racer = (
+    username: string,
+    place: number | null,
+    wpm: number,
+    durationMs: number,
+    history: RacePlayer["history"] = null,
+  ) =>
+    ({
+      username,
+      displayName: username.toUpperCase(),
+      place,
+      outcome: place === null ? "DNF" : "FINISHED",
+      result: { wpm, accuracy: 97, completed: place !== null, verified: true, durationMs },
+      history,
+    }) as RacePlayer;
+
+  it("celebrates a new best, a clean sweep and a win streak", () => {
+    const players = [
+      racer("me", 1, 72, 20_000, { previousBest: 65, winStreak: 3 }),
+      racer("bo", 2, 60, 24_000),
+      racer("cy", 3, 50, 29_000),
+    ];
+    expect(raceMoments(players, "me", "English").map((moment) => moment.text)).toEqual([
+      "New race best: 72 wpm (was 65)",
+      "You beat all 2 racers",
+      "3 wins in a row",
+    ]);
+  });
+
+  it("spots a photo finish and a near miss on the best", () => {
+    const players = [
+      racer("bo", 1, 63, 21_800),
+      racer("me", 2, 62, 22_100, { previousBest: 64, winStreak: 0 }),
+      racer("cy", null, 0, 0),
+    ];
+    expect(raceMoments(players, "me", "English").map((moment) => moment.key)).toEqual([
+      "near-best",
+      "beat",
+      "photo",
+    ]);
+    expect(raceMoments(players, "me", "English")[2]?.text).toBe(
+      "Photo finish with BO: 0.3 s apart",
+    );
+  });
+
+  it("announces a move into another division in a ranked race", () => {
+    const up = { ...racer("me", 1, 70, 20_000), rating: { after: 1605, delta: 12 } };
+    const down = { ...racer("me", 2, 50, 30_000), rating: { after: 1395, delta: -10 } };
+    expect(raceMoments([up, racer("bo", 2, 60, 25_000)], "me", "English")[0]).toEqual({
+      key: "promoted",
+      icon: "⬆️",
+      text: "Promoted to Platinum",
+    });
+    expect(raceMoments([racer("bo", 1, 60, 25_000), down], "me", "English")[0]?.key).toBe(
+      "demoted",
+    );
+  });
+
+  it("marks a first race, and says nothing before a result", () => {
+    const first = [racer("me", 1, 40, 30_000, { previousBest: null, winStreak: 0 })];
+    expect(raceMoments(first, "me", "German")).toEqual([
+      { key: "first", icon: "🏁", text: "First German race on record" },
+    ]);
+    expect(raceMoments([{ ...first[0], result: null } as RacePlayer], "me", "German")).toEqual([]);
   });
 });

@@ -257,7 +257,7 @@ export const QuickSettings = memo(function QuickSettings({
       aria-labelledby="quick-settings-title"
       className="m-auto w-[min(44rem,calc(100vw-1.5rem))] rounded-3xl border-0 bg-surface p-0 text-fg shadow-2xl ring-1 ring-border backdrop:bg-black/40 backdrop:backdrop-blur-[2px]"
     >
-      <div className="flex max-h-[85vh] flex-col">
+      <div className="flex max-h-[85vh] flex-col overflow-x-hidden!">
         <div className="px-6 pt-5">
           <div className="flex items-center justify-between">
             <h2 id="quick-settings-title" className="text-lg font-semibold">
@@ -280,7 +280,8 @@ export const QuickSettings = memo(function QuickSettings({
           <div
             role="tablist"
             aria-label="Settings sections"
-            className="-mx-1 mt-4 flex gap-1 overflow-x-auto px-1 pb-1"
+            // Wraps rather than scrolling sideways, so every tab stays in view.
+            className="mt-4 flex flex-wrap gap-1 pb-1"
           >
             {SETTINGS_TABS.map((name, index) => {
               const selected = name === current;
@@ -301,9 +302,9 @@ export const QuickSettings = memo(function QuickSettings({
                   }}
                   onKeyDown={onTabKey}
                   className={cx(
-                    "shrink-0 rounded-full px-3.5 py-1.5 text-xs font-medium transition-[background-color,color,transform] duration-300 ease-[cubic-bezier(.34,1.56,.64,1)] motion-reduce:transition-none",
+                    "shrink-0 rounded-full px-3.5 py-1.5 text-xs font-medium transition-[background-color,color] duration-200 motion-reduce:transition-none",
                     selected
-                      ? "scale-105 bg-accent text-accent-fg"
+                      ? "bg-accent text-accent-fg"
                       : "text-fg-muted hover:bg-surface-muted hover:text-fg",
                   )}
                 >
@@ -318,7 +319,9 @@ export const QuickSettings = memo(function QuickSettings({
           id="settings-panel"
           role="tabpanel"
           aria-labelledby={`settings-tab-${current}`}
-          className="overflow-y-auto px-6 pt-3 pb-6"
+          // Vertical scrolling only, with room kept for the scrollbar: switching between a
+          // short and a long tab never moves the content sideways.
+          className="min-w-0 [scrollbar-gutter:stable] overflow-x-hidden overflow-y-auto ps-6 pe-4 pt-3 pb-6"
         >
           {open && panels[current]}
         </div>

@@ -895,7 +895,7 @@ export function TypingSurface({
         data-testid="typing-surface"
         data-status={status}
         dir={display.direction}
-        lang={rtl ? "ur" : undefined}
+        lang={display.lang ?? (rtl ? "ur" : undefined)}
         // Code scrolls: keyboard users must be able to reach it to scroll it (WCAG 2.1.1).
         {...(isCode && { tabIndex: 0, role: "region", "aria-label": "Code to type" })}
         className={cx(

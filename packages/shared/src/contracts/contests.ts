@@ -35,6 +35,37 @@ export const contestCodeSchema = z
   .regex(new RegExp(`^[a-z0-9]{${String(CONTEST_CODE_LENGTH)}}$`), "Not a competition code");
 export const contestParamsSchema = z.object({ code: contestCodeSchema });
 
+/**
+ * The daily race: one public competition per language per UTC day, made by the site the
+ * first time anyone opens it. Its code is fixed, so there's never a second one: "d", the
+ * language and the day number (since 1970) in base 36, e.g. "den00g1s".
+ */
+export function dailyContestCode(language: string, at: Date): string {
+  const day = Math.floor(at.getTime() / 86_400_000);
+  return `d${language}${day.toString(36).padStart(5, "0")}`.slice(0, CONTEST_CODE_LENGTH);
+}
+
+/**
+ * The weekly cup: the same idea over a week, Monday 00:00 to Monday 00:00 UTC. Code: "w",
+ * the language and the week number (Mondays since 1970) in base 36.
+ */
+export function weeklyContestCode(language: string, at: Date): string {
+  // 1 January 1970 was a Thursday: shift so weeks start on Mondays.
+  const week = Math.floor((at.getTime() / 86_400_000 + 3) / 7);
+  return `w${language}${week.toString(36).padStart(5, "0")}`.slice(0, CONTEST_CODE_LENGTH);
+}
+
+/** The Monday 00:00 UTC that starts the week of `at`. */
+export function cupWeekStart(at: Date): Date {
+  const day = Math.floor(at.getTime() / 86_400_000);
+  return new Date((day - ((day + 3) % 7)) * 86_400_000);
+}
+
+/** `GET /contests/daily` and `/contests/weekly`: the current one in a language. */
+export const dailyContestQuerySchema = z.object({
+  language: z.enum(LANGUAGE_CODES).default("en"),
+});
+
 const playerSchema = z.object({
   username: z.string(),
   displayName: z.string(),
@@ -68,6 +99,10 @@ export const contestSummarySchema = z.object({
   endsAt: isoDateTime,
   /** The leader (the winner once it has ended); null until someone finishes. */
   leader: playerSchema.extend({ wpm: z.number() }).nullable(),
+  /** The site's daily race (see `dailyContestCode`), not one a player created. */
+  daily: z.boolean(),
+  /** The site's weekly cup (see `weeklyContestCode`). */
+  weekly: z.boolean(),
 });
 export type ContestSummary = z.infer<typeof contestSummarySchema>;
 

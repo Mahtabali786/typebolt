@@ -1,11 +1,17 @@
 import {
   raceEffectOf,
   typingDisplaySchema,
+  isSkinUnlocked,
+  type RaceCharacter,
+  type RaceUnlockStats,
   type RaceSettings,
   type RaceStanding,
 } from "@typinglab/shared";
 
+import { z } from "zod";
+
 import { prisma } from "../../services/database.js";
+import { friendIds } from "../social/social.repository.js";
 import type { PlayerProfile } from "./race.room.js";
 
 export interface StoredStanding extends RaceStanding {
@@ -14,7 +20,157 @@ export interface StoredStanding extends RaceStanding {
 }
 
 /** Permanent race records. Live room state never touches the database. */
+/** A finished race run a ghost can replay. */
+export interface GhostRun {
+  wpm: number;
+  accuracy: number;
+  /** [ms since the first keystroke, correct characters by then]. */
+  points: [number, number][];
+  displayName: string;
+  character: RaceCharacter;
+}
+
+const speedSamplesSchema = z.array(z.object({ second: z.number(), wpm: z.number() }).loose());
+
+/** Verified, completed race runs in a language (the source of ghosts and bot speeds). */
+function raceRuns(language: string, userId?: string, since?: Date) {
+  return {
+    status: "COMPLETED" as const,
+    integrityStatus: "VERIFIED" as const,
+    context: "COMPETITION" as const,
+    test: { languageCode: language },
+    ...(userId !== undefined && { userId }),
+    ...(since && { completedAt: { gte: since } }),
+  };
+}
+
 export const raceRepository = {
+  /** The player's accepted friends with active accounts. */
+  async friends(userId: string) {
+    const ids = await friendIds(userId);
+    if (ids.length === 0) return [];
+    const users = await prisma.user.findMany({
+      where: { id: { in: ids }, status: "ACTIVE" },
+      select: {
+        id: true,
+        username: true,
+        profile: { select: { displayName: true, avatarUrl: true } },
+      },
+      orderBy: { username: "asc" },
+    });
+    return users.map((user) => ({
+      id: user.id,
+      username: user.username,
+      displayName: user.profile?.displayName ?? user.username,
+      avatarUrl: user.profile?.avatarUrl ?? null,
+    }));
+  },
+
+  /** Races finished and won (against other people), and the fastest verified race. */
+  async unlockStats(userId: string): Promise<RaceUnlockStats> {
+    const [races, wins, best] = await Promise.all([
+      prisma.competitionParticipant.count({
+        where: { userId, status: "FINISHED", competition: { status: "COMPLETED" } },
+      }),
+      prisma.competitionParticipant.count({
+        where: {
+          userId,
+          finalPlace: 1,
+          competition: {
+            status: "COMPLETED",
+            participants: { some: { userId: { not: userId } } },
+          },
+        },
+      }),
+      prisma.typingResult.aggregate({
+        where: {
+          attempt: {
+            userId,
+            status: "COMPLETED",
+            integrityStatus: "VERIFIED",
+            context: "COMPETITION",
+          },
+        },
+        _max: { wpm: true },
+      }),
+    ]);
+    return { races, wins, bestWpm: Math.round((best._max.wpm ?? 0) * 10) / 10 };
+  },
+
+  /** Average speed of the player's last 10 races in the language (null with none). */
+  async recentAverageWpm(userId: string, language: string): Promise<number | null> {
+    const rows = await prisma.typingResult.findMany({
+      where: { attempt: raceRuns(language, userId) },
+      orderBy: { createdAt: "desc" },
+      take: 10,
+      select: { wpm: true },
+    });
+    if (rows.length === 0) return null;
+    return rows.reduce((sum, row) => sum + row.wpm, 0) / rows.length;
+  },
+
+  /**
+   * The fastest race run: the player's own (`userId`), or anyone's since `since` other than
+   * `excludeUserId`. Null when there is none, or its speed samples are unreadable.
+   */
+  async bestRun(query: {
+    language: string;
+    userId?: string;
+    since?: Date;
+    excludeUserId?: string;
+  }): Promise<GhostRun | null> {
+    const base = raceRuns(query.language, query.userId, query.since);
+    const row = await prisma.typingResult.findFirst({
+      where: {
+        attempt: {
+          ...base,
+          // Someone else's run: an active, signed-up account (guests can race their own).
+          ...(query.excludeUserId !== undefined && {
+            userId: { not: query.excludeUserId },
+            user: { status: "ACTIVE", isGuest: false },
+          }),
+        },
+      },
+      orderBy: [{ wpm: "desc" }, { createdAt: "asc" }],
+      select: {
+        wpm: true,
+        accuracy: true,
+        speedSamples: true,
+        attempt: {
+          select: {
+            user: {
+              select: {
+                username: true,
+                profile: { select: { displayName: true } },
+                settings: { select: { display: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!row) return null;
+    const samples = speedSamplesSchema.safeParse(row.speedSamples);
+    if (!samples.success || samples.data.length === 0) return null;
+    // Cumulative net WPM at each moment gives the correct characters typed by then.
+    const points = samples.data
+      .filter((sample) => sample.second > 0)
+      .map((sample): [number, number] => [
+        Math.round(sample.second * 1000),
+        Math.round((sample.wpm * 5 * sample.second) / 60),
+      ]);
+    if (points.length === 0) return null;
+    const user = row.attempt.user;
+    const display = typingDisplaySchema.parse(user.settings?.display ?? null);
+    return {
+      wpm: row.wpm,
+      accuracy: Math.round(row.accuracy * 10) / 10,
+      points,
+      displayName: user.profile?.displayName ?? user.username,
+      character: display.raceCharacter,
+    };
+  },
+
   async findProfile(userId: string): Promise<PlayerProfile | null> {
     const user = await prisma.user.findFirst({
       where: { id: userId, status: "ACTIVE" },
@@ -28,6 +184,13 @@ export const raceRepository = {
     });
     // The stored display document is repaired field by field: never a broken race.
     const display = user && typingDisplaySchema.parse(user.settings?.display ?? null);
+    // A colourway counts only once it's earned (a client can't simply claim one).
+    const skin =
+      user && display && display.raceSkin !== "classic"
+        ? isSkinUnlocked(display.raceSkin, await this.unlockStats(user.id))
+          ? display.raceSkin
+          : "classic"
+        : "classic";
     return (
       user &&
       display && {
@@ -36,6 +199,7 @@ export const raceRepository = {
         displayName: user.profile?.displayName ?? user.username,
         avatarUrl: user.profile?.avatarUrl ?? null,
         character: display.raceCharacter,
+        skin,
         effect: raceEffectOf(display),
         guest: user.isGuest,
       }
@@ -86,6 +250,61 @@ export const raceRepository = {
 
   /** A random active prose passage in the language. */
   /** Completed races each user has finished (verified or not), keyed by user id. */
+  /**
+   * Each player's fastest verified race in the language before this one (`exclude`: the
+   * attempts of this race). Players without one are left out.
+   */
+  async previousBests(
+    players: { userId: string; attemptId: string | null }[],
+    language: string,
+  ): Promise<Map<string, number>> {
+    const rows = await Promise.all(
+      players.map(async ({ userId, attemptId }) => {
+        const best = await prisma.typingResult.findFirst({
+          where: {
+            attempt: {
+              ...raceRuns(language, userId),
+              ...(attemptId !== null && { id: { not: attemptId } }),
+            },
+          },
+          orderBy: { wpm: "desc" },
+          select: { wpm: true },
+        });
+        return best ? ([userId, Math.round(best.wpm * 10) / 10] as const) : null;
+      }),
+    );
+    return new Map(rows.filter((row) => row !== null));
+  },
+
+  /**
+   * Wins in a row: the player's latest finished races against at least one other person
+   * (races alone against bots or ghosts neither count nor break it), back to the first one
+   * they didn't win. Looks at the last 50.
+   */
+  async winStreaks(userIds: string[]): Promise<Map<string, number>> {
+    const entries = await Promise.all(
+      userIds.map(async (userId) => {
+        const rows = await prisma.competitionParticipant.findMany({
+          where: { userId, competition: { status: "COMPLETED" } },
+          orderBy: { competition: { endedAt: "desc" } },
+          take: 50,
+          select: {
+            finalPlace: true,
+            competition: { select: { _count: { select: { participants: true } } } },
+          },
+        });
+        let streak = 0;
+        for (const row of rows) {
+          if (row.competition._count.participants < 2) continue;
+          if (row.finalPlace !== 1) break;
+          streak++;
+        }
+        return [userId, streak] as const;
+      }),
+    );
+    return new Map(entries);
+  },
+
   async finishedRaceCounts(userIds: string[]): Promise<Map<string, number>> {
     if (userIds.length === 0) return new Map();
     const rows = await prisma.competitionParticipant.groupBy({

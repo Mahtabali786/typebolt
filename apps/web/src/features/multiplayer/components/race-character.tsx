@@ -1,6 +1,11 @@
 "use client";
 
-import type { RaceAnimation, RaceCharacter } from "@typinglab/shared";
+import {
+  RACE_SKIN_INFO,
+  type RaceAnimation,
+  type RaceCharacter,
+  type RaceSkin,
+} from "@typinglab/shared";
 import type { CSSProperties, JSX } from "react";
 
 import { Avatar, nameHue } from "@/components/ui/avatar";
@@ -29,6 +34,8 @@ export interface RaceCharacterProps {
   speedLines?: boolean;
   /** Rendered size in rem. */
   size?: number;
+  /** An earned colourway; "classic" (the default) is the colour of the name. */
+  skin?: RaceSkin;
   className?: string;
 }
 
@@ -231,12 +238,14 @@ export function RaceCharacterFigure({
   dust = false,
   speedLines = false,
   size = 2.75,
+  skin = "classic",
   className,
 }: RaceCharacterProps) {
   const hue = nameHue(name);
+  const colors = RACE_SKIN_INFO[skin].colors;
   const style = {
-    "--c-main": `oklch(0.64 0.16 ${String(hue)})`,
-    "--c-dark": `oklch(0.42 0.12 ${String(hue)})`,
+    "--c-main": colors?.main ?? `oklch(0.64 0.16 ${String(hue)})`,
+    "--c-dark": colors?.dark ?? `oklch(0.42 0.12 ${String(hue)})`,
     // Sprint: a quicker stride than the speed alone gives.
     "--cycle": `${(strideSeconds(wpm) * (animation === "sprint" ? 0.72 : 1)).toFixed(2)}s`,
     width: `${String(size)}rem`,

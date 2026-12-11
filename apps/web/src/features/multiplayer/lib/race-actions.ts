@@ -1,9 +1,11 @@
 import type {
   Ack,
+  LanguageCode,
   CreateRoomRequest,
   EngineEvent,
   ProgressAck,
   QueueStatus,
+  RaceEmote,
   RaceSettings,
   RoomState,
 } from "@typinglab/shared";
@@ -35,8 +37,13 @@ export function raceActions(socket: AppSocket) {
     create: (input: CreateRoomRequest): Promise<RoomState> =>
       settle(socket.emitWithAck("room:create", input)),
     join: (code: string): Promise<RoomState> => settle(socket.emitWithAck("room:join", { code })),
-    quick: (language: "en" | "ur" = "en"): Promise<RoomState> =>
+    quick: (language: LanguageCode = "en"): Promise<RoomState> =>
       settle(socket.emitWithAck("room:quick", { language })),
+    /** A race against your own best run (and the week's fastest). */
+    ghost: (language: LanguageCode = "en"): Promise<RoomState> =>
+      settle(socket.emitWithAck("room:ghost", { language })),
+    /** A reaction to the room. */
+    emote: (emote: RaceEmote): Promise<null> => settle(socket.emitWithAck("room:emote", { emote })),
     rematch: (): Promise<RoomState> => settle(socket.emitWithAck("room:rematch", {})),
     leave: (): Promise<null> => settle(socket.emitWithAck("room:leave", {})),
     /** Host only: start a room that waits for its host. */
@@ -52,7 +59,7 @@ export function raceActions(socket: AppSocket) {
       ),
     progress: (from: number, events: EngineEvent[]): Promise<ProgressAck> =>
       settle(socket.emitWithAck("race:progress", { from, events })),
-    searchMatch: (language: "en" | "ur" = "en"): Promise<QueueStatus> =>
+    searchMatch: (language: LanguageCode = "en"): Promise<QueueStatus> =>
       settle(socket.emitWithAck("queue:join", { language })),
     cancelSearch: (): Promise<null> => settle(socket.emitWithAck("queue:leave", {})),
   };

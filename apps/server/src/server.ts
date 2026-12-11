@@ -40,23 +40,37 @@ httpServer.listen(env.PORT, env.HOST, () => {
 
 let shuttingDown = false;
 
-async function shutdown(signal: string): Promise<void> {
+/**
+ * A deploy or a stop (`drain`): races under way finish first. New races and searches are
+ * refused and everyone is told; the HTTP server keeps running, because race results arrive
+ * through it. After a crash there is no waiting: the process state can't be trusted.
+ */
+async function shutdown(signal: string, drain = true): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
-  logger.info(`${signal} received, shutting down`);
+  const drainMs = drain ? env.SHUTDOWN_DRAIN_MS : 0;
+  logger.info(`${signal} received, shutting down`, { drainMs });
 
-  const forceExit = setTimeout(() => process.exit(1), 10_000);
+  const forceExit = setTimeout(() => process.exit(1), drainMs + 10_000);
   forceExit.unref();
 
-  // Cancels open rooms, then closes Socket.IO and the underlying HTTP server.
+  if (drainMs > 0) {
+    await sockets.drain(drainMs).catch((error: unknown) => {
+      logger.error("Draining races failed", { error: String(error) });
+    });
+  }
+  // Cancels anything still open, then closes Socket.IO and the underlying HTTP server.
   await sockets.close();
   await prisma.$disconnect();
   await closeRedis().catch(() => undefined);
   process.exit(process.exitCode ?? 0);
 }
 
+// A stop (SIGTERM, as Docker sends) drains races first; Ctrl+C in development doesn't wait.
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
-  process.on(signal, () => void shutdown(signal));
+  process.on(signal, () => {
+    void shutdown(signal, signal === "SIGTERM" || env.NODE_ENV === "production");
+  });
 }
 
 process.on("unhandledRejection", (reason) => {
@@ -69,5 +83,5 @@ process.on("unhandledRejection", (reason) => {
 process.on("uncaughtException", (error) => {
   logger.error("Uncaught exception, restarting", { error: error.stack ?? error.message });
   process.exitCode = 1;
-  void shutdown("uncaughtException");
+  void shutdown("uncaughtException", false);
 });

@@ -82,7 +82,7 @@ export function QuickJoinButton({
         <div
           role="menu"
           aria-label="Quick Join language"
-          className="absolute end-0 top-full z-20 mt-2 w-64 rounded-(--radius-card) border border-border bg-surface p-1 shadow-lg"
+          className="absolute end-0 top-full z-20 mt-2 max-h-[min(24rem,60vh)] w-64 overflow-y-auto overscroll-contain rounded-(--radius-card) border border-border bg-surface p-1 shadow-lg"
         >
           {LANGUAGE_CODES.map((code) => {
             const count = waiting[code] ?? 0;

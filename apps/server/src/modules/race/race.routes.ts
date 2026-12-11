@@ -10,11 +10,17 @@ import { z } from "zod";
 import { HttpError } from "../../utils/http-error.js";
 import { handle } from "../../utils/http/handler.js";
 import { raceHistory, raceResult } from "./race.history.js";
+import { raceRepository } from "./race.repository.js";
 import { getRaceService } from "./race.instance.js";
 import { racesPlayed } from "./race.stats.js";
 
 // Mounted at /races. Live rooms are joined and played over Socket.IO; these are read-only.
 export const raceRoutes = Router()
+  // The player's race stats behind the colourways they can pick (RACE_SKIN_INFO).
+  .get(
+    "/unlocks",
+    handle({ auth: "required" }, ({ auth }) => raceRepository.unlockStats(auth.userId)),
+  )
   .get(
     "/public",
     handle({}, () => getRaceService()?.publicRooms() ?? []),

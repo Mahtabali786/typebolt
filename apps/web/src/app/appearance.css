@@ -1293,27 +1293,6 @@ html[data-page-hidden] .tt-ambient * {
   }
 }
 
-/*
- * The typing area on the test page: a diffused light around it (a gradient, not a blur
- * filter) and a lightly frosted surface over the moving background.
- */
-.tt-halo {
-  position: absolute;
-  inset: -3rem -2rem;
-  z-index: -1;
-  pointer-events: none;
-  background: radial-gradient(
-    ellipse 55% 60% at 50% 50%,
-    color-mix(in srgb, var(--tl-accent) 9%, transparent),
-    transparent 70%
-  );
-}
-/* No backdrop blur: the text card repaints on every keystroke, and blurring the animated
-   background behind it each frame cost more than it showed. A near-opaque surface reads the same. */
-.tt-glass {
-  background: color-mix(in srgb, var(--tl-surface) 92%, transparent);
-}
-
 /* --- Typing hands (Grid Board) ----------------------------------------------------------------
  * Tones set four colours: the lit skin (fingers, top of the hand), its mid tone, the shade
  * towards the wrist, and the outline. "theme" shades the hands in the theme's own colours.

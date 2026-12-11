@@ -4,6 +4,7 @@
  * Client payloads are untrusted: the server validates each one with the schema
  * of the same name in `contracts/race.ts` before acting on it.
  */
+import type { LanguageCode } from "../constants/typing.js";
 import type {
   Ack,
   CreateRoomRequest,
@@ -12,6 +13,10 @@ import type {
   QueueMatched,
   QueueStatus,
   RaceAssignment,
+  RaceEmote,
+  RaceEmoteEvent,
+  OnlineFriend,
+  RoomInviteEvent,
   RaceProgressBatch,
   RaceSettings,
   RaceStandingsEvent,
@@ -38,6 +43,15 @@ export interface ServerToClientEvents {
   }) => void;
   /** The access token behind this connection expired: refresh and reconnect. */
   "session:expired": () => void;
+  /**
+   * The server is about to restart (a deploy): races under way finish, new races and
+   * searches are refused until it's back. `until` is the latest it will wait (server clock).
+   */
+  "server:draining": (payload: { until: number }) => void;
+  /** Someone in the room sent a reaction. */
+  "room:emote": (event: RaceEmoteEvent) => void;
+  /** A friend invited you to their room. */
+  "room:invited": (event: RoomInviteEvent) => void;
   /** The whole room, after every change. */
   "room:state": (state: RoomState) => void;
   /** This player's issued test, at the countdown and again after a reconnect. */
@@ -62,7 +76,21 @@ export interface ClientToServerEvents {
   "room:create": Acked<CreateRoomRequest, RoomState>;
   "room:join": Acked<{ code: string }, RoomState>;
   /** Joins an open public room with space in the language, or opens one. */
-  "room:quick": Acked<{ language?: "en" | "ur" }, RoomState>;
+  "room:quick": Acked<{ language?: LanguageCode }, RoomState>;
+  /** A race against your own best run (and the week's fastest), on your own. */
+  "room:ghost": Acked<{ language?: LanguageCode }, RoomState>;
+  /**
+   * Watch a room without taking part (anyone, signed in or not): its updates follow until
+   * `room:unwatch`. Not for practice rooms (a ghost race is one player's own).
+   */
+  "room:watch": Acked<{ code: string }, RoomState>;
+  "room:unwatch": Acked<{ code: string }, null>;
+  /** Invite an online friend to your room (while it is taking players). */
+  "room:invite": Acked<{ username: string }, null>;
+  /** Your friends who are online, with the room each is in. */
+  "friends:online": Acked<Record<string, never>, OnlineFriend[]>;
+  /** A reaction to the room (rate-limited). */
+  "room:emote": Acked<{ emote: RaceEmote }, null>;
   "room:leave": Acked<Record<string, never>, null>;
   "room:ready": Acked<{ ready: boolean }, RoomState>;
   /** Host only, in a room that waits for its host, once two players are in. */
@@ -77,6 +105,6 @@ export interface ClientToServerEvents {
   /** New keystrokes since the last acknowledged batch (about 4 per second while racing). */
   "race:progress": Acked<RaceProgressBatch, ProgressAck>;
   /** Quick match: search for opponents of similar skill. Idempotent while searching. */
-  "queue:join": Acked<{ language?: "en" | "ur" }, QueueStatus>;
+  "queue:join": Acked<{ language?: LanguageCode }, QueueStatus>;
   "queue:leave": Acked<Record<string, never>, null>;
 }

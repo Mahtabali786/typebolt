@@ -68,3 +68,66 @@ export function assessIntegrity({
   }
   return [...flags];
 }
+
+/**
+ * Review-only rhythm checks (ranked races): they never void a result, they ask a moderator
+ * to look. A script with random delays passes the checks above; people differ from it in
+ * two ways measured here.
+ */
+export const RHYTHM_FLAGS = {
+  /** Keystroke gaps far more even than any person's. */
+  REGULAR: "RHYTHM_REGULAR",
+  /** No letter-pair pattern: people type "th" and "qz" at consistently different speeds. */
+  NO_PATTERN: "RHYTHM_NO_PATTERN",
+} as const;
+
+/** Keystrokes needed before the rhythm says anything. */
+const RHYTHM_MIN_GAPS = 60;
+/** Gaps longer than this are pauses (reading, a stumble), not rhythm. */
+const RHYTHM_PAUSE_MS = 1500;
+/** People's keystroke gaps vary by a third or more of their average; scripts much less. */
+const MIN_HUMAN_RHYTHM_CV = 0.15;
+/** Letter pairs seen this often, and this many of them, to compare their speeds. */
+const PAIR_MIN_SAMPLES = 3;
+const PAIR_MIN_KINDS = 8;
+/**
+ * Spread of the pairs' average speeds against what chance alone gives. Random delays sit
+ * near 1; people's well above (some pairs are always quick, others always slow).
+ */
+const MIN_HUMAN_PAIR_RATIO = 1.3;
+
+export function reviewRhythm(events: readonly EngineEvent[]): string[] {
+  const inserts = events.filter(
+    (event): event is Extract<EngineEvent, { type: "insert" }> => event.type === "insert",
+  );
+  const gaps: { pair: string; ms: number }[] = [];
+  for (let index = 1; index < inserts.length; index++) {
+    const before = inserts[index - 1];
+    const after = inserts[index];
+    if (!before || !after) continue;
+    const ms = after.at - before.at;
+    if (ms <= 0 || ms > RHYTHM_PAUSE_MS) continue;
+    gaps.push({ pair: `${before.text}${after.text}`.toLowerCase(), ms });
+  }
+  if (gaps.length < RHYTHM_MIN_GAPS) return [];
+  const flags: string[] = [];
+  const all = gaps.map((gap) => gap.ms);
+  const mean = all.reduce((sum, ms) => sum + ms, 0) / all.length;
+  if (mean > 0 && standardDeviation(all) / mean < MIN_HUMAN_RHYTHM_CV) {
+    flags.push(RHYTHM_FLAGS.REGULAR);
+  }
+
+  const pairs = new Map<string, number[]>();
+  for (const gap of gaps) pairs.set(gap.pair, [...(pairs.get(gap.pair) ?? []), gap.ms]);
+  const groups = [...pairs.values()].filter((times) => times.length >= PAIR_MIN_SAMPLES);
+  if (groups.length >= PAIR_MIN_KINDS) {
+    const average = (values: readonly number[]) =>
+      values.reduce((sum, value) => sum + value, 0) / values.length;
+    const means = groups.map(average);
+    const between = standardDeviation(means) ** 2;
+    // What the pair averages would spread by if every gap were the same random draw.
+    const chance = average(groups.map((times) => standardDeviation(times) ** 2 / times.length));
+    if (chance > 0 && between / chance < MIN_HUMAN_PAIR_RATIO) flags.push(RHYTHM_FLAGS.NO_PATTERN);
+  }
+  return flags;
+}

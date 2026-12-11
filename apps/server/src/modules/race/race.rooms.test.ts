@@ -37,6 +37,7 @@ vi.setConfig({ testTimeout: 20_000 });
 const COUNTDOWN_MS = 300;
 const QUICK_WINDOW_MS = 900;
 const INACTIVE_MS = 1200;
+const BOT_FILL_MS = 500;
 
 let server: TestServer;
 let sockets: SocketServer;
@@ -131,6 +132,7 @@ beforeAll(async () => {
       countdownMs: COUNTDOWN_MS,
       quickJoinWindowMs: QUICK_WINDOW_MS,
       inactiveMs: INACTIVE_MS,
+      botFillMs: BOT_FILL_MS,
       lobbyReconnectMs: 400,
       standingsIntervalMs: 100,
       lateJoinCutoffMs: 100,
@@ -209,6 +211,52 @@ describe("how rooms start", () => {
     expect(second.code).toBe(first.code);
     expect(second.state).toBe("COUNTDOWN");
     expect((second.startsAt ?? 0) - (second.countdownStartedAt ?? 0)).toBe(QUICK_WINDOW_MS);
+    await leaveAll();
+  });
+});
+
+describe("bots and ghosts", () => {
+  it("fills a quiet Quick Join with labelled bots that race, and never stores them", async () => {
+    const { socket } = user("ann");
+    const alone = ok(await socket.emitWithAck("room:quick", { language: "de" }));
+    expect(alone.players).toHaveLength(1);
+    const filled = await next(socket, "room:state", (room) =>
+      room.players.some((player) => player.virtual !== null),
+    );
+    const bots = filled.players.filter((player) => player.virtual);
+    expect(bots).toHaveLength(3);
+    for (const bot of bots) {
+      expect(bot.virtual?.kind).toBe("bot");
+      expect(bot.virtual?.label).toMatch(/^Bot · \d+ wpm$/);
+      expect(bot.ready && bot.connected && !bot.isHost).toBe(true);
+    }
+    // The usual countdown starts at once, and people can still join during it.
+    expect(filled.state).toBe("COUNTDOWN");
+    expect((filled.startsAt ?? 0) - (filled.countdownStartedAt ?? 0)).toBe(QUICK_WINDOW_MS);
+
+    // Bots move once the race is on.
+    const moving = await next(socket, "race:standings", (event) =>
+      event.players.some((player) => player.username.startsWith("bot_") && player.progress > 0),
+    );
+    expect(moving.code).toBe(filled.code);
+
+    // With the only person gone, the bots don't race on their own.
+    await socket.emitWithAck("room:leave", {});
+    const stored = await prisma.competitionParticipant.findMany({
+      where: { competitionId: filled.competitionId },
+      select: { userId: true },
+    });
+    expect(stored.length).toBe(1);
+  });
+
+  it("starts a ghost race at once, closed to everyone else", async () => {
+    const room = ok(await user("ann").socket.emitWithAck("room:ghost", { language: "en" }));
+    expect(room.practice).toBe(true);
+    expect(room.state).toBe("COUNTDOWN");
+    expect(room.players.filter((player) => player.virtual).length).toBeGreaterThanOrEqual(2);
+    expect(room.players.filter((player) => !player.virtual)).toHaveLength(1);
+    const intruder = await user("kim").socket.emitWithAck("room:join", { code: room.code });
+    expect(intruder).toMatchObject({ ok: false });
     await leaveAll();
   });
 });
@@ -304,5 +352,177 @@ describe("guest racers", () => {
     expect(account.id).toBe(session.id);
     expect(account.isGuest).toBe(false);
     expect(account.username).toBe(username);
+  });
+});
+
+describe("reactions and colourways", () => {
+  it("passes a reaction to everyone in the room, and refuses anything else", async () => {
+    await leaveAll();
+    const room = ok(
+      await user("ann").socket.emitWithAck("room:create", {
+        startMode: "host",
+        settings: { wordCount: 10 },
+      }),
+    );
+    ok(await user("bob").socket.emitWithAck("room:join", { code: room.code }));
+    const seen = next(user("bob").socket, "room:emote");
+    ok(await user("ann").socket.emitWithAck("room:emote", { emote: "🔥" }));
+    expect(await seen).toMatchObject({
+      code: room.code,
+      username: user("ann").username,
+      emote: "🔥",
+    });
+
+    const odd = await user("ann").socket.emitWithAck("room:emote", {
+      emote: "free text",
+    } as never);
+    expect(odd).toMatchObject({ ok: false, error: { code: "VALIDATION_FAILED" } });
+    const outside = await user("kim").socket.emitWithAck("room:emote", { emote: "👋" });
+    expect(outside).toMatchObject({ ok: false });
+    await leaveAll();
+  });
+
+  it("shows a colourway only once it's earned", async () => {
+    const ann = await prisma.user.findFirstOrThrow({
+      where: { username: user("ann").username },
+      select: { id: true },
+    });
+    // Ann picks Gold without a single win: everyone sees her classic colours.
+    await prisma.userSettings.upsert({
+      where: { userId: ann.id },
+      create: { userId: ann.id, display: { raceSkin: "gold" } },
+      update: { display: { raceSkin: "gold" } },
+    });
+    const unlocks = await user("ann").http.get("/races/unlocks");
+    expect(unlocks.status).toBe(200);
+    const stats = z
+      .object({ data: z.object({ races: z.number(), wins: z.number(), bestWpm: z.number() }) })
+      .parse(await unlocks.json()).data;
+    expect(stats.wins).toBe(0);
+    const room = ok(
+      await user("ann").socket.emitWithAck("room:create", { settings: { wordCount: 10 } }),
+    );
+    expect(room.players.find((player) => player.username === user("ann").username)?.skin).toBe(
+      "classic",
+    );
+    await leaveAll();
+  });
+});
+
+describe("watching, invites and party rules", () => {
+  it("lets a visitor without an account watch a race, read-only", async () => {
+    await leaveAll();
+    const room = ok(
+      await user("ann").socket.emitWithAck("room:create", {
+        settings: { wordCount: 10, mode: "sudden-death" },
+      }),
+    );
+    expect(room.settings.mode).toBe("sudden-death");
+    const visitor: ClientSocket = connect(server.baseUrl, {
+      path: SOCKET_PATH,
+      transports: ["websocket"],
+      extraHeaders: { origin: env.CORS_ORIGINS[0] ?? "" },
+      reconnection: false,
+    });
+    opened.push(visitor);
+    await connected(visitor);
+    const watched = ok(await visitor.emitWithAck("room:watch", { code: room.code }));
+    expect(watched.code).toBe(room.code);
+    // Updates follow: bob joining shows up for the watcher.
+    const update = next(visitor, "room:state", (state) => state.players.length === 2);
+    ok(await user("bob").socket.emitWithAck("room:join", { code: room.code }));
+    await update;
+    // Watching isn't playing.
+    const emote = await visitor.emitWithAck("room:emote", { emote: "👋" });
+    expect(emote).toMatchObject({ ok: false });
+    const missing = await visitor.emitWithAck("room:watch", { code: "ZZZZZZ" });
+    expect(missing).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
+    ok(await visitor.emitWithAck("room:unwatch", { code: room.code }));
+    visitor.disconnect();
+    await leaveAll();
+  });
+
+  it("invites an online friend, and nobody else", async () => {
+    await leaveAll();
+    const [ann, kim] = await Promise.all(
+      (["ann", "kim"] as const).map((name) =>
+        prisma.user.findFirstOrThrow({
+          where: { username: user(name).username },
+          select: { id: true },
+        }),
+      ),
+    );
+    if (!ann || !kim) throw new Error("missing users");
+    const [low, high] = [ann.id, kim.id].sort();
+    await prisma.friendship.upsert({
+      where: { userLowId_userHighId: { userLowId: low ?? "", userHighId: high ?? "" } },
+      create: {
+        userLowId: low ?? "",
+        userHighId: high ?? "",
+        requesterId: ann.id,
+        status: "ACCEPTED",
+        respondedAt: new Date(),
+      },
+      update: { status: "ACCEPTED" },
+    });
+    const friends = ok(await user("ann").socket.emitWithAck("friends:online", {}));
+    expect(friends.map((friend) => friend.username)).toEqual([user("kim").username]);
+
+    const room = ok(
+      await user("ann").socket.emitWithAck("room:create", { settings: { wordCount: 10 } }),
+    );
+    const invited = next(user("kim").socket, "room:invited");
+    ok(await user("ann").socket.emitWithAck("room:invite", { username: user("kim").username }));
+    expect(await invited).toMatchObject({
+      code: room.code,
+      from: { username: user("ann").username },
+    });
+    // Bob isn't her friend.
+    const stranger = await user("ann").socket.emitWithAck("room:invite", {
+      username: user("bob").username,
+    });
+    expect(stranger).toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
+    // Kim sees which room Ann is in.
+    const seen = ok(await user("kim").socket.emitWithAck("friends:online", {}));
+    expect(seen.find((friend) => friend.username === user("ann").username)?.room).toBe(room.code);
+    await leaveAll();
+  });
+});
+
+// Last: it leaves this test server winding down.
+describe("winding down for a restart", () => {
+  it("cancels rooms that haven't started, refuses new races, and lets a race run on", async () => {
+    await leaveAll();
+    // A race under way (host and bob), and a room still waiting (ann).
+    const racing = ok(
+      await user("host").socket.emitWithAck("room:create", {
+        maxPlayers: 2,
+        startMode: "host",
+        settings: { wordCount: 10 },
+      }),
+    );
+    ok(await user("bob").socket.emitWithAck("room:join", { code: racing.code }));
+    const started = next(user("host").socket, "room:state", stateIs("IN_PROGRESS"));
+    const waiting = ok(
+      await user("ann").socket.emitWithAck("room:create", { settings: { wordCount: 10 } }),
+    );
+    await started;
+
+    const told = next(user("kim").socket, "server:draining");
+    const cancelled = next(user("ann").socket, "room:state", stateIs("CANCELLED"));
+    const drained = sockets.drain(800);
+    expect((await told).until).toBeGreaterThan(Date.now());
+    const closed = await cancelled;
+    expect(closed.code).toBe(waiting.code);
+    expect(closed.reason).toMatch(/updating/);
+
+    const refused = await user("kim").socket.emitWithAck("room:quick", { language: "en" });
+    expect(refused).toMatchObject({ ok: false, error: { code: "UNAVAILABLE" } });
+    const search = await user("kim").socket.emitWithAck("queue:join", { language: "en" });
+    expect(search).toMatchObject({ ok: false, error: { code: "UNAVAILABLE" } });
+
+    // The race under way isn't cut short: the wait simply runs out.
+    await drained;
+    expect(sockets.race.roomState(racing.code)?.state).toBe("IN_PROGRESS");
   });
 });

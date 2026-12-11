@@ -1,10 +1,17 @@
-import { contestParamsSchema, contestsQuerySchema, createContestSchema } from "@typinglab/shared";
+import {
+  contestParamsSchema,
+  contestsQuerySchema,
+  createContestSchema,
+  dailyContestQuerySchema,
+} from "@typinglab/shared";
 
 import { handle } from "../../utils/http/handler.js";
 import {
   contestStats,
   createContest,
   getContest,
+  getDailyContest,
+  getWeeklyContest,
   listContests,
   startContest,
 } from "./contests.service.js";
@@ -12,6 +19,10 @@ import {
 export const contestsController = {
   list: handle({ query: contestsQuerySchema }, ({ query }) => listContests(query)),
   stats: handle({}, () => contestStats()),
+  daily: handle({ query: dailyContestQuerySchema }, ({ query }) => getDailyContest(query.language)),
+  weekly: handle({ query: dailyContestQuerySchema }, ({ query }) =>
+    getWeeklyContest(query.language),
+  ),
   get: handle({ params: contestParamsSchema, auth: "optional" }, ({ params, auth }) =>
     getContest(params.code, auth?.userId),
   ),

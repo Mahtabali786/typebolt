@@ -1,4 +1,9 @@
-import type { LanguageCode } from "../constants/typing.js";
+import {
+  CASED_SCRIPTS,
+  LANGUAGES,
+  type LanguageCode,
+  type LanguageScript,
+} from "../constants/typing.js";
 
 /**
  * Text modifiers for time and word tests (rules: docs/TEST_MODES.md §3). All randomness
@@ -20,13 +25,43 @@ const pick = <T>(items: readonly T[], random: Random): T => {
   return item;
 };
 
-const PUNCTUATION = {
-  en: { comma: ",", end: [".", ".", ".", "?", "!"], extra: [";", ":"] },
-  ur: { comma: "،", end: ["۔", "۔", "۔", "؟", "!"], extra: ["؛"] },
-} as const;
+interface Marks {
+  comma: string;
+  end: readonly string[];
+  extra: readonly string[];
+}
 
-function capitalize(word: string): string {
-  return word.charAt(0).toUpperCase() + word.slice(1);
+const LATIN_MARKS: Marks = { comma: ",", end: [".", ".", ".", "?", "!"], extra: [";", ":"] };
+const ARABIC_MARKS: Marks = { comma: "،", end: [".", ".", ".", "؟", "!"], extra: ["؛"] };
+const DANDA_MARKS: Marks = { comma: ",", end: ["।", "।", "।", "?", "!"], extra: [] };
+
+/** Each script's sentence marks; languages may differ from their script (Urdu, Japanese). */
+const SCRIPT_MARKS: Partial<Record<LanguageScript, Marks>> = {
+  arabic: ARABIC_MARKS,
+  greek: { comma: ",", end: [".", ".", ".", ";", "!"], extra: ["·"] },
+  armenian: { comma: ",", end: ["։", "։", "։", "՞", "!"], extra: [] },
+  devanagari: DANDA_MARKS,
+  bengali: DANDA_MARKS,
+  gurmukhi: DANDA_MARKS,
+  han: { comma: "，", end: ["。", "。", "。", "？", "！"], extra: ["；"] },
+  japanese: { comma: "、", end: ["。", "。", "。", "？", "！"], extra: [] },
+  // Thai separates sentences with space, not marks.
+  thai: { comma: "", end: [""], extra: [] },
+};
+
+const LANGUAGE_MARKS: Partial<Record<LanguageCode, Marks>> = {
+  ur: { comma: "،", end: ["۔", "۔", "۔", "؟", "!"], extra: ["؛"] },
+  // Marathi writes a full stop, not the danda.
+  mr: LATIN_MARKS,
+};
+
+const marksFor = (language: LanguageCode): Marks =>
+  LANGUAGE_MARKS[language] ?? SCRIPT_MARKS[LANGUAGES[language].script] ?? LATIN_MARKS;
+
+/** Capitalises with the language's own rules (Turkish i → İ). */
+function capitalize(word: string, language: LanguageCode): string {
+  const first = word.charAt(0);
+  return first.toLocaleUpperCase(language) + word.slice(1);
 }
 
 /** 1–4 digit numbers, sometimes a year. */
@@ -43,15 +78,16 @@ export function randomNumber(random: Random): string {
  * - punctuation: sentences of 4–12 words ending in . ? or !, commas (~12%), occasional
  *   ; or :, quotes or brackets (~4%); sentence starts are capitalised (Latin script);
  * - capitalization: ~20% of other words Capitalised and ~3% of short words in CAPITALS.
- * Scripts without letter case (Urdu) ignore capitalization.
+ * Scripts without letter case (Arabic, Devanagari, Han, Thai…) ignore capitalization; each
+ * script (or language) has its own sentence marks.
  */
 export function applyModifiers(
   words: readonly string[],
   options: ModifierOptions,
   random: Random,
 ): string[] {
-  const hasCase = options.language === "en";
-  const marks = PUNCTUATION[options.language];
+  const hasCase = CASED_SCRIPTS.has(LANGUAGES[options.language].script);
+  const marks = marksFor(options.language);
   const result: string[] = [];
   let sentenceLeft = 4 + Math.floor(random() * 9);
   let sentenceStart = true;
@@ -61,11 +97,11 @@ export function applyModifiers(
     const isNumber = /^\d+$/.test(word);
 
     if (hasCase && !isNumber) {
-      if (options.punctuation && sentenceStart) word = capitalize(word);
+      if (options.punctuation && sentenceStart) word = capitalize(word, options.language);
       else if (options.capitalization) {
         const roll = random();
-        if (roll < 0.03 && word.length <= 6) word = word.toUpperCase();
-        else if (roll < 0.23) word = capitalize(word);
+        if (roll < 0.03 && word.length <= 6) word = word.toLocaleUpperCase(options.language);
+        else if (roll < 0.23) word = capitalize(word, options.language);
       }
     }
 
@@ -79,7 +115,7 @@ export function applyModifiers(
         sentenceStart = true;
       } else if (roll < 0.12) {
         word += marks.comma;
-      } else if (roll < 0.15) {
+      } else if (roll < 0.15 && marks.extra.length > 0) {
         word += pick(marks.extra, random);
       } else if (roll < 0.17 && options.language === "en") {
         word = `"${word}"`;
@@ -93,8 +129,9 @@ export function applyModifiers(
   // A punctuated text always ends a sentence.
   const last = result.length - 1;
   const lastWord = result[last];
-  if (options.punctuation && lastWord !== undefined && !/[.?!۔؟]$/.test(lastWord)) {
-    result[last] = lastWord.replace(/[,;:،؛]$/, "") + marks.end[0];
+  const ended = (word: string) => marks.end.some((mark) => mark !== "" && word.endsWith(mark));
+  if (options.punctuation && lastWord !== undefined && !ended(lastWord)) {
+    result[last] = lastWord.replace(/[,;:،؛，、；·]$/, "") + (marks.end[0] ?? "");
   }
   return result;
 }

@@ -95,7 +95,9 @@ export class RoomRegistry {
   /** Public and link-only races under way (listed in the lobby, closed to joiners). */
   racingRooms(): RaceRoom[] {
     return [...this.rooms.values()]
-      .filter((room) => room.visibility !== "MATCH" && room.state === "IN_PROGRESS")
+      .filter(
+        (room) => room.visibility !== "MATCH" && !room.practice && room.state === "IN_PROGRESS",
+      )
       .sort((a, b) => a.touchedAt - b.touchedAt);
   }
 

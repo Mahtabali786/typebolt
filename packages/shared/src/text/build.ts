@@ -6,6 +6,7 @@ import {
 } from "../content/english-extra.js";
 import { URDU_PARAGRAPHS } from "../content/urdu.js";
 import { ENGLISH_200, WORD_LISTS } from "../content/words.js";
+import { LANGUAGES, type LanguageCode } from "../constants/typing.js";
 import type { EngineConfig } from "../engine/types.js";
 import { createSeededRandom } from "../random.js";
 import { alternatesHands } from "./hands.js";
@@ -26,6 +27,8 @@ export interface TestDisplay {
   /** "code": keep line breaks and indentation; "numpad": numbers one per row, keypad board. */
   layout: "text" | "code" | "numpad";
   direction: "ltr" | "rtl";
+  /** The text's language (for fonts and screen readers); null for custom texts. */
+  lang: LanguageCode | null;
 }
 
 export interface BuiltTest {
@@ -91,8 +94,31 @@ function numpadStream(random: Random): (count: number) => string[] {
   return (count) => Array.from({ length: count }, token);
 }
 
+/** Hand-written paragraphs; other languages build theirs from common words. */
+const PARAGRAPHS: Partial<Record<LanguageCode, readonly string[]>> = {
+  en: ENGLISH_PARAGRAPHS,
+  ur: URDU_PARAGRAPHS,
+};
+
+/** Paragraph sizes in words when built from common words, by length setting. */
+const BUILT_PARAGRAPH_WORDS = { short: 30, medium: 50, long: 110 } as const;
+
 function paragraphText(setup: TestSetup, random: Random): string {
-  const pool = setup.language === "ur" ? URDU_PARAGRAPHS : ENGLISH_PARAGRAPHS;
+  const pool = PARAGRAPHS[setup.language];
+  if (!pool) {
+    // Sentences of common words, punctuated and capitalised as the language writes them.
+    const words = WORD_LISTS[setup.language];
+    let previous: string | undefined;
+    const picked = Array.from({ length: BUILT_PARAGRAPH_WORDS[setup.paragraphLength] }, () => {
+      previous = pickFrom(words, random, previous);
+      return previous;
+    });
+    return applyModifiers(
+      picked,
+      { punctuation: true, capitalization: false, numbers: false, language: setup.language },
+      random,
+    ).join(" ");
+  }
   const sorted = [...pool].sort((a, b) => a.length - b.length);
   const half = Math.ceil(sorted.length / 2);
   const choose = (items: readonly string[]) => items[Math.floor(random() * items.length)] ?? "";
@@ -187,7 +213,8 @@ export function buildTest(input: TestSetup, seed: number): BuiltTest {
             ? "numpad"
             : "text",
       direction:
-        setup.mode === "custom" ? textDirection(text) : setup.language === "ur" ? "rtl" : "ltr",
+        setup.mode === "custom" ? textDirection(text) : LANGUAGES[setup.language].direction,
+      lang: setup.mode === "custom" || setup.mode === "code" ? null : setup.language,
     },
   };
 }

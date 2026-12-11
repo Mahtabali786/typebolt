@@ -15,21 +15,26 @@ import {
   type CaretStyle,
   type RaceAnimation,
   type RaceCharacter,
+  type RaceSkin,
+  RACE_SKIN_INFO,
+  RACE_SKINS,
   type TextWidth,
   type TypingDisplay,
   type TypingFont,
+  type TypingTheme,
 } from "@typinglab/shared";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Toggle } from "@/components/ui/toggle";
 import { useAuth } from "@/features/auth/api";
+import { useRaceUnlocks } from "@/features/multiplayer/api";
 import { RaceCharacterFigure } from "@/features/multiplayer/components/race-character";
 import { cx } from "@/lib/cx";
 
 import { FONT_GROUPS, TYPING_FONT_INFO, typingTextStyle } from "../lib/fonts";
 import { useMotion } from "../lib/motion";
-import { patternLayer, TYPING_THEME_INFO } from "../lib/themes";
+import { patternLayer, TYPING_THEME_INFO, TYPING_THEME_SCHEME } from "../lib/themes";
 import { CaretFxLayers } from "./typing-surface";
 
 /**
@@ -146,49 +151,95 @@ function themeAccentHex(theme: TypingDisplay["theme"]): string {
 
 // --- Theme -----------------------------------------------------------------------------------
 
+/** The gallery: the site's own look first, then the themes by light and dark. */
+const THEME_GROUPS: { label: string; themes: TypingTheme[] }[] = [
+  { label: "Site", themes: ["app"] },
+  {
+    label: "Light",
+    themes: TYPING_THEMES.filter(
+      (theme): theme is Exclude<TypingTheme, "app"> =>
+        theme !== "app" && TYPING_THEME_SCHEME[theme] === "light",
+    ),
+  },
+  {
+    label: "Dark",
+    themes: TYPING_THEMES.filter(
+      (theme): theme is Exclude<TypingTheme, "app"> =>
+        theme !== "app" && TYPING_THEME_SCHEME[theme] === "dark",
+    ),
+  },
+];
+
+/** One compact theme preview: its background, a line of text with the caret, and the name. */
+function ThemeSwatch({
+  theme,
+  selected,
+  onSelect,
+}: {
+  theme: TypingTheme;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const info = TYPING_THEME_INFO[theme];
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      aria-label={info.label}
+      title={info.label}
+      onClick={onSelect}
+      className={cx(
+        "flex min-w-0 flex-col gap-1 rounded-lg p-1 text-start transition-[box-shadow,transform] duration-200 hover:-translate-y-px motion-reduce:transition-none",
+        selected ? "ring-2 ring-accent" : "ring-1 ring-border hover:ring-fg-subtle",
+      )}
+    >
+      <span
+        aria-hidden="true"
+        className="flex h-7 items-center gap-1 rounded-md px-1.5"
+        style={{ background: info.background }}
+      >
+        <span
+          className="flex h-4.5 flex-1 items-center rounded px-1 font-mono text-[10px] leading-none"
+          style={{ background: info.card, color: info.text }}
+        >
+          abc
+          <span
+            className="ms-px inline-block h-2.5 w-0.5 rounded-full"
+            style={{ background: info.accent }}
+          />
+        </span>
+        <span className="size-2 shrink-0 rounded-full" style={{ background: info.accent }} />
+      </span>
+      <span className="truncate px-0.5 text-[11px] leading-tight font-medium">{info.label}</span>
+    </button>
+  );
+}
+
 export function ThemeSection({ value, update }: LookSectionProps) {
   const { display } = value;
   return (
     <div className="flex flex-col gap-4">
-      <div role="radiogroup" aria-label="Theme" className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-        {TYPING_THEMES.map((theme) => {
-          const info = TYPING_THEME_INFO[theme];
-          const selected = display.theme === theme;
-          return (
-            <button
-              key={theme}
-              type="button"
-              role="radio"
-              aria-checked={selected}
-              aria-label={info.label}
-              onClick={() => {
-                update({ display: { theme } });
-              }}
-              className={cx(
-                "group flex flex-col gap-2 rounded-2xl p-2 text-start transition-[transform,box-shadow] duration-300 ease-[cubic-bezier(.34,1.56,.64,1)] hover:-translate-y-0.5 motion-reduce:transition-none",
-                selected ? "ring-2 ring-accent" : "ring-1 ring-border",
-              )}
-            >
-              <span
-                aria-hidden="true"
-                className="flex h-14 items-center gap-1.5 rounded-xl px-2.5"
-                style={{ background: info.background }}
-              >
-                <span
-                  className="flex h-8 flex-1 items-center rounded-lg px-2 font-mono text-xs"
-                  style={{ background: info.card, color: info.text }}
-                >
-                  abc
-                  <span
-                    className="ms-0.5 inline-block h-3.5 w-0.5 rounded-full"
-                    style={{ background: info.accent }}
-                  />
-                </span>
-              </span>
-              <span className="px-1 text-xs font-medium">{info.label}</span>
-            </button>
-          );
-        })}
+      <div role="radiogroup" aria-label="Theme" className="flex flex-col gap-3">
+        {THEME_GROUPS.map((group) => (
+          <div key={group.label} className="flex flex-col gap-1.5">
+            <span className="text-[11px] font-medium tracking-wide text-fg-muted uppercase">
+              {group.label}
+            </span>
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(5.75rem,1fr))] gap-1.5">
+              {group.themes.map((theme) => (
+                <ThemeSwatch
+                  key={theme}
+                  theme={theme}
+                  selected={display.theme === theme}
+                  onSelect={() => {
+                    update({ display: { theme } });
+                  }}
+                />
+              ))}
+            </div>
+          </div>
+        ))}
       </div>
       <div className="divide-y divide-border">
         <LookRow label="Accent colour" hint="Caret, highlights and the next key.">
@@ -948,6 +999,15 @@ export function RaceSection({ value, update }: LookSectionProps) {
           })}
         </div>
       </div>
+      <SkinPicker
+        value={display.raceSkin}
+        character={display.raceCharacter}
+        name={name}
+        avatarUrl={avatarUrl}
+        onChange={(raceSkin) => {
+          update({ display: { raceSkin } });
+        }}
+      />
       <LookRow
         label="Animation"
         hint="How racers move on your screen. Minimal glides without a run cycle."
@@ -1128,6 +1188,100 @@ function PatternPicker({
             update({ display: { patternStrength } });
           }}
         />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The racer's colourway: earned by racing. Locked ones show what unlocks them and how far
+ * along the player is; the server shows others only a colourway that's really unlocked.
+ */
+function SkinPicker({
+  value,
+  character,
+  name,
+  avatarUrl,
+  onChange,
+}: {
+  value: RaceSkin;
+  character: RaceCharacter;
+  name: string;
+  avatarUrl: string | null;
+  onChange: (skin: RaceSkin) => void;
+}) {
+  const { isAuthenticated } = useAuth();
+  const unlocks = useRaceUnlocks(isAuthenticated);
+  const stats = unlocks.data ?? { races: 0, wins: 0, bestWpm: 0 };
+  return (
+    <div className="flex flex-col gap-2 py-3">
+      <div>
+        <p className="text-sm font-medium">Colourway</p>
+        <p className="text-xs text-fg-muted">
+          {isAuthenticated
+            ? "Earned by racing. Everyone in your races sees it."
+            : "Earned by racing: sign in or race as a guest to start unlocking."}
+        </p>
+      </div>
+      <div
+        role="radiogroup"
+        aria-label="Racer colourway"
+        className="grid grid-cols-[repeat(auto-fill,minmax(6rem,1fr))] gap-2"
+      >
+        {RACE_SKINS.map((skin) => {
+          const info = RACE_SKIN_INFO[skin];
+          const share = Math.min(1, info.progress(stats));
+          const unlocked = share >= 1;
+          const selected = value === skin;
+          return (
+            <button
+              key={skin}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              disabled={!unlocked}
+              title={unlocked ? info.label : `Locked: ${info.requirement}`}
+              onClick={() => {
+                onChange(skin);
+              }}
+              className={cx(
+                "relative flex flex-col items-center gap-1 rounded-xl px-1 pt-2 pb-1.5 text-[11px] transition-colors",
+                selected
+                  ? "bg-accent-soft ring-2 ring-accent"
+                  : "ring-1 ring-border enabled:hover:bg-surface-muted",
+                !unlocked && "cursor-not-allowed",
+              )}
+            >
+              <RaceCharacterFigure
+                character={character}
+                skin={skin}
+                name={name}
+                avatarUrl={avatarUrl}
+                pose="idle"
+                wpm={70}
+                animation="minimal"
+                size={2.5}
+                // Dimmed, still in its colours: you can see what you're working towards.
+                className={unlocked ? "" : "opacity-50"}
+              />
+              <span className="flex items-center gap-1 font-medium">
+                {!unlocked && <span aria-hidden="true">🔒</span>}
+                {info.label}
+              </span>
+              {!unlocked && (
+                <span className="flex w-full flex-col items-center gap-0.5 px-1 text-[10px] leading-tight text-fg-muted">
+                  {info.requirement}
+                  <span className="h-1 w-full overflow-hidden rounded-full bg-fg/10">
+                    <span
+                      className="block h-full rounded-full bg-accent"
+                      style={{ width: `${String(Math.round(share * 100))}%` }}
+                    />
+                  </span>
+                </span>
+              )}
+            </button>
+          );
+        })}
       </div>
     </div>
   );

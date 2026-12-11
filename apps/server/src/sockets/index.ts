@@ -8,14 +8,18 @@ import {
 import { Server, type Socket } from "socket.io";
 
 import { env } from "../config/env.js";
-import { registerRaceHandlers } from "../modules/race/race.handlers.js";
+import { registerRaceHandlers, registerWatchHandlers } from "../modules/race/race.handlers.js";
 import { setRaceService } from "../modules/race/race.instance.js";
 import {
   MatchmakingService,
   type MatchmakingOptions,
   type QueueBroadcaster,
 } from "../modules/race/race.matchmaking.js";
-import { onCompetitionResult, onCompetitionSubmission } from "../modules/race/race.results.js";
+import {
+  onCompetitionResult,
+  onCompetitionSubmission,
+  onRankedCheck,
+} from "../modules/race/race.results.js";
 import {
   DEFAULT_TIMINGS,
   RaceService,
@@ -61,6 +65,10 @@ function createBroadcaster(io: AppServer): RaceBroadcaster {
     removed: (userId, code, reason) => {
       io.to(userChannel(userId)).emit("room:removed", { code, reason });
     },
+    draining: (until) => io.emit("server:draining", { until }),
+    invited: (userId, event) => io.to(userChannel(userId)).emit("room:invited", event),
+    // Reactions are of the moment: drop them under backpressure.
+    emote: (event) => io.to(roomChannel(event.code)).volatile.emit("room:emote", event),
   };
 }
 
@@ -85,6 +93,11 @@ export interface SocketServer {
   io: AppServer;
   race: RaceService;
   matchmaking: MatchmakingService;
+  /**
+   * Before a restart: refuse new races and searches, and let races under way finish (up to
+   * `maxMs`). Resolves when none are left running.
+   */
+  drain: (maxMs: number) => Promise<void>;
   close: () => Promise<void>;
 }
 
@@ -117,6 +130,7 @@ export function createSocketServer(
   setRaceService(race);
   onCompetitionResult((result) => race.recordResult(result));
   onCompetitionSubmission((check) => race.checkSubmission(check));
+  onRankedCheck((attemptId) => race.isRankedAttempt(attemptId));
 
   io.use((socket, next) => {
     void authenticateSocket(socket, next);
@@ -142,6 +156,11 @@ export function createSocketServer(
       });
     }
     registerTimeSyncHandler(socket);
+    registerWatchHandlers(socket, race, roomChannel);
+    // Connected while the server winds down: say so at once.
+    if (race.drainingUntil !== null) {
+      socket.emit("server:draining", { until: race.drainingUntil });
+    }
     registerRaceHandlers(
       socket,
       race,
@@ -169,12 +188,17 @@ export function createSocketServer(
     io,
     race,
     matchmaking,
+    drain: async (maxMs) => {
+      await matchmaking.shutdown();
+      await race.drain(maxMs);
+    },
     close: async () => {
       clearInterval(sweep);
       await matchmaking.shutdown();
       await race.shutdown();
       onCompetitionResult(null);
       onCompetitionSubmission(null);
+      onRankedCheck(null);
       setRaceService(null);
       await io.close();
     },

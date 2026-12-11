@@ -6,6 +6,7 @@ import {
   RACE_LIMITS,
   type CreateRoomRequest,
   type LanguageCode,
+  type RaceMode,
   type RaceSettings,
   type RoomStartMode,
 } from "@typinglab/shared";
@@ -14,6 +15,8 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { cx } from "@/lib/cx";
+
+import { RACE_MODE_OPTIONS } from "../lib/race";
 
 const WORD_OPTIONS = ["30", "50", "75", "100"].map((value) => ({
   value,
@@ -58,6 +61,7 @@ export function CreateRoomDialog({
   const [wordCount, setWordCount] = useState("75");
   const [timeLimit, setTimeLimit] = useState("180");
   const [startMode, setStartMode] = useState<RoomStartMode>("host");
+  const [mode, setMode] = useState<RaceMode>("standard");
 
   useEffect(() => {
     const element = dialog.current;
@@ -101,6 +105,7 @@ export function CreateRoomDialog({
               text,
               wordCount: Number(wordCount),
               timeLimitSeconds: Number(timeLimit),
+              mode,
             },
           });
         }}
@@ -237,6 +242,32 @@ export function CreateRoomDialog({
             ? `Listed as Room of ${hostName} · ${languageName}, up to ${String(size)} players.`
             : `Only people with the link can join · ${languageName}, up to ${String(size)} players.`}
         </p>
+
+        <div className="flex flex-col gap-1.5">
+          <span className="text-sm font-medium">Rules</span>
+          <div role="radiogroup" aria-label="Race rules" className="grid grid-cols-3 gap-2">
+            {RACE_MODE_OPTIONS.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                role="radio"
+                aria-checked={mode === option.value}
+                onClick={() => {
+                  setMode(option.value);
+                }}
+                className={cx(
+                  "flex flex-col items-start gap-0.5 rounded-lg px-2.5 py-2 text-start text-xs",
+                  mode === option.value
+                    ? "bg-accent-soft ring-2 ring-accent"
+                    : "ring-1 ring-border hover:bg-surface-muted",
+                )}
+              >
+                <span className="font-semibold">{option.label}</span>
+                <span className="text-fg-muted">{option.hint}</span>
+              </button>
+            ))}
+          </div>
+        </div>
 
         <details className="text-xs text-fg-muted">
           <summary className="cursor-pointer select-none">Text and time limit</summary>

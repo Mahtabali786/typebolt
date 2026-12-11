@@ -32,6 +32,11 @@ const envSchema = z
     DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
 
     JWT_ACCESS_SECRET: z.string().min(32, "must be at least 32 characters"),
+    /**
+     * On shutdown, how long races under way may run on before the process stops (new races
+     * are refused meanwhile). Keep the container's stop grace period longer than this.
+     */
+    SHUTDOWN_DRAIN_MS: z.coerce.number().int().min(0).max(600_000).default(150_000),
     ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(900),
 
     RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1000).default(60_000),
