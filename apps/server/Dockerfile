@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1.7
 # TypingLab API + Socket.IO server. Build from the repository root:
 #   docker build -f apps/server/Dockerfile -t typinglab-server .
-# Targets: `runtime` (default, the server) and `migrate` (applies database migrations).
+# Targets: `standalone` (default: migrations, then the server), `runtime` (the server only)
+# and `migrate` (applies database migrations).
 
 FROM node:24-alpine AS base
 WORKDIR /app
@@ -43,3 +44,15 @@ EXPOSE 4000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=3 \
   CMD wget -qO- http://127.0.0.1:4000/api/v1/health/ready >/dev/null || exit 1
 CMD ["node", "dist/server.js"]
+
+# --- Standalone (the default target): migrate, then serve -----------------------------
+# For hosts with no separate migration step (Render's free plan): every start applies any
+# pending migrations (safe to repeat), then runs the server. docker-compose.prod.yml keeps
+# its own `migrate` and `runtime` targets.
+FROM build AS standalone
+ENV NODE_ENV=production
+RUN mkdir -p /app/apps/server/uploads && chown node:node /app/apps/server/uploads
+WORKDIR /app/apps/server
+USER node
+EXPOSE 4000
+CMD ["sh", "-c", "npx prisma migrate deploy && exec node dist/server.js"]
