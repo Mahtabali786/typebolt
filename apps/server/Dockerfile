@@ -51,7 +51,11 @@ CMD ["node", "dist/server.js"]
 # achievements, academy content; both safe to repeat), then runs the server. docker-compose.prod.yml keeps
 # its own `migrate` and `runtime` targets.
 FROM build AS standalone
-ENV NODE_ENV=production
+# Pooled connections (Neon's "-pooler" host, PgBouncer) can't hold Prisma's session-level
+# migration lock: a lock taken through the pool outlives the run and every later start
+# times out waiting for it (P1002). One instance starts at a time on these hosts, and
+# applied migrations are recorded in _prisma_migrations, so the lock isn't needed.
+ENV NODE_ENV=production PRISMA_SCHEMA_DISABLE_ADVISORY_LOCK=1
 RUN mkdir -p /app/apps/server/uploads && chown node:node /app/apps/server/uploads
 WORKDIR /app/apps/server
 USER node
