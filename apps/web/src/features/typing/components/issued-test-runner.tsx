@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { cx } from "@/lib/cx";
 
 import { useResultSaving, type SavingState } from "../hooks/use-result-saving";
+import { useSwallowAfterFinish } from "../hooks/use-swallow-after-finish";
 import { useTypingInput } from "../hooks/use-typing-input";
 import { BackgroundEffect } from "./background-effect";
 import { useTypingPreferences } from "../hooks/use-typing-preferences";
@@ -137,25 +138,8 @@ export function IssuedTestRunner({
   }, [finished, onNext]);
 
   const result = session.result;
-  // The space (or Enter) typed after the last word lands on the page once the text has gone,
-  // and the browser would scroll the results away: swallowed for a moment after finishing.
-  const done = result !== null;
-  useEffect(() => {
-    if (!done) return;
-    const swallow = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null;
-      const onPage = !target || target === document.body || target === document.documentElement;
-      if (onPage && (event.key === " " || event.key === "Enter")) event.preventDefault();
-    };
-    window.addEventListener("keydown", swallow);
-    const stop = window.setTimeout(() => {
-      window.removeEventListener("keydown", swallow);
-    }, 1500);
-    return () => {
-      clearTimeout(stop);
-      window.removeEventListener("keydown", swallow);
-    };
-  }, [done]);
+  // A stray space after the last word must not scroll the result away.
+  useSwallowAfterFinish(result !== null);
   if (result) {
     return (
       <div className="flex flex-col gap-8">

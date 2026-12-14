@@ -4,6 +4,7 @@ import { useEffect } from "react";
 
 import { useTypingPreferences } from "@/features/typing/hooks/use-typing-preferences";
 import { useReducedMotion } from "@/features/typing/lib/motion";
+import { switchThemeInstantly } from "@/lib/theme-switch";
 import { SLOW_FRAMES_KEY, useAppearanceStore } from "@/stores/appearance-store";
 
 /** A device that should get the light version of everything. */
@@ -120,7 +121,8 @@ export function AppearanceSync() {
     apply();
     return useAppearanceStore.subscribe((state, previous) => {
       if (state.appearance !== previous.appearance || state.testTheme !== previous.testTheme) {
-        apply();
+        // A new accent restyles every control at once, like a new theme (no half-faded mix).
+        switchThemeInstantly(apply);
       }
     });
   }, []);

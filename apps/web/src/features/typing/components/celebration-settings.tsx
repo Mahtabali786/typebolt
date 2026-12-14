@@ -1,42 +1,16 @@
 "use client";
 
-import {
-  CELEBRATIONS,
-  TYPING_DISPLAY_LIMITS,
-  type Celebration,
-  type CelebrationChoice,
-  type CelebrationIntensity,
-} from "@typinglab/shared";
+import { TYPING_DISPLAY_LIMITS, type CelebrationIntensity } from "@typinglab/shared";
 import { useRef } from "react";
 
-import { Select } from "@/components/ui/select";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Toggle } from "@/components/ui/toggle";
-import { cx } from "@/lib/cx";
 
 import type { CelebrationKind } from "../lib/celebrations";
 import { useMotion } from "../lib/motion";
 import { CelebrationCanvas, type CelebrationHandle } from "./celebration-canvas";
-import { LookRow, SettledSlider, ThresholdInputs, type LookSectionProps } from "./look-settings";
+import { LookRow, SettledSlider, type LookSectionProps } from "./look-settings";
 
-export const CELEBRATION_LABEL: Record<Celebration, string> = {
-  "electric-spark": "Electric spark",
-  "star-pop": "Star pop",
-  "golden-explosion": "Golden explosion",
-  "cosmic-blast": "Cosmic blast",
-  "lightning-strike": "Lightning strike",
-  "confetti-shower": "Confetti shower",
-  "fire-burst": "Fire burst",
-  shockwave: "Shockwave",
-  fireworks: "Fireworks",
-  "pixel-explosion": "Pixel explosion",
-  "meteor-shower": "Meteor shower",
-  "water-splash": "Water splash",
-};
-const CELEBRATION_OPTIONS: readonly { value: CelebrationChoice; label: string }[] = [
-  { value: "off", label: "Off" },
-  ...CELEBRATIONS.map((value) => ({ value, label: CELEBRATION_LABEL[value] })),
-];
 const INTENSITIES: readonly { value: CelebrationIntensity; label: string }[] = [
   { value: "low", label: "Low" },
   { value: "medium", label: "Medium" },
@@ -69,16 +43,12 @@ function PlayButton({
   );
 }
 
-/**
- * Settings → Milestones: what plays around the caret when the test's speed first reaches each
- * milestone (the caret effect's speeds), and for new personal records on the result.
- */
-export function MilestonesSection({ value, update }: LookSectionProps) {
+/** Settings → Celebrations: what plays on the result for a new personal record. */
+export function CelebrationsSection({ value, update }: LookSectionProps) {
   const { display } = value;
   const still = useMotion(display) === null;
   const stage = useRef<CelebrationHandle>(null);
   const caret = useRef<HTMLSpanElement>(null);
-  const thresholds = display.caretFxThresholds;
   const options = { intensity: display.celebrateIntensity, durationMs: display.celebrateDuration };
 
   const preview = (kind: CelebrationKind) => {
@@ -94,20 +64,7 @@ export function MilestonesSection({ value, update }: LookSectionProps) {
 
   return (
     <div className="flex flex-col divide-y divide-border">
-      <LookRow
-        label="Milestone celebrations"
-        hint="The first time your speed reaches a milestone in a test, a celebration bursts around the caret. Set a milestone to Off to skip it."
-      >
-        <Toggle
-          label="Milestone celebrations"
-          checked={display.celebrate}
-          onChange={(celebrate) => {
-            update({ display: { celebrate } });
-          }}
-        />
-      </LookRow>
-
-      {/* A line of sample text with a caret: previews play around it, as in the test. */}
+      {/* A line of sample text with a caret: previews play around it. */}
       <div className="py-3">
         <div className="relative grid h-44 place-items-center overflow-visible rounded-xl bg-bg px-5 ring-1 ring-border/60">
           <CelebrationCanvas
@@ -129,66 +86,6 @@ export function MilestonesSection({ value, update }: LookSectionProps) {
             Motion is off, so celebrations don&apos;t play (Settings → Motion).
           </p>
         )}
-      </div>
-
-      <div className={cx("flex flex-col gap-3 py-3", !display.celebrate && "opacity-60")}>
-        <div>
-          <p className="text-sm font-medium">Milestones</p>
-          <p className="text-xs text-fg-muted">
-            The speeds are shared with the caret effect&apos;s levels.
-          </p>
-        </div>
-        <ThresholdInputs
-          value={thresholds}
-          onChange={(caretFxThresholds) => {
-            update({ display: { caretFxThresholds } });
-          }}
-        />
-        <div className="flex flex-col gap-2">
-          {thresholds.map((speed, index) => {
-            const effect = display.celebrateEffects[index] ?? "off";
-            const top = index === thresholds.length - 1;
-            return (
-              <div key={index} className="flex items-center gap-3">
-                <span className="w-28 shrink-0 text-sm tabular-nums">
-                  {speed} wpm
-                  {top && <span className="block text-[11px] text-fg-subtle">top milestone</span>}
-                </span>
-                <Select
-                  aria-label={`Celebration at ${String(speed)} wpm`}
-                  value={effect}
-                  options={CELEBRATION_OPTIONS}
-                  className="min-w-0 flex-1"
-                  onChange={(next: CelebrationChoice) => {
-                    const celebrateEffects = [...display.celebrateEffects] as [
-                      CelebrationChoice,
-                      CelebrationChoice,
-                      CelebrationChoice,
-                    ];
-                    celebrateEffects[index] = next;
-                    update({ display: { celebrateEffects } });
-                    if (!still && next !== "off") preview(next);
-                  }}
-                />
-                <PlayButton
-                  label={
-                    effect === "off" ? "No celebration" : `Preview ${CELEBRATION_LABEL[effect]}`
-                  }
-                  disabled={still || effect === "off"}
-                  onPlay={() => {
-                    if (effect === "off") return;
-                    preview(effect);
-                    if (top) {
-                      window.setTimeout(() => {
-                        preview("summit");
-                      }, 380);
-                    }
-                  }}
-                />
-              </div>
-            );
-          })}
-        </div>
       </div>
 
       <LookRow label="Intensity" hint="How many particles, and how far they reach.">

@@ -34,7 +34,7 @@ import {
   StatsSection,
   ThemeSection,
 } from "./look-settings";
-import { MilestonesSection } from "./milestone-settings";
+import { CelebrationsSection } from "./celebration-settings";
 import { MotionSection } from "./motion-settings";
 import { SoundSettingsPanel } from "./sound-settings";
 
@@ -42,7 +42,7 @@ export const SETTINGS_TABS = [
   "theme",
   "font",
   "caret",
-  "milestones",
+  "celebrations",
   "motion",
   "race",
   "display",
@@ -55,7 +55,7 @@ const TAB_LABEL: Record<SettingsTab, string> = {
   theme: "Theme",
   font: "Font",
   caret: "Caret",
-  milestones: "Milestones",
+  celebrations: "Celebrations",
   motion: "Motion",
   race: "Race",
   display: "Display",
@@ -163,7 +163,7 @@ export const QuickSettings = memo(function QuickSettings({
     theme: <ThemeSection value={look} update={update} />,
     font: <FontSection value={look} update={update} />,
     caret: <CaretSection value={look} update={update} />,
-    milestones: <MilestonesSection value={look} update={update} />,
+    celebrations: <CelebrationsSection value={look} update={update} />,
     motion: <MotionSection value={look} update={update} />,
     race: <RaceSection value={look} update={update} />,
     display: (

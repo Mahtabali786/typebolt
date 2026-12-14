@@ -1,4 +1,4 @@
-import type { Celebration, CelebrationIntensity } from "@typinglab/shared";
+import type { CelebrationIntensity } from "@typinglab/shared";
 
 /**
  * Milestone and record celebrations: particle bursts drawn on one canvas that sits over the
@@ -7,7 +7,8 @@ import type { Celebration, CelebrationIntensity } from "@typinglab/shared";
  */
 
 /** Everything that can be played: the milestone effects, plus the special achievements. */
-export type CelebrationKind = Celebration | "summit" | "record-wpm" | "record-accuracy";
+/** What plays: a new personal speed or accuracy record (Settings → Celebrations). */
+export type CelebrationKind = "record-wpm" | "record-accuracy";
 
 export interface CelebrationOptions {
   intensity: CelebrationIntensity;
@@ -93,18 +94,6 @@ function particle(partial: Partial<Particle> & Pick<Particle, "shape" | "x" | "y
   };
 }
 
-/** A jagged bolt from (0, 0) to (dx, dy), with a branch or two. */
-function boltPath(dx: number, dy: number, jag: number): (readonly [number, number])[] {
-  const points: [number, number][] = [[0, 0]];
-  const steps = 7;
-  for (let index = 1; index < steps; index++) {
-    const t = index / steps;
-    points.push([dx * t + random(-jag, jag), dy * t + random(-jag * 0.4, jag * 0.4)]);
-  }
-  points.push([dx, dy]);
-  return points;
-}
-
 interface Palette {
   hot: string;
   dark: boolean;
@@ -133,89 +122,6 @@ function build(
   };
 
   switch (kind) {
-    case "electric-spark": {
-      const colors = [hot, "#a5f3fc", "#22d3ee", "#38bdf8"];
-      list.push(
-        particle({
-          shape: "glow",
-          x,
-          y,
-          size: 26,
-          shrink: 1.8,
-          life: t(0.28),
-          colors: ["#67e8f9"],
-        }),
-      );
-      radial(n(30), (angle, speed) =>
-        particle({
-          shape: "streak",
-          x,
-          y,
-          vx: Math.cos(angle) * speed * 3.2,
-          vy: Math.sin(angle) * speed * 2.4,
-          drag: 0.02,
-          life: t(random(0.45, 0.8)),
-          size: random(1.2, 2),
-          tail: 0.05,
-          colors,
-          flicker: true,
-        }),
-      );
-      for (let index = 0; index < n(4); index++) {
-        const angle = random(0, Math.PI * 2);
-        const length = reach * random(0.3, 0.55);
-        list.push(
-          particle({
-            shape: "streak",
-            x,
-            y,
-            life: t(random(0.22, 0.4)),
-            age: -t(random(0, 0.45)),
-            size: 1.6,
-            colors: [hot, "#67e8f9"],
-            flicker: true,
-            path: boltPath(Math.cos(angle) * length, Math.sin(angle) * length * 0.7, 9),
-          }),
-        );
-      }
-      break;
-    }
-    case "star-pop": {
-      const colors = ["#fde047", "#f9a8d4", "#a5f3fc", "#c4b5fd", "#fdba74"];
-      radial(n(14), (angle, speed) =>
-        particle({
-          shape: "star",
-          x,
-          y,
-          vx: Math.cos(angle) * speed * 1.5,
-          vy: Math.sin(angle) * speed * 1.1,
-          drag: 0.08,
-          life: t(random(0.7, 1)),
-          size: random(6, 10),
-          shrink: 0.4,
-          colors: [pick(colors)],
-          spin: random(-4, 4),
-          pop: true,
-        }),
-      );
-      radial(n(12), (angle, speed) =>
-        particle({
-          shape: "glint",
-          x,
-          y,
-          vx: Math.cos(angle) * speed * 0.9,
-          vy: Math.sin(angle) * speed * 0.7,
-          drag: 0.1,
-          life: t(random(0.5, 0.8)),
-          age: -t(0.08),
-          size: random(3, 5),
-          colors: [hot],
-          flicker: true,
-        }),
-      );
-      break;
-    }
-    case "golden-explosion":
     case "record-wpm": {
       const gold = ["#fff7d6", "#fde68a", "#fbbf24", "#f59e0b"];
       list.push(
@@ -261,168 +167,43 @@ function build(
           flicker: true,
         }),
       );
-      if (kind === "record-wpm") list.push(...build("star-pop", x, y, reach, count, time, palette));
-      break;
-    }
-    case "cosmic-blast": {
-      const colors = ["#c084fc", "#818cf8", "#f0abfc", "#60a5fa"];
-      list.push(
-        particle({ shape: "glow", x, y, size: 40, shrink: 1.6, life: t(0.6), colors: ["#a855f7"] }),
-      );
-      list.push(
+      // Stars and glints pop out with the gold.
+      const stars = ["#fde047", "#f9a8d4", "#a5f3fc", "#c4b5fd", "#fdba74"];
+      radial(n(14), (angle, speed) =>
         particle({
-          shape: "ring",
+          shape: "star",
           x,
           y,
-          size: reach * 0.1,
-          shrink: 8,
-          life: t(0.8),
-          colors: ["#c4b5fd"],
-          squash: 0.55,
-        }),
-      );
-      radial(n(40), (angle, speed) =>
-        particle({
-          shape: "glow",
-          x,
-          y,
-          // A swirl: outwards and around.
-          vx: Math.cos(angle) * speed * 1.4 - Math.sin(angle) * speed * 0.7,
-          vy: (Math.sin(angle) * speed * 1.4 + Math.cos(angle) * speed * 0.7) * 0.7,
-          drag: 0.12,
+          vx: Math.cos(angle) * speed * 1.5,
+          vy: Math.sin(angle) * speed * 1.1,
+          drag: 0.08,
           life: t(random(0.7, 1)),
-          size: random(4, 9),
-          colors: [pick(colors)],
+          size: random(6, 10),
+          shrink: 0.4,
+          colors: [pick(stars)],
+          spin: random(-4, 4),
+          pop: true,
         }),
       );
-      for (let index = 0; index < n(20); index++) {
-        list.push(
-          particle({
-            shape: "dot",
-            x: x + random(-reach, reach),
-            y: y + random(-reach * 0.5, reach * 0.5),
-            life: t(random(0.5, 1)),
-            age: -t(random(0, 0.3)),
-            size: random(1, 2),
-            colors: [hot],
-            flicker: true,
-          }),
-        );
-      }
-      break;
-    }
-    case "lightning-strike": {
-      const colors = [hot, "#bfdbfe", "#93c5fd"];
-      for (let index = 0; index < n(2); index++) {
-        const fromX = random(-reach * 0.35, reach * 0.35);
-        list.push(
-          particle({
-            shape: "streak",
-            x: x + fromX,
-            y: y - reach * 0.9,
-            life: t(0.35),
-            age: -t(index * 0.12),
-            size: 2.2,
-            colors,
-            flicker: true,
-            path: boltPath(-fromX, reach * 0.9, 14),
-          }),
-        );
-      }
-      list.push(
+      radial(n(12), (angle, speed) =>
         particle({
-          shape: "glow",
+          shape: "glint",
           x,
           y,
-          size: 44,
-          shrink: 1.4,
-          life: t(0.35),
-          colors: ["#93c5fd"],
-        }),
-      );
-      radial(n(16), (angle, speed) =>
-        particle({
-          shape: "streak",
-          x,
-          y,
-          vx: Math.cos(angle) * speed * 2,
-          vy: -Math.abs(Math.sin(angle)) * speed * 2,
-          ay: reach * 2,
+          vx: Math.cos(angle) * speed * 0.9,
+          vy: Math.sin(angle) * speed * 0.7,
           drag: 0.1,
-          life: t(random(0.3, 0.55)),
-          age: -t(0.05),
-          size: 1.4,
-          tail: 0.04,
-          colors,
+          life: t(random(0.5, 0.8)),
+          age: -t(0.08),
+          size: random(3, 5),
+          colors: [hot],
           flicker: true,
         }),
       );
       break;
     }
-    case "confetti-shower": {
-      const colors = ["#f43f5e", "#f59e0b", "#22c55e", "#3b82f6", "#a855f7", "#ec4899", "#14b8a6"];
-      for (let index = 0; index < n(60); index++) {
-        list.push(
-          particle({
-            shape: "rect",
-            x: x + random(-reach * 1.2, reach * 1.2),
-            y: y - reach * random(0.4, 0.9),
-            vx: random(-30, 30),
-            vy: random(-60, 10),
-            ay: reach * 1.1,
-            drag: 0.25,
-            life: t(random(1, 1.4)),
-            age: -t(random(0, 0.25)),
-            size: random(4, 7),
-            shrink: 1,
-            colors: [pick(colors)],
-            rotation: random(0, Math.PI),
-            spin: random(-6, 6),
-            flutter: random(6, 12),
-          }),
-        );
-      }
-      break;
-    }
-    case "fire-burst": {
-      const flame = ["#fff7cc", "#fde047", "#fb923c", "#ef4444", "#7f1d1d"];
-      radial(n(50), (angle, speed) =>
-        particle({
-          shape: "glow",
-          x: x + random(-6, 6),
-          y,
-          vx: Math.cos(angle) * speed * 0.9,
-          vy: Math.sin(angle) * speed * 0.5 - speed * 0.6,
-          ay: -reach * 0.6,
-          drag: 0.15,
-          life: t(random(0.6, 1)),
-          size: random(6, 12),
-          shrink: 0.15,
-          colors: flame,
-        }),
-      );
-      for (let index = 0; index < n(12); index++) {
-        list.push(
-          particle({
-            shape: "dot",
-            x: x + random(-10, 10),
-            y,
-            vx: random(-40, 40),
-            vy: -reach * random(1, 1.8),
-            drag: 0.3,
-            life: t(random(0.6, 1)),
-            age: -t(random(0, 0.2)),
-            size: random(1.2, 2.2),
-            colors: ["#fde047", "#fb923c"],
-            flicker: true,
-          }),
-        );
-      }
-      break;
-    }
-    case "shockwave":
     case "record-accuracy": {
-      const tint = kind === "record-accuracy" ? "#34d399" : palette.accent;
+      const tint = "#34d399";
       for (let index = 0; index < 3; index++) {
         list.push(
           particle({
@@ -455,224 +236,19 @@ function build(
           }),
         );
       }
-      if (kind === "record-accuracy") {
-        radial(n(12), (angle, speed) =>
-          particle({
-            shape: "glint",
-            x,
-            y,
-            vx: Math.cos(angle) * speed,
-            vy: Math.sin(angle) * speed * 0.8,
-            drag: 0.08,
-            life: t(random(0.6, 0.9)),
-            size: random(4, 6),
-            colors: ["#a7f3d0"],
-            flicker: true,
-          }),
-        );
-      }
-      break;
-    }
-    case "fireworks": {
-      const shells = [
-        ["#fda4af", "#f43f5e"],
-        ["#fde68a", "#f59e0b"],
-        ["#a5f3fc", "#06b6d4"],
-        ["#d8b4fe", "#a855f7"],
-      ];
-      for (let index = 0; index < n(3); index++) {
-        const colors = pick(shells);
-        const targetX = x + random(-reach * 0.8, reach * 0.8);
-        const rise = reach * random(0.45, 0.75);
-        const flight = 0.32;
-        list.push(
-          particle({
-            shape: "streak",
-            x: targetX + random(-10, 10),
-            y: y + reach * 0.15,
-            vy: -(rise + reach * 0.15) / flight,
-            life: t(flight),
-            age: -t(index * 0.18),
-            size: 1.6,
-            tail: 0.06,
-            colors: [hot, colors[0] ?? hot],
-            onEnd: (endX, endY) => {
-              const sparks: Particle[] = [];
-              const amount = Math.max(8, Math.round(26 * count));
-              for (let spark = 0; spark < amount; spark++) {
-                const angle = (spark / amount) * Math.PI * 2;
-                const speed = reach * random(0.7, 1);
-                sparks.push(
-                  particle({
-                    shape: "streak",
-                    x: endX,
-                    y: endY,
-                    vx: Math.cos(angle) * speed,
-                    vy: Math.sin(angle) * speed,
-                    ay: reach * 0.7,
-                    drag: 0.18,
-                    life: t(random(0.6, 0.85)),
-                    size: 1.6,
-                    tail: 0.05,
-                    colors,
-                    flicker: true,
-                  }),
-                );
-              }
-              sparks.push(
-                particle({
-                  shape: "glow",
-                  x: endX,
-                  y: endY,
-                  size: 22,
-                  shrink: 1.8,
-                  life: t(0.25),
-                  colors: [colors[1] ?? hot],
-                }),
-              );
-              return sparks;
-            },
-          }),
-        );
-      }
-      break;
-    }
-    case "pixel-explosion": {
-      const colors = ["#22d3ee", "#a3e635", "#facc15", "#f472b6", "#818cf8", "#fb7185"];
-      radial(n(50), (angle, speed) =>
+      radial(n(12), (angle, speed) =>
         particle({
-          shape: "pixel",
+          shape: "glint",
           x,
           y,
-          vx: Math.cos(angle) * speed * 1.7,
-          vy: Math.sin(angle) * speed * 1.2 - speed * 0.3,
-          ay: reach * 1.2,
-          drag: 0.15,
-          life: t(random(0.6, 1)),
-          size: pick([3, 4, 5]),
-          shrink: 1,
-          colors: [pick(colors)],
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed * 0.8,
+          drag: 0.08,
+          life: t(random(0.6, 0.9)),
+          size: random(4, 6),
+          colors: ["#a7f3d0"],
           flicker: true,
         }),
-      );
-      break;
-    }
-    case "meteor-shower": {
-      const colors = [hot, "#fed7aa", "#fb923c"];
-      for (let index = 0; index < n(7); index++) {
-        const fromLeft = index % 2 === 0;
-        const endX = x + random(-reach * 0.9, reach * 0.9);
-        const endY = y + random(-6, 6);
-        const flight = 0.4;
-        const dx = (fromLeft ? 1 : -1) * reach * 0.8;
-        const dy = reach * 0.9;
-        list.push(
-          particle({
-            shape: "streak",
-            x: endX - dx,
-            y: endY - dy,
-            vx: dx / flight,
-            vy: dy / flight,
-            life: t(flight),
-            age: -t(index * 0.09),
-            size: 2,
-            tail: 0.12,
-            colors,
-            onEnd: (impactX, impactY) => {
-              const sparks: Particle[] = [];
-              for (let spark = 0; spark < 6; spark++) {
-                const angle = random(Math.PI * 1.1, Math.PI * 1.9);
-                sparks.push(
-                  particle({
-                    shape: "dot",
-                    x: impactX,
-                    y: impactY,
-                    vx: Math.cos(angle) * reach,
-                    vy: Math.sin(angle) * reach * 0.8,
-                    ay: reach * 2,
-                    life: t(random(0.25, 0.4)),
-                    size: 1.6,
-                    colors: ["#fed7aa"],
-                  }),
-                );
-              }
-              sparks.push(
-                particle({
-                  shape: "glow",
-                  x: impactX,
-                  y: impactY,
-                  size: 16,
-                  shrink: 1.5,
-                  life: t(0.2),
-                  colors: ["#fb923c"],
-                }),
-              );
-              return sparks;
-            },
-          }),
-        );
-      }
-      break;
-    }
-    case "water-splash": {
-      const colors = ["#e0f2fe", "#7dd3fc", "#38bdf8", "#0ea5e9"];
-      for (let index = 0; index < n(40); index++) {
-        const angle = random(-Math.PI * 0.92, -Math.PI * 0.08);
-        const speed = reach * random(1, 1.9);
-        list.push(
-          particle({
-            shape: "drop",
-            x: x + random(-6, 6),
-            y,
-            vx: Math.cos(angle) * speed * 0.8,
-            vy: Math.sin(angle) * speed,
-            ay: reach * 4.2,
-            life: t(random(0.55, 0.8)),
-            size: random(2.5, 4.5),
-            shrink: 0.6,
-            colors: [pick(colors)],
-          }),
-        );
-      }
-      for (let index = 0; index < 2; index++) {
-        list.push(
-          particle({
-            shape: "ring",
-            x,
-            y: y + 4,
-            size: reach * 0.08,
-            shrink: 7,
-            life: t(0.8),
-            age: -t(index * 0.18),
-            colors: ["#7dd3fc"],
-            squash: 0.3,
-          }),
-        );
-      }
-      break;
-    }
-    case "summit": {
-      // The top milestone: a crown of rays, a golden wave and a shower of stars.
-      for (let index = 0; index < 12; index++) {
-        const angle = (index / 12) * Math.PI * 2;
-        list.push(
-          particle({
-            shape: "streak",
-            x,
-            y,
-            life: t(0.6),
-            size: 2,
-            colors: ["#fff7d6", "#fbbf24"],
-            path: [
-              [Math.cos(angle) * reach * 0.15, Math.sin(angle) * reach * 0.1],
-              [Math.cos(angle) * reach * 0.75, Math.sin(angle) * reach * 0.5],
-            ],
-          }),
-        );
-      }
-      list.push(...build("golden-explosion", x, y, reach, count, time, palette));
-      list.push(
-        ...build("shockwave", x, y, reach, count * 0.6, time, { ...palette, accent: "#fbbf24" }),
       );
       break;
     }

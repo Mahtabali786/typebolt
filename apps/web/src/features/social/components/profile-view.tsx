@@ -77,7 +77,8 @@ export function ProfileView({ username }: { username: string }) {
     const error = profile.error ?? overview.error;
     return (
       <Alert tone="error">
-        {error instanceof ApiError && error.status === 404
+        {/* 422: not even a valid username (e.g. "nobody-here"), so no such profile either. */}
+        {error instanceof ApiError && (error.status === 404 || error.status === 422)
           ? "This profile doesn't exist or isn't visible to you."
           : errorMessage(error)}
       </Alert>

@@ -27,9 +27,7 @@ import {
 import { cx } from "@/lib/cx";
 import { useAppearanceStore } from "@/stores/appearance-store";
 
-import { CelebrationCanvas, type CelebrationHandle } from "./celebration-canvas";
 import { CaretGlide } from "../lib/caret-glide";
-import type { CelebrationKind } from "../lib/celebrations";
 import { typingTextStyle } from "../lib/fonts";
 import { useReducedMotion, type MotionPreset } from "../lib/motion";
 import { animateCorrect, animateIncorrect, animateWord, errorFeedback } from "../lib/char-motion";
@@ -76,8 +74,6 @@ export type SurfaceLook = Pick<
   | "caretEffect"
   | "caretFx"
   | "caretFxAuto"
-  | "celebrate"
-  | "celebrateEffects"
   | "celebrateIntensity"
   | "celebrateDuration"
   | "caretFxLevel"
@@ -139,8 +135,6 @@ export interface TypingSurfaceProps {
   effects?: boolean;
   /** The pace caret: a faint caret moving at this many WPM from the first keystroke. */
   paceWpm?: number | null | undefined;
-  /** Speed-milestone celebrations around the caret (the typing test; not races or exams). */
-  milestones?: boolean | undefined;
   /** Receives the fast keystroke path (see `patch`), for a parent rendering off the keystroke. */
   fast?: Ref<FastText | null> | undefined;
 }
@@ -148,6 +142,13 @@ export interface TypingSurfaceProps {
 /** Shows a keystroke on the page directly, if it can; false means "render it". */
 export interface FastText {
   patch: (previous: EngineSnapshot, next: EngineSnapshot) => boolean;
+  /**
+   * Puts a fast-patched word back exactly as React last rendered it. Called before a render
+   * the fast path didn't take: React updates only what changed between its own last render
+   * and the new one, so a caret mark the fast path had moved stayed behind on an earlier
+   * letter, and the caret, which follows the first mark, stuck there while typing went on.
+   */
+  revert: () => void;
 }
 
 /** Another typist's position in the same text (a race opponent), drawn as a faint cursor. */
@@ -245,7 +246,6 @@ export function TypingSurface({
   fast,
   effects: effectsOn = false,
   paceWpm = null,
-  milestones = false,
 }: TypingSurfaceProps) {
   const inner = useRef<HTMLDivElement>(null);
   const caret = useRef<HTMLDivElement>(null);
@@ -253,6 +253,13 @@ export function TypingSurface({
   /** The caret's last top, to glide along a line and jump to a new one. */
   const caretLine = useRef(Number.NaN);
   const currentWord = useRef<HTMLSpanElement>(null);
+  /** What React last rendered, and the word the fast path changed since (see `revert`). */
+  const rendered = useRef(snapshot);
+  const patchedWord = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    rendered.current = snapshot;
+    patchedWord.current = null;
+  });
   // One Map for the component's life (render-time cache of word elements; see below).
   const [wordElements] = useState(() => new Map<number, { deps: unknown[]; element: ReactNode }>());
   const scroll = useRef({ offset: 0, start: 0 });
@@ -669,7 +676,11 @@ export function TypingSurface({
   const placeCaret = () => {
     const element = caret.current;
     const root = inner.current;
-    const target = root?.querySelector<HTMLElement>("[data-caret]") ?? null;
+    // The current word's own mark first: a stale one elsewhere must never hold the caret.
+    const target =
+      root?.querySelector<HTMLElement>(`[data-w="${String(cursor.word)}"] [data-caret]`) ??
+      root?.querySelector<HTMLElement>("[data-caret]") ??
+      null;
     if (!element || !root) return;
     const char = target ? layoutBox(target, root) : null;
     if (!target || !char || caretStyle === "OFF" || status === "finished") {
@@ -732,10 +743,27 @@ export function TypingSurface({
     }
     word.children[previous.cursor.char]?.removeAttribute("data-caret");
     word.children[next.cursor.char]?.setAttribute("data-caret", "");
+    patchedWord.current = index;
     placeCaret();
     return true;
   };
-  useImperativeHandle(fast, () => ({ patch }));
+  const revert = () => {
+    const index = patchedWord.current;
+    patchedWord.current = null;
+    const word = currentWord.current;
+    const shown = rendered.current;
+    const chars = index === null ? undefined : shown.words[index]?.chars;
+    if (index === null || !word || word.children.length !== chars?.length) return;
+    const caretAt = shown.cursor.word === index ? shown.cursor.char : -1;
+    chars.forEach((char, at) => {
+      const span = word.children[at] as HTMLElement;
+      span.dataset.state = char.state;
+      span.className = STATE_CLASS[char.state];
+      if (at === caretAt) span.setAttribute("data-caret", "");
+      else span.removeAttribute("data-caret");
+    });
+  };
+  useImperativeHandle(fast, () => ({ patch, revert }));
   useEffect(
     () => () => {
       glider.current?.stop();
@@ -785,75 +813,6 @@ export function TypingSurface({
     cursor.char,
   ]);
 
-  // Speed milestones (Settings → Milestones): the first time the test's speed reaches each
-  // of the player's milestone speeds, its celebration plays around the caret, once per test.
-  // Several reached at once play one after another; the top one adds its own. The first
-  // seconds' speed swings widely, so milestones wait until it settles.
-  const celebration = useRef<CelebrationHandle>(null);
-  const celebrated = useRef(new Set<number>());
-  const celebrationTimers = useRef<number[]>([]);
-  useEffect(
-    () => () => {
-      for (const timer of celebrationTimers.current) window.clearTimeout(timer);
-    },
-    [],
-  );
-  useEffect(() => {
-    if (status !== "running") {
-      if (status === "idle") celebrated.current = new Set();
-      return;
-    }
-    if (!milestones || !look.celebrate || !motion || snapshot.elapsedMs < 3000) return;
-    const wpm = snapshot.live.wpm;
-    const thresholds = look.caretFxThresholds;
-    const reached = thresholds
-      .map((speed, index) => ({ speed, index }))
-      .filter(({ speed, index }) => wpm >= speed && !celebrated.current.has(index));
-    if (!reached.length) return;
-    const options = { intensity: look.celebrateIntensity, durationMs: look.celebrateDuration };
-    const top = thresholds.length - 1;
-    const queue: CelebrationKind[] = [];
-    for (const { index } of reached) {
-      celebrated.current.add(index);
-      const effect = look.celebrateEffects[index] ?? "off";
-      if (effect === "off") continue;
-      queue.push(effect);
-      if (index === top) queue.push("summit");
-    }
-    const play = (kind: CelebrationKind) => {
-      const mark = caret.current;
-      const text = inner.current;
-      if (!mark || !text) return;
-      const box = mark.getBoundingClientRect();
-      celebration.current?.play(
-        kind,
-        { clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 },
-        options,
-        () => Number(gsap.getProperty(text, "y")) || 0,
-      );
-    };
-    queue.forEach((kind, order) => {
-      if (order === 0) play(kind);
-      else {
-        celebrationTimers.current.push(
-          window.setTimeout(() => {
-            play(kind);
-          }, order * 380),
-        );
-      }
-    });
-  }, [
-    snapshot,
-    status,
-    milestones,
-    motion,
-    look.celebrate,
-    look.caretFxThresholds,
-    look.celebrateEffects,
-    look.celebrateIntensity,
-    look.celebrateDuration,
-  ]);
-
   // Speed-reactive light: the live speed, as a 0–1 variable the page's light reads.
   useEffect(() => {
     if (!speedLightOn) return;
@@ -872,7 +831,10 @@ export function TypingSurface({
   // frame: nothing here waits on them.
   useLayoutEffect(() => {
     const previous = last.current;
-    const target = inner.current?.querySelector<HTMLElement>("[data-caret]") ?? null;
+    const target =
+      inner.current?.querySelector<HTMLElement>(`[data-w="${String(cursor.word)}"] [data-caret]`) ??
+      inner.current?.querySelector<HTMLElement>("[data-caret]") ??
+      null;
     const errors = snapshot.live.errors;
     const typed = previous.target;
     const typedCorrectly =
@@ -999,13 +961,6 @@ export function TypingSurface({
 
   return (
     <div className="relative">
-      {milestones && (
-        // Celebrations stay around the text: the canvas is the text's box, a little larger.
-        <CelebrationCanvas
-          ref={celebration}
-          style={{ left: -32, top: -24, width: "calc(100% + 64px)", height: "calc(100% + 48px)" }}
-        />
-      )}
       {/* data-status and data-current let end-to-end tests type word by word, like a person. */}
       <div
         ref={surface}

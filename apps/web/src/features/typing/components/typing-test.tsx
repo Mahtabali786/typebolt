@@ -33,6 +33,7 @@ import { useTestPreferencesStore } from "@/stores/test-preferences-store";
 import { useFullscreen } from "../hooks/use-fullscreen";
 import { usePaceBest } from "../hooks/use-pace-best";
 import { useResultSaving } from "../hooks/use-result-saving";
+import { useSwallowAfterFinish } from "../hooks/use-swallow-after-finish";
 import { useTypingPreferences } from "../hooks/use-typing-preferences";
 import { useTypingInput } from "../hooks/use-typing-input";
 import {
@@ -336,6 +337,8 @@ export function TypingTest({
       engine.playCompletion(completionSound.current);
     });
   }, [result, soundOn]);
+  // A stray space as the test ends must not scroll the result away (it looked drawn twice).
+  useSwallowAfterFinish(result !== null);
   if (result) {
     return (
       <TypingStage display={look} motion={motion} bare={page}>
@@ -450,7 +453,6 @@ export function TypingTest({
               motion={motion}
               composition={composition}
               paceWpm={look.paceCaret ? paceBest : null}
-              milestones
             />
           </div>
           {previewActive ? (
@@ -643,8 +645,12 @@ function TestText({
   ...props
 }: Omit<TypingSurfaceProps, "snapshot" | "fast"> & { session: TypingSession }) {
   const fast = useRef<FastText | null>(null);
-  const snapshot = useDeferredText(session, (previous, next) =>
-    fast.current ? fast.current.patch(previous, next) : false,
+  const snapshot = useDeferredText(
+    session,
+    (previous, next) => (fast.current ? fast.current.patch(previous, next) : false),
+    () => {
+      fast.current?.revert();
+    },
   );
   return <TypingSurface snapshot={snapshot} fast={fast} {...props} />;
 }

@@ -4,6 +4,7 @@ import { APP_THEME_SCHEME } from "@typinglab/shared";
 import { useEffect } from "react";
 
 import { TYPING_THEME_SCHEME } from "@/features/typing/lib/themes";
+import { switchThemeInstantly } from "@/lib/theme-switch";
 import { APPEARANCE_STORAGE_KEY, useAppearanceStore } from "@/stores/appearance-store";
 import {
   PREFERENCES_STORAGE_KEY,
@@ -20,6 +21,12 @@ const DARK_QUERY = "(prefers-color-scheme: dark)";
  * Light/Dark/System choice.
  */
 function applyTheme(theme: Theme): void {
+  switchThemeInstantly(() => {
+    applyThemeNow(theme);
+  });
+}
+
+function applyThemeNow(theme: Theme): void {
   const { appearance, testTheme } = useAppearanceStore.getState();
   const appTheme = appearance.theme;
   const pageTheme = testTheme.theme !== "app" ? testTheme.theme : null;

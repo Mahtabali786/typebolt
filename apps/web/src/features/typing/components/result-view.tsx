@@ -266,7 +266,16 @@ export function ResultView({
             {copied ? "Copied" : "Copy result"}
           </Button>
         </div>
-        <ResultStatus saving={saving} />
+        {/* Room for the saved result's details from the start: when saving finishes, the
+            personal best appears in place instead of pushing everything below down. */}
+        <div
+          className={cx(
+            "flex w-full flex-col items-center",
+            saving.status !== "guest" && "min-h-28",
+          )}
+        >
+          <ResultStatus saving={saving} />
+        </div>
       </div>
 
       <div

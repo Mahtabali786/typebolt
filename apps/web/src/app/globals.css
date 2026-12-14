@@ -2522,6 +2522,13 @@
   --radius-card: 0.75rem;
 }
 
+/* A theme or accent change lands everywhere in the same frame (see lib/theme-switch.ts). */
+html[data-theme-switching] *,
+html[data-theme-switching] *::before,
+html[data-theme-switching] *::after {
+  transition: none !important;
+}
+
 @layer base {
   html {
     @apply bg-bg text-fg antialiased;

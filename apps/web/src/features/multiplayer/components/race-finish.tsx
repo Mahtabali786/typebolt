@@ -399,14 +399,16 @@ export function RaceFinish({ room, me, title, actions, error }: RaceFinishProps)
 
       <div className="flex flex-col gap-6 p-5">
         {guestSave && mine.result && (
-          <div className="flex flex-wrap items-center gap-4 rounded-xl border border-accent/30 bg-accent-soft px-4 py-3">
+          // On phones the button goes on its own full-width line, so the text keeps the
+          // width beside the icon instead of being squeezed between icon and button.
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-accent/30 bg-accent-soft px-4 py-3">
             <span
               aria-hidden="true"
               className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-accent text-lg text-accent-fg"
             >
               🏆
             </span>
-            <span className="flex min-w-0 flex-1 flex-col">
+            <span className="flex min-w-0 flex-1 basis-48 flex-col">
               <span className="font-semibold">
                 {mine.place === 1
                   ? "Save your victory"
@@ -419,7 +421,10 @@ export function RaceFinish({ room, me, title, actions, error }: RaceFinishProps)
                 {mine.displayName}.
               </span>
             </span>
-            <ButtonLink href={`/signup?next=${encodeURIComponent("/race")}`}>
+            <ButtonLink
+              href={`/signup?next=${encodeURIComponent("/race")}`}
+              className="w-full sm:w-auto"
+            >
               Create account
             </ButtonLink>
           </div>

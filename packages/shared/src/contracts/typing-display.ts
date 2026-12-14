@@ -227,44 +227,10 @@ export function caretFxGroup(fx: CaretFx): CaretFxGroup | null {
   return null;
 }
 
-/** Milestone celebrations (Settings → Milestones), drawn around the caret. */
-export const CELEBRATIONS = [
-  "electric-spark",
-  "star-pop",
-  "golden-explosion",
-  "cosmic-blast",
-  "lightning-strike",
-  "confetti-shower",
-  "fire-burst",
-  "shockwave",
-  "fireworks",
-  "pixel-explosion",
-  "meteor-shower",
-  "water-splash",
-] as const;
-export type Celebration = (typeof CELEBRATIONS)[number];
-/** What a milestone plays: a celebration, or nothing. */
-export const CELEBRATION_CHOICES = [...CELEBRATIONS, "off"] as const;
-export type CelebrationChoice = (typeof CELEBRATION_CHOICES)[number];
-/** Earlier defaults (all three milestones, then two): saved copies move to the current one. */
-const OLD_DEFAULT_MILESTONES = new Set([
-  "electric-spark,golden-explosion,fireworks",
-  "golden-explosion,off,fireworks",
-]);
 export const CELEBRATION_INTENSITIES = ["low", "medium", "high"] as const;
 export type CelebrationIntensity = (typeof CELEBRATION_INTENSITIES)[number];
 
-/**
- * By default two milestones celebrate, far apart: the first and the top one (the middle is
- * off).
- */
-export const DEFAULT_CELEBRATE_EFFECTS: [CelebrationChoice, CelebrationChoice, CelebrationChoice] =
-  ["electric-spark", "off", "off"];
-
-/**
- * Default speeds (WPM) at which the caret effect reaches levels 2, 3 and 4. The same speeds
- * are the test's milestones.
- */
+/** Default speeds (WPM) at which the caret effect reaches levels 2, 3 and 4. */
 export const DEFAULT_CARET_THRESHOLDS: readonly [number, number, number] = [30, 50, 80];
 
 /** The effect's level (1–4) at a speed, for thresholds where levels 2, 3 and 4 begin. */
@@ -561,23 +527,6 @@ const fields = {
     ])
     .refine(([a, b, c]) => a < b && b < c, "Each level must start at a higher speed"),
   caretFxIntensity: z.number().int().min(L.caretFxIntensity.min).max(L.caretFxIntensity.max),
-  /**
-   * Speed milestones (Settings → Milestones): reaching each of the speeds in
-   * `caretFxThresholds` (the same speeds that set the caret effect's levels) plays its
-   * celebration around the caret, once per test.
-   */
-  celebrate: z.boolean(),
-  celebrateEffects: z.preprocess(
-    (value) =>
-      Array.isArray(value) && OLD_DEFAULT_MILESTONES.has(value.join(","))
-        ? DEFAULT_CELEBRATE_EFFECTS
-        : value,
-    z.tuple([
-      z.enum(CELEBRATION_CHOICES),
-      z.enum(CELEBRATION_CHOICES),
-      z.enum(CELEBRATION_CHOICES),
-    ]),
-  ),
   celebrateIntensity: z.enum(CELEBRATION_INTENSITIES),
   /** How long a celebration lasts, in milliseconds. */
   celebrateDuration: z.number().int().min(L.celebrateDuration.min).max(L.celebrateDuration.max),
@@ -669,8 +618,6 @@ export const DEFAULT_TYPING_DISPLAY: TypingDisplay = {
   caretEffect: "classic",
   caretFx: "none",
   caretFxAuto: true,
-  celebrate: true,
-  celebrateEffects: DEFAULT_CELEBRATE_EFFECTS,
   celebrateIntensity: "medium",
   celebrateDuration: 1400,
   celebrateRecords: true,
@@ -961,8 +908,6 @@ export const typingDisplaySchema = z.preprocess(
       caretEffect: fields.caretEffect.catch(d.caretEffect),
       caretFx: fields.caretFx.catch(d.caretFx),
       caretFxAuto: fields.caretFxAuto.catch(d.caretFxAuto),
-      celebrate: fields.celebrate.catch(d.celebrate),
-      celebrateEffects: fields.celebrateEffects.catch(d.celebrateEffects),
       celebrateIntensity: fields.celebrateIntensity.catch(d.celebrateIntensity),
       celebrateDuration: fields.celebrateDuration.catch(d.celebrateDuration),
       celebrateRecords: fields.celebrateRecords.catch(d.celebrateRecords),

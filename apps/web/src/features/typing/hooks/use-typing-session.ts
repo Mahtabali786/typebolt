@@ -74,9 +74,12 @@ export function useLiveSnapshot(session: TypingSession) {
 export function useDeferredText(
   session: TypingSession,
   fast?: (previous: EngineSnapshot, next: EngineSnapshot) => boolean,
+  /** Undoes the fast path's own changes before a render it didn't take (see FastText). */
+  revert?: () => void,
 ): EngineSnapshot {
   const [state, setState] = useState(() => ({ session, snapshot: session.getTextSnapshot() }));
   const fastRef = useLatest(fast);
+  const revertRef = useLatest(revert);
 
   useEffect(() => {
     let shown = session.getTextSnapshot();
@@ -107,6 +110,7 @@ export function useDeferredText(
       else {
         cancelAnimationFrame(frame);
         clearTimeout(timer);
+        revertRef.current?.();
         flush();
       }
     });
@@ -115,7 +119,7 @@ export function useDeferredText(
       cancelAnimationFrame(frame);
       clearTimeout(timer);
     };
-  }, [session, fastRef]);
+  }, [session, fastRef, revertRef]);
 
   // A new session shows its own text at once.
   return state.session === session ? state.snapshot : session.getTextSnapshot();

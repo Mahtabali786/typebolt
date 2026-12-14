@@ -632,7 +632,7 @@ function FxSample({
   );
 }
 
-/** Speeds where levels 2, 3 and 4 begin (and the test's milestones), kept rising. */
+/** Speeds where levels 2, 3 and 4 begin, kept rising. */
 export function ThresholdInputs({
   value,
   onChange,
@@ -818,7 +818,7 @@ function CaretFxPanel({ value, update }: LookSectionProps) {
 
           <LookRow
             label="Grow with typing speed"
-            hint="Moves through the four levels as your live speed passes each threshold. The same speeds are your milestones."
+            hint="Moves through the four levels as your live speed passes each threshold."
           >
             <Toggle
               label="Grow with typing speed"
