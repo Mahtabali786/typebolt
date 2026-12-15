@@ -41,11 +41,16 @@ export interface IssuedTestRunnerProps {
   /** Ignore typing for now (a race countdown); the text is already visible. */
   blocked?: boolean;
   /** Receives the typing session once it exists, e.g. to stream race keystrokes. */
-  onSession?: (session: TypingSession) => void;
+  onSession?: ((session: TypingSession) => void) | undefined;
   /** Other racers' positions in the text, drawn as faint cursors (races). */
   ghosts?: readonly GhostCursor[] | undefined;
   /** No running clock (races): words completed show instead, even for a timed text. */
   hideClock?: boolean;
+  /**
+   * Submitted and saved (default). False for a test the browser made itself (a visitor's
+   * practice drill): it plays the same, and the result says it wasn't saved.
+   */
+  saved?: boolean;
 }
 
 const formatClock = (ms: number) => {
@@ -74,6 +79,7 @@ export function IssuedTestRunner({
   onSession,
   ghosts,
   hideClock = false,
+  saved = true,
 }: IssuedTestRunnerProps) {
   const { preferences } = useTypingPreferences();
   // Races, exams and challenges keep their page's colours but use the player's text,
@@ -94,8 +100,8 @@ export function IssuedTestRunner({
     session,
     test.setup,
     test.seed,
-    true,
-    test,
+    saved,
+    saved ? test : undefined,
   );
 
   const flash = useCallback((message: string) => {

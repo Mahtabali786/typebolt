@@ -1,10 +1,14 @@
 "use client";
 
-import type { PracticeSession } from "@typinglab/shared";
-import { useCallback } from "react";
+import { drillPassed, type PracticeOutcome, type PracticeSession } from "@typinglab/shared";
+import { useCallback, useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { IssuedTestRunner } from "@/features/typing/components/issued-test-runner";
+import { PracticeVerdict } from "@/features/typing/components/result-status";
+import type { TypingSession } from "@/features/typing/lib/typing-session";
+
+import { recordGuestVerdict } from "../lib/guest-practice";
 
 /**
  * Plays one server-issued drill. The drill is an ordinary custom-text test, so it runs on
@@ -16,23 +20,49 @@ export function PracticeRunner({
   onNext,
   onExit,
   starting,
+  nextLabel,
+  guest = false,
 }: {
   session: PracticeSession;
   onNext: () => void;
   onExit: () => void;
   starting: boolean;
+  /** What the result's main button says (default: "Next drill"). */
+  nextLabel?: string;
+  /** A visitor's drill, made in the browser: not saved; the verdict is worked out here. */
+  guest?: boolean;
 }) {
   const next = useCallback(() => {
     if (!starting) onNext();
   }, [starting, onNext]);
   const { targets } = drill.drill;
 
+  // A visitor's verdict, from the finished result against the drill's targets (signed-in
+  // drills get theirs from the server, under the result).
+  const [session, setSession] = useState<TypingSession | null>(null);
+  const [verdict, setVerdict] = useState<PracticeOutcome | null>(null);
+  useEffect(() => {
+    if (!guest || !session) return;
+    const check = () => {
+      const result = session.result;
+      if (!result) return;
+      unsubscribe();
+      const passed = drillPassed(drill.drill.targets, result);
+      recordGuestVerdict(drill.drill.mode, drill.drill.level, passed);
+      setVerdict({ mode: drill.drill.mode, level: drill.drill.level, targets, passed });
+    };
+    const unsubscribe = session.subscribe(check);
+    return unsubscribe;
+  }, [guest, session, drill, targets]);
+
   return (
     <IssuedTestRunner
       test={drill}
+      saved={!guest}
+      onSession={guest ? setSession : undefined}
       label={drill.drill.title}
       onNext={next}
-      nextLabel={starting ? "Preparing…" : "Next drill"}
+      nextLabel={nextLabel ?? (starting ? "Preparing…" : "Next drill")}
       inputLabel="Type the drill text shown"
       header={
         <div className="flex flex-wrap items-start justify-between gap-4">
@@ -42,6 +72,15 @@ export function PracticeRunner({
             </p>
             <h2 className="text-xl font-semibold">{drill.drill.title}</h2>
             <p className="mt-0.5 text-sm text-fg-muted">{drill.drill.description}</p>
+            {guest && (
+              <div className="mt-3 flex flex-col gap-1.5">
+                {verdict && <PracticeVerdict outcome={verdict} />}
+                <p className="text-xs text-fg-muted">
+                  Practising as a guest: your level is kept on this device, and nothing is saved to
+                  an account.
+                </p>
+              </div>
+            )}
           </div>
           <div className="flex items-center gap-4 text-sm">
             <div className="text-end">

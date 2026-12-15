@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  PRACTICE_LEVELS,
   PRACTICE_MODE_INFO,
   PRACTICE_MODES,
   type FindingSeverity,
@@ -9,15 +10,15 @@ import {
   type PracticeProgress,
 } from "@typinglab/shared";
 
-import { Button } from "@/components/ui/button";
 import { cx } from "@/lib/cx";
 
-const SEVERITY: Record<FindingSeverity, { label: string; dot: string }> = {
-  high: { label: "High priority", dot: "bg-error" },
-  medium: { label: "Worth working on", dot: "bg-warning" },
-  low: { label: "Minor", dot: "bg-fg-subtle" },
+const SEVERITY: Record<FindingSeverity, { label: string; tone: string }> = {
+  high: { label: "High", tone: "bg-error/10 text-error" },
+  medium: { label: "Medium", tone: "bg-warning/10 text-warning" },
+  low: { label: "Low", tone: "bg-surface-muted text-fg-muted" },
 };
 
+/** What the results show: each weakness, its priority, and the drill for it. */
 export function Findings({
   profile,
   onPractise,
@@ -30,53 +31,51 @@ export function Findings({
   return (
     <section
       aria-labelledby="findings-heading"
-      className="rounded-(--radius-card) border border-border bg-surface p-5"
+      className="flex flex-col gap-3 rounded-(--radius-card) border border-border bg-surface p-5"
     >
-      <h2 id="findings-heading" className="text-base font-semibold">
-        What your results show
-      </h2>
-      <p className="mt-0.5 text-xs text-fg-muted">
-        From your last {profile.tests} verified tests and 30 days of keystrokes.
-      </p>
+      <header>
+        <h2 id="findings-heading" className="text-base font-semibold">
+          What your results show
+        </h2>
+        <p className="text-xs text-fg-muted">
+          From your last {profile.tests} verified tests and 30 days of keystrokes.
+        </p>
+      </header>
       {profile.findings.length === 0 ? (
-        <p className="mt-4 text-sm text-fg-muted">
+        <p className="text-sm text-fg-muted">
           {profile.tests === 0
             ? "No results yet. Take a few typing tests and your weaknesses will show up here."
-            : "Nothing stands out — your typing is well balanced."}
+            : "Nothing stands out: your typing is well balanced."}
         </p>
       ) : (
-        <ul className="mt-4 flex flex-col divide-y divide-border">
+        <ul className="-mx-2 flex flex-col">
           {profile.findings.map((finding) => (
-            <li key={finding.kind} className="flex items-start justify-between gap-4 py-3">
-              <div className="flex gap-3">
-                <span
-                  className={cx(
-                    "mt-1.5 size-2 shrink-0 rounded-full",
-                    SEVERITY[finding.severity].dot,
-                  )}
-                  aria-hidden="true"
-                />
-                <div className="text-sm">
-                  <p className="font-medium">
-                    {finding.title}{" "}
-                    <span className="text-xs font-normal text-fg-muted">
-                      · {SEVERITY[finding.severity].label}
-                    </span>
-                  </p>
-                  <p className="text-fg-muted">{finding.detail}</p>
-                </div>
-              </div>
-              <Button
-                variant="secondary"
-                className="h-8 shrink-0 text-xs"
+            <li key={finding.kind}>
+              <button
+                type="button"
                 disabled={busy}
-                aria-label={`Practise: ${PRACTICE_MODE_INFO[finding.mode].title}`}
                 onClick={() => {
                   onPractise(finding.mode);
                 }}
+                aria-label={`${finding.title}. Practise: ${PRACTICE_MODE_INFO[finding.mode].title}`}
+                className="group flex w-full items-start gap-3 rounded-lg p-2 text-start transition hover:bg-surface-muted disabled:opacity-60"
               >
-                Practise
-              </Button>
+                <span
+                  className={cx(
+                    "mt-0.5 shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium",
+                    SEVERITY[finding.severity].tone,
+                  )}
+                >
+                  {SEVERITY[finding.severity].label}
+                </span>
+                <span className="min-w-0 flex-1 text-sm">
+                  <span className="block font-medium">{finding.title}</span>
+                  <span className="block text-fg-muted">{finding.detail}</span>
+                </span>
+                <span className="shrink-0 self-center text-xs font-medium text-accent opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100">
+                  Practise →
+                </span>
+              </button>
             </li>
           ))}
         </ul>
@@ -85,30 +84,60 @@ export function Findings({
   );
 }
 
+/** The level as five steps, the reached ones filled. */
+function LevelMeter({ level }: { level: number }) {
+  return (
+    <span
+      className="flex items-center gap-2"
+      aria-label={`Level ${String(level)} of ${String(PRACTICE_LEVELS.max)}`}
+    >
+      <span className="flex gap-0.5" aria-hidden="true">
+        {Array.from({ length: PRACTICE_LEVELS.max }, (_, index) => (
+          <span
+            key={index}
+            className={cx(
+              "h-1.5 w-4 rounded-full",
+              index < level ? "bg-accent" : "bg-surface-muted",
+            )}
+          />
+        ))}
+      </span>
+      <span className="text-xs text-fg-muted tabular-nums">Lv {level}</span>
+    </span>
+  );
+}
+
+/** Every drill: one card each, with its level, its record and whether it's recommended. */
 export function ModeGrid({
   profile,
   progress,
+  levelOf,
   onPractise,
   busy,
 }: {
   profile: PerformanceProfile | undefined;
   progress: PracticeProgress | undefined;
+  /** The level for a mode where there is no server progress (visitors, from this device). */
+  levelOf?: ((mode: PracticeMode) => number) | undefined;
   onPractise: (mode: PracticeMode) => void;
   busy: boolean;
 }) {
   const recommended = new Set(profile?.recommendedModes ?? []);
   const modes = PRACTICE_MODES.filter((mode) => mode !== "daily");
   return (
-    <section aria-labelledby="modes-heading">
-      <h2 id="modes-heading" className="text-base font-semibold">
-        All practice modes
-      </h2>
-      <p className="mt-0.5 text-xs text-fg-muted">
-        Each drill is generated from your own results. Pass two in a row to level up.
-      </p>
-      <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+    <section aria-labelledby="modes-heading" className="flex flex-col gap-4">
+      <header>
+        <h2 id="modes-heading" className="text-base font-semibold">
+          All drills
+        </h2>
+        <p className="text-xs text-fg-muted">
+          Each one adapts: pass two in a row to level up, miss two and it eases off.
+        </p>
+      </header>
+      <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {modes.map((mode) => {
           const stats = progress?.modes.find((entry) => entry.mode === mode);
+          const level = stats?.nextLevel ?? levelOf?.(mode) ?? 1;
           return (
             <li key={mode}>
               <button
@@ -117,189 +146,32 @@ export function ModeGrid({
                 onClick={() => {
                   onPractise(mode);
                 }}
-                className="flex h-full w-full flex-col gap-1 rounded-(--radius-card) border border-border bg-surface p-4 text-start transition hover:border-accent disabled:opacity-60"
+                className="group flex h-full w-full flex-col gap-3 rounded-(--radius-card) border border-border bg-surface p-4 text-start transition hover:-translate-y-0.5 hover:border-accent hover:shadow-sm disabled:translate-y-0 disabled:opacity-60"
               >
-                <span className="flex items-center justify-between gap-2">
+                <span className="flex items-start justify-between gap-2">
                   <span className="font-medium">{PRACTICE_MODE_INFO[mode].title}</span>
                   {recommended.has(mode) && (
-                    <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent">
-                      Recommended
+                    <span className="shrink-0 rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent">
+                      For you
                     </span>
                   )}
                 </span>
                 <span className="text-xs text-fg-muted">
                   {PRACTICE_MODE_INFO[mode].description}
                 </span>
-                <span className="mt-auto pt-2 text-xs text-fg-muted tabular-nums">
-                  Level {stats?.nextLevel ?? 1}
-                  {stats
-                    ? ` · ${String(stats.passed)}/${String(stats.sessions)} passed`
-                    : " · not tried yet"}
+                <span className="mt-auto flex items-center justify-between gap-2 pt-1">
+                  <LevelMeter level={level} />
+                  <span className="text-xs text-fg-muted tabular-nums">
+                    {stats
+                      ? `${String(stats.passed)}/${String(stats.sessions)} passed`
+                      : "Not tried"}
+                  </span>
                 </span>
               </button>
             </li>
           );
         })}
       </ul>
-    </section>
-  );
-}
-
-const value = (number: number | null, suffix: string, digits = 0) =>
-  number === null ? "–" : `${number.toFixed(digits)}${suffix}`;
-
-function Change({
-  before,
-  after,
-  suffix,
-  digits = 0,
-}: {
-  before: number | null;
-  after: number | null;
-  suffix: string;
-  digits?: number;
-}) {
-  if (before === null || after === null) return <span className="text-fg-subtle">–</span>;
-  const change = after - before;
-  const tone =
-    Math.abs(change) < 10 ** -digits
-      ? "text-fg-muted"
-      : change > 0
-        ? "text-success"
-        : "text-warning";
-  return (
-    <span className={tone}>
-      {change > 0 ? "+" : ""}
-      {change.toFixed(digits)}
-      {suffix}
-    </span>
-  );
-}
-
-export function ProgressSection({ progress }: { progress: PracticeProgress }) {
-  const { comparison } = progress;
-  return (
-    <section
-      aria-labelledby="progress-heading"
-      className="rounded-(--radius-card) border border-border bg-surface p-5"
-    >
-      <h2 id="progress-heading" className="text-base font-semibold">
-        Before and after practice
-      </h2>
-      {!comparison ? (
-        <p className="mt-2 text-sm text-fg-muted">
-          Complete a drill and your regular tests will be compared before and after you started
-          practising.
-        </p>
-      ) : (
-        <>
-          <p className="mt-0.5 text-xs text-fg-muted">
-            Regular tests in the 30 days before your first drill (
-            {new Date(comparison.since).toLocaleDateString()}) against tests since.{" "}
-            {progress.passed} of {progress.sessions} drills passed in the last 90 days.
-          </p>
-          <div className="mt-4 grid gap-6 md:grid-cols-2">
-            <table className="w-full text-left text-sm">
-              <caption className="sr-only">Regular tests before and after practice</caption>
-              <thead className="text-xs text-fg-muted">
-                <tr>
-                  <th scope="col" className="pb-2 font-normal" />
-                  <th scope="col" className="pb-2 text-end font-normal">
-                    Before
-                  </th>
-                  <th scope="col" className="pb-2 text-end font-normal">
-                    Since
-                  </th>
-                  <th scope="col" className="pb-2 text-end font-normal">
-                    Change
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="tabular-nums">
-                <tr className="border-t border-border">
-                  <th scope="row" className="py-2 font-normal text-fg-muted">
-                    Tests
-                  </th>
-                  <td className="py-2 text-end">{comparison.before.tests}</td>
-                  <td className="py-2 text-end">{comparison.after.tests}</td>
-                  <td />
-                </tr>
-                <tr className="border-t border-border">
-                  <th scope="row" className="py-2 font-normal text-fg-muted">
-                    Speed
-                  </th>
-                  <td className="py-2 text-end">{value(comparison.before.averageWpm, " wpm")}</td>
-                  <td className="py-2 text-end">{value(comparison.after.averageWpm, " wpm")}</td>
-                  <td className="py-2 text-end">
-                    <Change
-                      before={comparison.before.averageWpm}
-                      after={comparison.after.averageWpm}
-                      suffix=" wpm"
-                      digits={1}
-                    />
-                  </td>
-                </tr>
-                <tr className="border-t border-border">
-                  <th scope="row" className="py-2 font-normal text-fg-muted">
-                    Accuracy
-                  </th>
-                  <td className="py-2 text-end">
-                    {value(comparison.before.averageAccuracy, "%", 1)}
-                  </td>
-                  <td className="py-2 text-end">
-                    {value(comparison.after.averageAccuracy, "%", 1)}
-                  </td>
-                  <td className="py-2 text-end">
-                    <Change
-                      before={comparison.before.averageAccuracy}
-                      after={comparison.after.averageAccuracy}
-                      suffix="%"
-                      digits={1}
-                    />
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-            {comparison.keys.length > 0 && (
-              <table className="w-full text-left text-sm">
-                <caption className="mb-2 text-start text-xs text-fg-muted">
-                  Accuracy of the keys you drilled, in regular typing
-                </caption>
-                <thead className="text-xs text-fg-muted">
-                  <tr>
-                    <th scope="col" className="pb-2 font-normal">
-                      Key
-                    </th>
-                    <th scope="col" className="pb-2 text-end font-normal">
-                      Before
-                    </th>
-                    <th scope="col" className="pb-2 text-end font-normal">
-                      Since
-                    </th>
-                    <th scope="col" className="pb-2 text-end font-normal">
-                      Change
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="tabular-nums">
-                  {comparison.keys.map((key) => (
-                    <tr key={key.key} className="border-t border-border">
-                      <th scope="row" className="py-1.5 font-mono font-semibold">
-                        {key.key}
-                      </th>
-                      <td className="py-1.5 text-end">{value(key.before, "%", 1)}</td>
-                      <td className="py-1.5 text-end">{value(key.after, "%", 1)}</td>
-                      <td className="py-1.5 text-end">
-                        <Change before={key.before} after={key.after} suffix="%" digits={1} />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-        </>
-      )}
     </section>
   );
 }

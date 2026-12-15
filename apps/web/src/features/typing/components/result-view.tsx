@@ -2,6 +2,8 @@
 
 import type { KeyboardLayout, TypingResult } from "@typinglab/shared";
 import { gsap } from "gsap";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -9,10 +11,11 @@ import { cx } from "@/lib/cx";
 
 import type { SavingState } from "../hooks/use-result-saving";
 import type { CelebrationOptions } from "../lib/celebrations";
-import { keyBreakdown, type KeyDetail } from "../lib/insights";
+import { drillHrefForKey, keyBreakdown, type KeyDetail } from "../lib/insights";
 import type { MotionPreset } from "../lib/motion";
 import { CelebrationCanvas, type CelebrationHandle } from "./celebration-canvas";
 import { GridBoard } from "./grid-board";
+import { PracticeKeysCard } from "./practice-keys-card";
 import { ResultStatus } from "./result-status";
 import { SpeedChart } from "./speed-chart";
 
@@ -75,6 +78,7 @@ export function ResultView({
   records,
   celebration = { intensity: "medium", durationMs: 1400 },
 }: ResultViewProps) {
+  const router = useRouter();
   const [copied, setCopied] = useState(false);
   const root = useRef<HTMLElement>(null);
   const headline = useRef<HTMLParagraphElement>(null);
@@ -282,7 +286,15 @@ export function ResultView({
         data-enter
         className="grid items-start gap-8 border-t border-border pt-8 lg:grid-cols-[auto_1fr]"
       >
-        <GridBoard mode="HEAT" layout={layout} keyStats={result.keyStats} />
+        <GridBoard
+          mode="HEAT"
+          layout={layout}
+          keyStats={result.keyStats}
+          onKeySelect={(char) => {
+            const href = drillHrefForKey(char);
+            if (href) router.push(href);
+          }}
+        />
         <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-1">
           <KeyList
             title="Most errors"
@@ -312,6 +324,8 @@ export function ResultView({
           />
         </div>
       </div>
+
+      <PracticeKeysCard keyStats={result.keyStats} signedIn={saving.status !== "guest"} />
     </section>
   );
 }
@@ -343,16 +357,7 @@ function KeyList({
         <ul className="mt-3 flex flex-col gap-2.5">
           {keys.map((key) => (
             <li key={key.key} className="grid grid-cols-[2rem_1fr_auto] items-center gap-3 text-sm">
-              <span
-                className={cx(
-                  "flex size-8 items-center justify-center rounded-md border font-mono font-semibold uppercase",
-                  tone === "error"
-                    ? "border-error/40 bg-error/10 text-error"
-                    : "border-accent/40 bg-accent-soft text-accent",
-                )}
-              >
-                {key.key}
-              </span>
+              <KeyChip char={key.key} tone={tone} />
               <span className="flex min-w-0 flex-col gap-1">
                 <span
                   className="h-1.5 overflow-hidden rounded-full bg-surface-muted"
@@ -374,5 +379,27 @@ function KeyList({
         </ul>
       )}
     </div>
+  );
+}
+
+/** A key in the lists: opens a drill for it, where there is one. */
+function KeyChip({ char, tone }: { char: string; tone: "error" | "accent" }) {
+  const className = cx(
+    "flex size-8 items-center justify-center rounded-md border font-mono font-semibold uppercase",
+    tone === "error"
+      ? "border-error/40 bg-error/10 text-error"
+      : "border-accent/40 bg-accent-soft text-accent",
+  );
+  const href = drillHrefForKey(char);
+  if (!href) return <span className={className}>{char}</span>;
+  return (
+    <Link
+      href={href}
+      className={cx(className, "transition hover:ring-2 hover:ring-accent")}
+      aria-label={`Drill the ${char.toUpperCase()} key`}
+      title="Drill this key"
+    >
+      {char}
+    </Link>
   );
 }

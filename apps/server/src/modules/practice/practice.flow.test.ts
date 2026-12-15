@@ -129,6 +129,19 @@ describe("practice", () => {
     ).toBeGreaterThan(10);
   });
 
+  it("drills the keys a result asks for, and refuses anything but letters", async () => {
+    const response = await browser.post("/practice/sessions", {
+      mode: "weak-keys",
+      keys: ["J", "k"],
+    });
+    expect(response.status).toBe(201);
+    const session = data(practiceSessionSchema).parse(await response.json()).data;
+    expect(session.drill.focusKeys).toEqual(["j", "k"]);
+    expect(session.drill.description).toContain("J and K");
+    const bad = await browser.post("/practice/sessions", { mode: "weak-keys", keys: ["<b>"] });
+    expect(bad.status).toBe(422);
+  });
+
   it("scores a drill against its targets and records the verdict", async () => {
     const session = await startDrill("accuracy");
     const passed = await submitDrill(session, { step: 120 });

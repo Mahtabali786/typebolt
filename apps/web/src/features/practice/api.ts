@@ -25,28 +25,38 @@ export const practiceKeys = {
 
 const STALE_MS = 60_000;
 
-export function usePracticeProfile() {
+/** Signed-in users only (`enabled`): visitors have no history to read. */
+export function usePracticeProfile(enabled = true) {
   return useQuery({
+    enabled,
     queryKey: practiceKeys.profile,
     queryFn: ({ signal }) => apiRequest("/practice/profile", performanceProfileSchema, { signal }),
     staleTime: STALE_MS,
   });
 }
 
-export function usePracticeProgress() {
+/** Signed-in users only (`enabled`): visitors have no history to read. */
+export function usePracticeProgress(enabled = true) {
   return useQuery({
+    enabled,
     queryKey: practiceKeys.progress,
     queryFn: ({ signal }) => apiRequest("/practice/progress", practiceProgressSchema, { signal }),
     staleTime: STALE_MS,
   });
 }
 
+/** A drill to start: a mode, and optionally the letters it should focus on. */
+export interface DrillChoice {
+  mode: PracticeMode;
+  keys?: readonly string[] | undefined;
+}
+
 export function useStartPractice() {
   return useMutation({
-    mutationFn: (mode: PracticeMode) =>
+    mutationFn: ({ mode, keys }: DrillChoice) =>
       apiRequest("/practice/sessions", practiceSessionSchema, {
         method: "POST",
-        body: { mode },
+        body: keys && keys.length > 0 ? { mode, keys } : { mode },
       }),
   });
 }

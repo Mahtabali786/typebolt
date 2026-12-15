@@ -17,12 +17,11 @@ export function proxy(request: NextRequest) {
   return NextResponse.redirect(login);
 }
 
-// Not /race: visitors may race as guests there (the pages offer it).
+// Not /race or /practice: visitors may race and practise as guests (unsaved).
 export const config = {
   matcher: [
     "/settings/:path*",
     "/analytics/:path*",
-    "/practice/:path*",
     "/exams/results/:path*",
     "/admin/:path*",
     "/friends/:path*",

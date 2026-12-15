@@ -159,6 +159,11 @@ export interface GridBoardProps {
   motion?: BoardMotion | null;
   /** The on-screen keys go down with the real ones. */
   keyPress?: boolean;
+  /**
+   * Heat mode: a typed key was clicked (its character). Makes the keys pickable; the
+   * result's keyboard opens a drill for the key.
+   */
+  onKeySelect?: ((char: string) => void) | undefined;
   className?: string;
 }
 
@@ -179,6 +184,7 @@ export const GridBoard = memo(function GridBoard({
   fingerColors = false,
   motion = null,
   keyPress = false,
+  onKeySelect,
   className,
 }: GridBoardProps) {
   const board = useRef<HTMLDivElement>(null);
@@ -263,6 +269,17 @@ export const GridBoard = memo(function GridBoard({
         ref={board}
         className="kb-case relative"
         data-heat-map={heat ? "" : undefined}
+        data-pickable={heat && onKeySelect ? "" : undefined}
+        onClick={
+          heat && onKeySelect
+            ? (event) => {
+                const key = (event.target as HTMLElement).closest<HTMLElement>(
+                  "[data-used][data-char]",
+                );
+                if (key?.dataset.char) onKeySelect(key.dataset.char);
+              }
+            : undefined
+        }
       >
         <KeyPlate layout={layout} heat={heat} tintable={tintable} />
         {pressing && <KeyPress board={board} layout={layout} />}
@@ -322,9 +339,12 @@ const Keycap = memo(function Keycap({
   homing = false,
   title,
   heat,
+  char,
   children,
 }: {
   id: string;
+  /** The character a letter, digit or symbol key types (absent for space and modifiers). */
+  char?: string | undefined;
   width?: number;
   mod?: boolean;
   target?: boolean;
@@ -342,6 +362,7 @@ const Keycap = memo(function Keycap({
       data-mod={mod ? "" : undefined}
       data-heat={heat ? errorLevel(heat.rate) : undefined}
       data-used={heat ? "" : undefined}
+      data-char={char}
       className="kb-key"
       style={
         {
@@ -372,6 +393,7 @@ const Keycap = memo(function Keycap({
                 ? " · quicker than average"
                 : " · about average"}
           </span>
+          <span className="kb-tip-action">Click to drill this key</span>
         </span>
       )}
     </span>
@@ -453,6 +475,7 @@ const KeyPlate = memo(function KeyPlate({
         homing={isHome}
         title={keyHeat ? char.toUpperCase() : undefined}
         heat={keyHeat}
+        char={char}
       >
         {char}
       </Keycap>

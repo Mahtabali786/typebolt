@@ -20,6 +20,8 @@ export interface DrillRequest {
   seed: number;
   language: LanguageCode;
   profile: PerformanceProfile;
+  /** Keys chosen for this drill, in place of the profile's weak keys. */
+  focusKeys?: readonly string[] | undefined;
 }
 
 export interface Drill {
@@ -271,7 +273,9 @@ export function buildDrill(request: DrillRequest): Drill {
   const basedOn =
     request.mode === "daily" ? dailyMode(request.profile, request.seed) : request.mode;
   const random = createSeededRandom(request.seed);
-  const generated = generate(basedOn, level, request.profile, request.language, random);
+  const chosen = [...new Set(request.focusKeys ?? [])];
+  const profile = chosen.length > 0 ? { ...request.profile, weakKeys: chosen } : request.profile;
+  const generated = generate(basedOn, level, profile, request.language, random);
 
   let text = generated.words.join(" ");
   if (text.length > CUSTOM_TEXT_MAX) text = text.slice(0, text.lastIndexOf(" ", CUSTOM_TEXT_MAX));
@@ -283,13 +287,27 @@ export function buildDrill(request: DrillRequest): Drill {
     title:
       request.mode === "daily" ? `${info.title}: ${PRACTICE_MODE_INFO[basedOn].title}` : info.title,
     description:
-      request.mode === "daily" ? PRACTICE_MODE_INFO[basedOn].description : info.description,
+      chosen.length > 0 && (basedOn === "weak-keys" || basedOn === "accuracy")
+        ? basedOn === "weak-keys"
+          ? `Words packed with ${listKeys(chosen)}, mixed with common words.`
+          : `Slow and steady: every key right, with extra ${listKeys(chosen)}.`
+        : request.mode === "daily"
+          ? PRACTICE_MODE_INFO[basedOn].description
+          : info.description,
     text,
     focusKeys: generated.focusKeys,
     level,
-    targets: targetsFor(basedOn, level, request.profile),
+    targets: targetsFor(basedOn, level, profile),
     stopOnError: generated.stopOnError ?? false,
   };
+}
+
+/** "F, J and K". */
+function listKeys(keys: readonly string[]): string {
+  const shown = keys.map((key) => key.toUpperCase());
+  return shown.length > 1
+    ? `${shown.slice(0, -1).join(", ")} and ${shown.at(-1) ?? ""}`
+    : (shown[0] ?? "");
 }
 
 /** A drill passes when it meets both targets. */

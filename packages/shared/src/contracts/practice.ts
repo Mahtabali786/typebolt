@@ -85,9 +85,25 @@ export const drillTargetsSchema = z.object({
 });
 export type DrillTargets = z.infer<typeof drillTargetsSchema>;
 
+/** Most keys one drill can focus on. */
+export const PRACTICE_FOCUS_KEYS_MAX = 6;
+
 export const startPracticeRequestSchema = z.object({
   mode: practiceModeSchema,
   language: languageCodeSchema.default("en"),
+  /**
+   * Letters to drill instead of the weak keys found in the user's history (the weakest keys
+   * of one result, from its "Practise these keys"). Used by the weak-keys and accuracy drills.
+   */
+  keys: z
+    .array(
+      z
+        .string()
+        .regex(/^\p{L}$/u)
+        .transform((key) => key.toLowerCase()),
+    )
+    .max(PRACTICE_FOCUS_KEYS_MAX)
+    .optional(),
 });
 export type StartPracticeRequest = z.infer<typeof startPracticeRequestSchema>;
 

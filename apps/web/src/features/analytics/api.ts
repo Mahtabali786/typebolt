@@ -29,8 +29,12 @@ export const analyticsKeys = {
 const query = (filters: AnalyticsFilters) => ({ range: filters.range, mode: filters.mode });
 const STALE_MS = 60_000;
 
-export function useOverview(filters: AnalyticsFilters) {
+export function useOverview(
+  filters: AnalyticsFilters,
+  { enabled = true }: { enabled?: boolean } = {},
+) {
   return useQuery({
+    enabled,
     queryKey: analyticsKeys.overview(filters),
     queryFn: ({ signal }) =>
       apiRequest("/analytics/overview", analyticsOverviewSchema, { query: query(filters), signal }),
@@ -39,8 +43,12 @@ export function useOverview(filters: AnalyticsFilters) {
   });
 }
 
-export function useKeyAnalytics(filters: AnalyticsFilters) {
+export function useKeyAnalytics(
+  filters: AnalyticsFilters,
+  { enabled = true }: { enabled?: boolean } = {},
+) {
   return useQuery({
+    enabled,
     queryKey: analyticsKeys.keys(filters),
     queryFn: ({ signal }) =>
       apiRequest("/analytics/keys", analyticsKeysSchema, { query: query(filters), signal }),

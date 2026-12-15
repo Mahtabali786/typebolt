@@ -195,6 +195,31 @@ describe("buildDrill", () => {
     }
   });
 
+  it("drills keys chosen for it (a result's weakest) instead of the profile's", () => {
+    const drill = buildDrill({
+      mode: "weak-keys",
+      level: 3,
+      seed: 5,
+      language: "en",
+      profile,
+      focusKeys: ["j", "k", "j"],
+    });
+    expect(drill.focusKeys).toEqual(["j", "k"]);
+    expect(drill.description).toContain("J and K");
+    const words = drill.text.split(" ");
+    const focused = words.filter((word) => /[jk]/.test(word)).length;
+    expect(focused / words.length).toBeGreaterThan(0.5);
+    const accuracy = buildDrill({
+      mode: "accuracy",
+      level: 1,
+      seed: 5,
+      language: "en",
+      profile,
+      focusKeys: ["z"],
+    });
+    expect(accuracy.focusKeys).toEqual(["z"]);
+  });
+
   it("packs weak-key drills with the weak keys", () => {
     const drill = buildDrill({ mode: "weak-keys", level: 5, seed: 1, language: "en", profile });
     expect(drill.focusKeys).toContain("q");

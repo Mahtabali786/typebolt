@@ -1581,6 +1581,18 @@ svg.kh.kh-tone-theme {
   outline: 2px solid var(--tl-accent);
   outline-offset: 1px;
 }
+/* Heat maps that open a drill for a key (the result's keyboard). */
+.kb-case[data-pickable] .kb-key[data-used][data-char] {
+  cursor: pointer;
+}
+.kb-tip-action {
+  display: none;
+  color: var(--tl-accent);
+  font-weight: 600;
+}
+.kb-case[data-pickable] .kb-tip-action {
+  display: block;
+}
 /* The legend's samples. */
 .kb-swatch {
   width: 14px;

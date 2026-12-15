@@ -119,6 +119,7 @@ export async function startSession(
     seed,
     language: request.language,
     profile,
+    focusKeys: request.keys,
   });
 
   const setup = normalizeSetup(

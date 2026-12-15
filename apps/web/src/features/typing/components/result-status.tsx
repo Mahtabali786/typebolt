@@ -86,7 +86,7 @@ function Unlocked({ achievements }: { achievements: SubmittedTest["achievements"
 }
 
 /** The verdict on a practice drill against the targets it was generated with. */
-function PracticeVerdict({ outcome }: { outcome: PracticeOutcome }) {
+export function PracticeVerdict({ outcome }: { outcome: PracticeOutcome }) {
   const { targets } = outcome;
   const goal = [
     `${targets.accuracy.toFixed(1)}% accuracy`,
