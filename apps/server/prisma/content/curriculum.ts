@@ -1,4 +1,14 @@
-import type { LessonExerciseConfig } from "@typinglab/shared";
+import {
+  COURSE_DESCRIPTION,
+  COURSE_LESSONS,
+  COURSE_SLUG,
+  COURSE_TITLE,
+  lessonFocus,
+  RETIRED_COURSE_SLUGS,
+  stageTargets,
+  type LessonExerciseConfig,
+  type StageKind,
+} from "@typinglab/shared";
 
 import type {
   CourseCategory,
@@ -51,410 +61,62 @@ export interface SeedCourse {
   lessons: SeedLesson[];
 }
 
-const HOME = "asdfghjkl;";
 /** The single keys of a key string (all ASCII here). */
 const keysOf = (keys: string): string[] => Array.from(keys);
 
-// --- Levels ----------------------------------------------------------------------------------
+export { RETIRED_COURSE_SLUGS };
 
-const beginner: SeedCourse = {
-  slug: "touch-typing-beginner",
-  title: "Touch typing: Beginner",
-  description:
-    "Learn where your fingers live. Finger placement, then the home, upper and lower rows, one small step at a time.",
+// --- The touch-typing course ------------------------------------------------------------------
+
+const EXERCISE_TYPES: Record<StageKind, ExerciseType> = {
+  keys: "KEY_DRILL",
+  combos: "KEY_DRILL",
+  patterns: "COORDINATION",
+  words: "WORDS",
+  sentences: "WORDS",
+  paragraph: "PASSAGE",
+  text: "PASSAGE",
+};
+
+const touchTyping: SeedCourse = {
+  slug: COURSE_SLUG,
+  title: COURSE_TITLE,
+  description: COURSE_DESCRIPTION,
   category: "TOUCH_TYPING",
   level: "BEGINNER",
   languageCode: "en",
-  lessons: [
-    {
-      slug: "finger-placement",
-      unit: 1,
-      title: "Correct finger placement",
-      description: "The home position and the two bumps that find it without looking.",
-      instructions: `Rest your left index finger on F and your right index finger on J. Both keys have a small bump you can feel, so you can always find home without looking down.
-
-The other fingers fall into place beside them: A S D under the left hand, K L ; under the right. Both thumbs rest lightly on the space bar.
-
-Every key belongs to one finger. After each key press, the finger returns to its home key. Keep your wrists straight and floating, and your eyes on the screen.`,
-      tips: [
-        "Feel for the bumps on F and J before every exercise.",
-        "Press keys lightly; a quick tap is faster than a push.",
-        "Accuracy first: speed follows by itself.",
-      ],
-      newKeys: ["f", "j", " "],
-      focusKeys: ["f", "j"],
-      targetAccuracy: 90,
-      exercises: [
-        {
-          title: "Index fingers",
-          type: "KEY_DRILL",
-          config: {
-            source: "text",
-            text: "fff jjj fff jjj fj fj jf jf ffj jjf fjf jfj fj jf fff jjj",
-          },
+  // The units are the six levels; the lesson's teaching lives in the shared course, which
+  // the web app shows with the keyboard and hands. Each practice stage is an exercise.
+  lessons: COURSE_LESSONS.map((lesson) => ({
+    slug: lesson.slug,
+    unit: lesson.level,
+    ...(lesson.checkpoint && { kind: "CHECKPOINT" as const }),
+    title: lesson.title,
+    description: lesson.summary,
+    instructions: lesson.intro.join("\n\n"),
+    tips: [...lesson.tips],
+    newKeys: Array.from(lesson.newKeys.replace(/\s/g, "")),
+    focusKeys: Array.from(lessonFocus(lesson)),
+    ...(lesson.targetWpm !== null && { targetWpm: lesson.targetWpm }),
+    targetAccuracy: lesson.targetAccuracy,
+    exercises: lesson.practice.map((stage, index) => {
+      const targets = stageTargets(lesson, stage);
+      return {
+        title: stage.title,
+        type: EXERCISE_TYPES[stage.kind],
+        config: {
+          source: "course" as const,
+          lesson: lesson.slug,
+          stage: index,
+          stopOnError: stage.stopOnError ?? false,
+          noBackspace: stage.noBackspace ?? false,
+          timeLimitSeconds: stage.timeLimitSeconds ?? 0,
+          targetWpm: targets.wpm,
+          targetAccuracy: targets.accuracy,
         },
-        {
-          title: "Middle fingers join",
-          type: "KEY_DRILL",
-          config: { source: "keys", keys: "fjdk", wordCount: 25 },
-        },
-        {
-          title: "Full home position",
-          type: "KEY_DRILL",
-          config: { source: "keys", keys: "asdfjkl;", wordCount: 30 },
-        },
-      ],
-    },
-    {
-      slug: "home-row",
-      unit: 1,
-      title: "Home-row practice",
-      description: "Real words using only the middle row of the keyboard.",
-      instructions: `The home row is where every movement starts and ends. In this lesson G and H join: reach for them with your index fingers and come straight back.
-
-Many real words use only home-row keys, such as "add", "flask", "glass" and "salad". Type them steadily without pausing between letters.`,
-      tips: [
-        "G is the left index finger's reach to the right; H is the right index finger's reach to the left.",
-        "Keep the other fingers resting on their keys while one finger reaches.",
-      ],
-      newKeys: ["g", "h"],
-      focusKeys: keysOf(HOME),
-      targetWpm: 12,
-      targetAccuracy: 92,
-      exercises: [
-        {
-          title: "Home-row letters",
-          type: "KEY_DRILL",
-          config: { source: "keys", keys: HOME, wordCount: 30 },
-        },
-        {
-          title: "Home-row words",
-          type: "WORDS",
-          config: {
-            source: "text",
-            text: "a sad lad had a salad; all fall; ask dad; a glass flask; half a jag; dash as gall falls; add a hall; shall a lass ask",
-          },
-        },
-        {
-          title: "Home-row mix",
-          type: "KEY_DRILL",
-          config: { source: "keys", keys: HOME, wordCount: 45 },
-        },
-      ],
-    },
-    {
-      slug: "upper-row",
-      unit: 2,
-      title: "Upper-row practice",
-      description: "Reach up to Q W E R T Y U I O P and return home.",
-      instructions: `Each finger reaches up and slightly left to the key above its home key: A to Q, S to W, D to E, F to R and T, J to U and Y, K to I, L to O and ; to P.
-
-Move only the finger that types. The rest of your hand stays anchored on the home row, ready for the next key.`,
-      tips: [
-        "E and I are the most common upper-row letters: practise them most.",
-        "Return to home after every reach, even when the next key is also on the upper row.",
-      ],
-      newKeys: keysOf("qwertyuiop"),
-      focusKeys: keysOf("qwertyuiop"),
-      targetWpm: 15,
-      targetAccuracy: 92,
-      exercises: [
-        {
-          title: "Upper-row reaches",
-          type: "KEY_DRILL",
-          config: { source: "keys", keys: "qwertyuiop", wordCount: 30 },
-        },
-        {
-          title: "Upper and home rows",
-          type: "KEY_DRILL",
-          config: { source: "keys", keys: `qwertyuiop${HOME}`, wordCount: 40 },
-        },
-      ],
-    },
-    {
-      slug: "lower-row",
-      unit: 2,
-      title: "Lower-row practice",
-      description: "Reach down to Z X C V B N M and the comma and full stop.",
-      instructions: `The bottom row is reached by curling each finger down and slightly right: A to Z, S to X, D to C, F to V and B, J to N and M, K to the comma and L to the full stop.
-
-These reaches feel awkward at first. Keep your wrists still and let the fingers do the work.`,
-      tips: [
-        "B is typed with the left index finger, not the right.",
-        "Slow down on the lower row until the reaches feel natural.",
-      ],
-      newKeys: keysOf("zxcvbnm,."),
-      focusKeys: keysOf("zxcvbnm"),
-      targetWpm: 15,
-      targetAccuracy: 92,
-      exercises: [
-        {
-          title: "Lower-row reaches",
-          type: "KEY_DRILL",
-          config: { source: "keys", keys: "zxcvbnm", wordCount: 25 },
-        },
-        {
-          title: "All letters",
-          type: "KEY_DRILL",
-          config: { source: "keys", keys: "abcdefghijklmnopqrstuvwxyz", wordCount: 40 },
-        },
-      ],
-    },
-    {
-      slug: "beginner-checkpoint",
-      unit: 3,
-      kind: "CHECKPOINT",
-      title: "Checkpoint: all letters",
-      description: "Common English words with every letter of the alphabet.",
-      instructions: `Time to put the three rows together. Type common words calmly and accurately; the target speed is modest on purpose.`,
-      tips: ["If you make a mistake, keep going: the next word is a fresh start."],
-      targetWpm: 18,
-      targetAccuracy: 93,
-      exercises: [
-        {
-          title: "Common words",
-          type: "WORDS",
-          config: { source: "words", wordSet: "english-200", wordCount: 40 },
-        },
-      ],
-    },
-  ],
-};
-
-const intermediate: SeedCourse = {
-  slug: "touch-typing-intermediate",
-  title: "Touch typing: Intermediate",
-  description:
-    "Numbers, capitals and punctuation, then typing whole sentences without looking at the keyboard.",
-  category: "PUNCTUATION_NUMBERS",
-  level: "INTERMEDIATE",
-  languageCode: "en",
-  lessons: [
-    {
-      slug: "number-row",
-      unit: 1,
-      title: "Number-row practice",
-      description: "Digits 1 to 0 from the home row.",
-      instructions: `The number row is the longest reach on the keyboard. The same fingers that type the upper row reach one row further: A for 1, S for 2, D for 3, F for 4 and 5, J for 6 and 7, K for 8, L for 9 and ; for 0.
-
-Reach, press, and come back home. Numbers in text are usually short, so accuracy matters more than speed here.`,
-      tips: [
-        "Say the number in your head as you type it.",
-        "5 and 6 are the hardest reaches: take them slowly.",
-      ],
-      newKeys: keysOf("1234567890"),
-      focusKeys: keysOf("1234567890"),
-      targetWpm: 15,
-      targetAccuracy: 92,
-      exercises: [
-        {
-          title: "Digits",
-          type: "NUMBERS",
-          config: { source: "keys", keys: "1234567890", wordCount: 30 },
-        },
-        {
-          title: "Words and numbers",
-          type: "NUMBERS",
-          config: { source: "words", wordSet: "english-200", wordCount: 40, numbers: true },
-        },
-      ],
-    },
-    {
-      slug: "shift-capitalization",
-      unit: 1,
-      title: "Shift and capitalization",
-      description: "Capital letters with the opposite hand's Shift key.",
-      instructions: `To type a capital letter, hold Shift with the little finger of the opposite hand: right Shift for letters typed by the left hand, left Shift for letters typed by the right hand.
-
-Press Shift first, then the letter, then release both. Using the opposite hand keeps your typing hand free to reach.`,
-      tips: [
-        "Never use Caps Lock for single capitals.",
-        "Release Shift promptly, or the next letter will be a capital too.",
-      ],
-      newKeys: ["Shift"],
-      targetWpm: 20,
-      targetAccuracy: 93,
-      exercises: [
-        {
-          title: "Names and places",
-          type: "CAPITALIZATION",
-          config: {
-            source: "text",
-            text: "Anna and Omar met in Paris. Lucy flew to Tokyo with Sam. The River Thames runs through London. Ravi lives in Delhi and Mia in Oslo.",
-          },
-        },
-        {
-          title: "Capitals in context",
-          type: "CAPITALIZATION",
-          config: { source: "words", wordSet: "english-200", wordCount: 40, capitalization: true },
-        },
-      ],
-    },
-    {
-      slug: "punctuation",
-      unit: 2,
-      title: "Punctuation",
-      description: "Commas, full stops, question marks, quotes and more.",
-      instructions: `Most punctuation is typed by the right little finger: the semicolon, the apostrophe, the slash and the hyphen. The comma and full stop belong to the right middle and ring fingers.
-
-Question marks, exclamation marks, colons and quotation marks need Shift. Type the mark straight after the word, then the space.`,
-      tips: [
-        "A space comes after punctuation, never before it.",
-        "Watch the difference between ; and :, and between ' and \".",
-      ],
-      targetWpm: 22,
-      targetAccuracy: 93,
-      exercises: [
-        {
-          title: "Sentences",
-          type: "PUNCTUATION",
-          config: { source: "words", wordSet: "english-200", wordCount: 45, punctuation: true },
-        },
-        {
-          title: "Dialogue",
-          type: "PUNCTUATION",
-          config: {
-            source: "text",
-            text: `"Are you ready?" she asked. "Almost," he said; "give me a minute." It's 9:30, isn't it? Yes - and the train leaves at 9:45!`,
-          },
-        },
-      ],
-    },
-    {
-      slug: "touch-typing",
-      unit: 2,
-      kind: "CHECKPOINT",
-      title: "Touch typing",
-      description: "Full sentences without looking down.",
-      instructions: `Touch typing means your eyes stay on the text while your fingers find the keys by feel. Cover your hands with a cloth if you are tempted to look.
-
-This checkpoint mixes everything so far: capitals, punctuation and numbers in ordinary text.`,
-      tips: [
-        "Read a word ahead of the one you are typing.",
-        "Keep a steady rhythm rather than bursts.",
-      ],
-      targetWpm: 25,
-      targetAccuracy: 94,
-      exercises: [
-        {
-          title: "Everything together",
-          type: "WORDS",
-          config: {
-            source: "words",
-            wordSet: "english-200",
-            wordCount: 50,
-            punctuation: true,
-            capitalization: true,
-            numbers: true,
-          },
-        },
-        {
-          title: "A paragraph",
-          type: "PASSAGE",
-          config: { source: "passage" },
-          passage: "en-paragraph-2",
-        },
-      ],
-    },
-  ],
-};
-
-const advanced: SeedCourse = {
-  slug: "typing-mastery",
-  title: "Typing mastery: Advanced",
-  description: "Train precision and then speed, ending with a timed long passage.",
-  category: "SPEED_BUILDING",
-  level: "ADVANCED",
-  languageCode: "en",
-  lessons: [
-    {
-      slug: "accuracy-training",
-      unit: 1,
-      title: "Accuracy training",
-      description: "Every mistake must be fixed before you continue.",
-      instructions: `In these exercises a wrong key does not move you forward: you must type the correct key to continue. In the last one, Backspace is disabled entirely.
-
-Slow down until you rarely miss. Accuracy at a comfortable speed builds the patterns that make you fast later.`,
-      tips: [
-        "Aim for 98% or better before trying to go faster.",
-        "If you miss the same key twice, pause and reset your hands.",
-      ],
-      targetAccuracy: 97,
-      exercises: [
-        {
-          title: "Stop on error",
-          type: "ACCURACY",
-          config: { source: "words", wordSet: "english-200", wordCount: 40, stopOnError: true },
-        },
-        {
-          title: "Punctuated, stop on error",
-          type: "ACCURACY",
-          config: {
-            source: "words",
-            wordSet: "english-200",
-            wordCount: 40,
-            punctuation: true,
-            stopOnError: true,
-          },
-        },
-        {
-          title: "No corrections",
-          type: "ACCURACY",
-          config: {
-            source: "words",
-            wordSet: "english-200",
-            wordCount: 40,
-            noBackspace: true,
-            targetAccuracy: 95,
-          },
-        },
-      ],
-    },
-    {
-      slug: "speed-development",
-      unit: 1,
-      title: "Speed development",
-      description: "Short familiar words against the clock.",
-      instructions: `Speed comes from rhythm and from typing whole words rather than letters. These exercises use short, familiar words so your fingers can run.
-
-Push slightly beyond your comfortable pace. If accuracy drops below the target, ease off a little.`,
-      tips: ["Think in words, not letters.", "Relax your shoulders: tension slows you down."],
-      targetWpm: 45,
-      targetAccuracy: 92,
-      exercises: [
-        {
-          title: "Sprint",
-          type: "SPEED",
-          config: { source: "words", wordSet: "english-200", wordCount: 30 },
-        },
-        {
-          title: "One-minute run",
-          type: "SPEED",
-          config: { source: "words", wordSet: "english-200", wordCount: 150, timeLimitSeconds: 60 },
-        },
-      ],
-    },
-    {
-      slug: "mastery-checkpoint",
-      unit: 2,
-      kind: "CHECKPOINT",
-      title: "Checkpoint: long passage",
-      description: "Three minutes of continuous prose.",
-      instructions: `A long passage tests stamina as well as speed. Settle into a pace you can hold for the whole time limit.`,
-      tips: ["Breathe out on long words.", "Don't stop to admire a mistake; keep going."],
-      targetWpm: 40,
-      targetAccuracy: 94,
-      timeLimitSeconds: 180,
-      exercises: [
-        {
-          title: "Continuous prose",
-          type: "STAMINA",
-          config: { source: "passage" },
-          passage: "long-learning-curve",
-        },
-      ],
-    },
-  ],
+      };
+    }),
+  })),
 };
 
 // --- Specialised training ----------------------------------------------------------------------
@@ -885,9 +547,7 @@ This lesson drills the letters that appear most often in everyday Urdu.`,
 };
 
 export const SEED_COURSES: readonly SeedCourse[] = [
-  beginner,
-  intermediate,
-  advanced,
+  touchTyping,
   code,
   dataEntry,
   numpad,

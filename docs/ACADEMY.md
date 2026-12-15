@@ -18,15 +18,32 @@ admin content manager ───────────┴─► courses · less
 
 | Course | Level | Lessons |
 |---|---|---|
-| Touch typing: Beginner | Beginner | Correct finger placement · Home-row practice · Upper-row practice · Lower-row practice · Checkpoint |
-| Touch typing: Intermediate | Intermediate | Number-row practice · Shift and capitalization · Punctuation · Touch typing (checkpoint) |
-| Typing mastery: Advanced | Advanced | Accuracy training · Speed development · Long-passage checkpoint |
+| Touch typing: from first key to fluent (`touch-typing`) | Beginner → advanced | Six levels, below |
 | Programming code typing | Specialised | Brackets and symbols · TypeScript · Python · Go |
 | Data-entry typing | Specialised | Codes and identifiers · Customer records · Invoices and logs |
 | Numeric keypad training | Specialised | Keypad home row · Decimals and operations · Keypad speed run |
 | Long-form typing | Specialised | Two multi-paragraph stories |
 | Transcription practice | Specialised | Dictated memo · Meeting minutes · Interview transcript |
 | Multilingual: Urdu typing | Specialised | Common letters · Common words · Paragraph (right to left) |
+
+### The touch-typing course
+
+The learning path is one visual course in six levels. Its content lives in `packages/shared/src/academy/course.ts` (levels, lessons, guided steps, practice stages and targets), with text generators in `course-text.ts`, finger assignment in `fingers.ts` and progress helpers in `course-progress.ts`.
+
+| Level | Lessons |
+|---|---|
+| 1 Fundamentals | Welcome · Posture and hands · The keyboard layout · The home-row keys · Finger placement |
+| 2 Home-row mastery | Left hand · Right hand · One finger at a time · G and H · Both hands · Home-row words · Home-row sentences (checkpoint) |
+| 3 Upper row | E and I · R and U · T and Y · W and O · Q and P · Upper-row words · Review (checkpoint) |
+| 4 Bottom row | C and comma · V and M · B and N · X and full stop · Z and slash · Bottom-row words · Review (checkpoint) |
+| 5 Full keyboard | All three rows · Shift and capitals · Numbers 1–5 · Numbers 6–0 · Punctuation · Words · Sentences · Paragraphs (checkpoint) |
+| 6 Speed and accuracy | Rhythm · Error reduction · WPM growth · Timed challenge · Real-world paragraphs · Final challenge (checkpoint) |
+
+Each lesson runs **intro → demo → guided → practice → results**. The intro and demo show a large keyboard with two outline hands resting on the home row, each finger tinted in its keyboard colour (`features/academy/course/components/keyboard-hands.tsx`): the next key is lit and the finger that presses it reaches out and touches it (the hand follows a little), then returns home; for a capital the other hand's pinky holds Shift. Geometry is in `lib/hand-geometry.ts`. Guided steps (`f`, `ff`, `fjf`…) run in the browser on the typing engine with stop-on-error; a wrong key flashes and the right finger nudges. Practice stages are lesson exercises with `source: "course"` (below), so they are issued, re-scored and judged like any other exercise, and every stage must pass to complete the lesson. Practice text only ever uses keys the lesson has taught, and moves from keys to combinations, patterns, words, sentences and paragraphs.
+
+The seed writes the course with one unit per level and one exercise per practice stage, and unpublishes the three level courses it replaced (`touch-typing-beginner`, `touch-typing-intermediate`, `typing-mastery`); their rows, results and progress are kept.
+
+**Progress.** Signed in, lesson states come from the server and `GET /courses/touch-typing/journal` returns the last 200 verified runs and the per-key tally. The course page turns them into lessons done, the current level, speed and accuracy since the start, a speed chart, weak keys and fingers (with a link to practise them), the history and milestones. Visitors can take the whole course: the same text is generated in the browser, and their progress is kept on the device (`localStorage`). Keys missed in guided steps are kept on the device for everyone.
 
 The seed (`apps/server/prisma/content/`) writes this curriculum and upserts by slug. Re-running it restores seeded items but never removes content that admins added. Every passage is original text.
 
@@ -48,6 +65,7 @@ A lesson has teaching text (`instructions`, plain text with blank lines between 
 | `words` | Words from a word set (`wordSet` slug), with optional punctuation, numbers and capitalisation |
 | `passage` | The exercise's passage (`passageId`). Line breaks are kept, so code, records and transcripts are typed line by line |
 | `text` | A fixed text |
+| `course` | A practice stage of the touch-typing course (`lesson`, `stage`), generated from the seed |
 | `setup` | A built-in generator configured like the typing test (numeric keypad) |
 
 Common options: `stopOnError` (a wrong key doesn't advance), `noBackspace`, `timeLimitSeconds`, `targetWpm`, `targetAccuracy` (these override the lesson's targets).
@@ -123,6 +141,7 @@ Every endpoint has `GET` (paginated list with `q` search and filters), `POST`, `
 | `GET /courses` | optional | Published courses (`language`, `category`, `level`), with `progress` when signed in |
 | `GET /courses/:slug` | optional | A course and its lessons, each with `status` (LOCKED, AVAILABLE, IN_PROGRESS or COMPLETED) |
 | `GET /courses/:slug/lessons/:lesson` | optional | Instructions, tips, exercises (targets, rules, the user's best run), previous and next lesson |
+| `GET /courses/:slug/journal` | required | My last 200 verified runs in the course and my per-key presses and errors |
 | `POST /courses/exercises/:exerciseId/start` | required | → 201 issued test plus `exercise { id, title, targets }`. 403 if the lesson is locked |
 | `GET /exams` | — | Published exams with their criteria |
 | `GET /exams/:slug` | optional | One exam, plus today's attempts and recent sittings when signed in |

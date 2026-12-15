@@ -187,10 +187,7 @@ export function LessonView({ course, slug }: { course: string; slug: string }) {
             <p className="flex flex-wrap items-center gap-2 text-sm text-fg-muted">
               New keys:
               {data.newKeys.map((key) => (
-                <kbd
-                  key={key}
-                  className="rounded border border-border px-1.5 py-0.5 font-mono text-fg"
-                >
+                <kbd key={key} className="rounded border border-border px-1.5 py-0.5 text-fg">
                   {key === " " ? "space" : key}
                 </kbd>
               ))}

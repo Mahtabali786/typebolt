@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { MAX_SEED } from "../constants/typing.js";
 import { testSetupSchema } from "../text/setup.js";
+import { xpGainSchema } from "./achievements.js";
 import { isoDateTime } from "./api.js";
 import { examOutcomeSchema, lessonOutcomeSchema } from "./academy.js";
 import { challengeOutcomeSchema } from "./challenges.js";
@@ -95,6 +96,8 @@ export const submittedTestSchema = z.object({
   contest: contestOutcomeSchema.nullable(),
   /** Achievements this result unlocked. */
   achievements: z.array(z.object({ code: z.string(), name: z.string() })).default([]),
+  /** XP the result earned and the new total; null when nothing was earned (flagged, guest). */
+  progression: xpGainSchema.nullable().default(null),
 });
 export type SubmittedTest = z.infer<typeof submittedTestSchema>;
 

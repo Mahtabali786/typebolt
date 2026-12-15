@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Inter, JetBrains_Mono } from "next/font/google";
+import { JetBrains_Mono, Nunito_Sans } from "next/font/google";
 import type { ReactNode } from "react";
 
 import { APP_NAME } from "@typinglab/shared";
@@ -11,8 +11,19 @@ import { themeInitScript } from "@/providers/theme-sync";
 
 import "./globals.css";
 import "./appearance.css";
+import "./academy.css";
+import "./rewards.css";
+import "./analytics.css";
 
-const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
+/**
+ * The site's one reading face: Nunito Sans, a soft humanist sans that stays calm and clear
+ * from small labels to headings. Monospace is kept for code and the typing text only.
+ */
+const nunitoSans = Nunito_Sans({
+  subsets: ["latin"],
+  variable: "--font-nunito-sans",
+  display: "swap",
+});
 const jetBrainsMono = JetBrains_Mono({
   subsets: ["latin"],
   variable: "--font-jetbrains-mono",
@@ -43,7 +54,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html
       lang="en"
-      className={`${inter.variable} ${jetBrainsMono.variable}`}
+      className={`${nunitoSans.variable} ${jetBrainsMono.variable}`}
       suppressHydrationWarning
     >
       <head>

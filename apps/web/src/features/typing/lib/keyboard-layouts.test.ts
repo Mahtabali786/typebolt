@@ -1,4 +1,4 @@
-import { KEYBOARD_LAYOUTS } from "@typinglab/shared";
+import { fingerFor, KEYBOARD_LAYOUTS, QWERTY_ROWS } from "@typinglab/shared";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -11,6 +11,18 @@ import {
 } from "./keyboard-layouts";
 
 describe("keyboard layouts", () => {
+  it("agrees with the academy's finger chart on every US key", () => {
+    for (const row of [...QWERTY_ROWS.base, ...QWERTY_ROWS.shift]) {
+      for (const char of row) {
+        const academy = fingerFor(char);
+        expect(locateKey(char, "qwerty-us"), char).toMatchObject({
+          finger: academy?.finger,
+          shift: academy?.shift,
+        });
+      }
+    }
+  });
+
   it("every layout uses the same physical grid and has a shifted twin for each row", () => {
     for (const layout of KEYBOARD_LAYOUTS) {
       const rows = LAYOUT_ROWS[layout];

@@ -1,0 +1,236 @@
+/*
+ * Typing Academy: the hands resting on the teaching keyboard and the guided text. Finger
+ * tints come from the Grid Board's palette (--tint, set per finger); every other colour is
+ * a theme token, so light and dark themes both work.
+ */
+
+/*
+ * Hands drawn like a pencil sketch: white skin with a thin grey outline (dark themes: soft
+ * grey skin, lighter outline). Each hand is drawn in three layers: a thick outline, the skin
+ * on top (so only the outer edge of the joined silhouette shows), then creases and nails.
+ * The finger that types turns translucent blue and reaches its key (turned and stretched
+ * about its knuckle: --rot, --sy) while its hand slides a little toward it (--hx, --hy).
+ * The values are set by keyboard-hands.tsx.
+ */
+.ac-hands {
+  --skin: color-mix(in srgb, var(--tl-surface) 62%, var(--tl-fg) 38%);
+  --skin-shade: color-mix(in srgb, var(--tl-surface) 52%, var(--tl-fg) 48%);
+  --skin-line: color-mix(in srgb, var(--tl-fg) 85%, var(--tl-surface));
+  --reach: color-mix(in srgb, #4a90f0 58%, var(--skin));
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  /* One layer: the hand's own parts never show through each other. */
+  opacity: 0.95;
+  /* The wrists fade out below the keyboard instead of ending on a hard edge. */
+  mask-image: linear-gradient(to bottom, black 80%, transparent 100%);
+}
+html:not(.dark) .ac-hands {
+  --skin: #ffffff;
+  --skin-shade: color-mix(in srgb, #ffffff 90%, var(--tl-fg) 10%);
+  --skin-line: color-mix(in srgb, var(--tl-fg) 62%, #ffffff);
+  --reach: color-mix(in srgb, #5aa2ff 42%, #ffffff);
+}
+.ac-edge {
+  fill: var(--skin-line);
+  stroke: var(--skin-line);
+  stroke-width: 2.4;
+  stroke-linejoin: round;
+}
+.ac-skin {
+  fill: var(--skin);
+  stroke: none;
+}
+/* Pencil shading on the back of the hand. */
+.ac-palm {
+  fill: var(--skin);
+}
+.ac-tendon {
+  fill: none;
+  stroke: color-mix(in srgb, var(--skin-line) 22%, transparent);
+  stroke-width: 1;
+  stroke-linecap: round;
+}
+.ac-nail {
+  fill: none;
+  stroke: color-mix(in srgb, var(--skin-line) 38%, transparent);
+  stroke-width: 0.9;
+  stroke-linecap: round;
+}
+.ac-crease {
+  fill: none;
+  stroke: color-mix(in srgb, var(--skin-line) 40%, transparent);
+  stroke-width: 0.9;
+  stroke-linecap: round;
+}
+.ac-tip {
+  fill: none;
+}
+.ac-hand,
+.ac-move {
+  transform-box: view-box;
+  transform-origin: 0 0;
+  transition: transform 0.22s cubic-bezier(0.3, 0.7, 0.3, 1);
+}
+/* The finger that types: translucent blue, outlined in the accent. */
+.ac-fill .ac-move[data-active] .ac-skin {
+  fill: var(--reach);
+}
+.ac-outline .ac-move[data-active] .ac-edge {
+  fill: var(--tl-accent);
+  stroke: var(--tl-accent);
+}
+/* The pinky holding Shift: a lighter blue. */
+.ac-fill .ac-move[data-shift] .ac-skin {
+  fill: color-mix(in srgb, var(--reach) 55%, var(--skin));
+}
+.ac-outline .ac-move[data-shift] .ac-edge {
+  fill: color-mix(in srgb, var(--tl-accent) 70%, var(--skin-line));
+  stroke: color-mix(in srgb, var(--tl-accent) 70%, var(--skin-line));
+}
+.ac-outline .ac-move[data-wrong] .ac-edge {
+  fill: var(--tl-error);
+  stroke: var(--tl-error);
+}
+
+/* Practice, and Shift in either mode: the finger goes to its key and stays there. */
+.ac-hands[data-pose="hold"] .ac-hand[data-active] {
+  transform: translate(var(--hx, 0), var(--hy, 0));
+  transition-duration: 0.14s;
+}
+.ac-hands[data-pose="hold"] .ac-move[data-active],
+.ac-move[data-shift] {
+  transform: rotate(var(--rot, 0deg)) scaleY(var(--sy, 1));
+  transition-duration: 0.14s;
+}
+
+/* Teaching: reach out, press the key, come back to rest, on a loop. */
+.ac-hands[data-pose="loop"] .ac-hand[data-active] {
+  animation: ac-hand-reach 2s ease-in-out infinite;
+}
+.ac-hands[data-pose="loop"] .ac-move[data-active] {
+  animation: ac-finger-reach 2s ease-in-out infinite;
+}
+.ac-move[data-wrong] {
+  animation: ac-nudge 0.32s ease-in-out 2 !important;
+}
+@keyframes ac-hand-reach {
+  0%,
+  12% {
+    transform: none;
+  }
+  36%,
+  64% {
+    transform: translate(var(--hx, 0), var(--hy, 0));
+  }
+  88%,
+  100% {
+    transform: none;
+  }
+}
+@keyframes ac-finger-reach {
+  0%,
+  12% {
+    transform: none;
+  }
+  36% {
+    transform: rotate(var(--rot, 0deg)) scaleY(var(--sy, 1));
+  }
+  /* The press: the fingertip pushes the key down a touch. */
+  48% {
+    transform: rotate(var(--rot, 0deg)) scaleY(calc(var(--sy, 1) * 0.96));
+  }
+  64% {
+    transform: rotate(var(--rot, 0deg)) scaleY(var(--sy, 1));
+  }
+  88%,
+  100% {
+    transform: none;
+  }
+}
+@keyframes ac-nudge {
+  0%,
+  100% {
+    transform: none;
+  }
+  25% {
+    transform: translateX(-3px);
+  }
+  75% {
+    transform: translateX(3px);
+  }
+}
+
+/* A wrong key flashes on the board; the right one stays lit. */
+.kb-key[data-wrong] {
+  --face: var(--tl-error);
+  animation: ac-nudge 0.3s ease-in-out;
+}
+.kb-key[data-wrong] .kb-legend {
+  color: #fff;
+}
+/* The home row is the anchor: its keys sit on a faint band. */
+.ac-board .kb-key[data-key^="2:"]:not([data-target]) {
+  box-shadow:
+    inset 0 0 0 calc(var(--u) * 0.045) color-mix(in srgb, var(--tl-accent) 45%, transparent),
+    0 calc(var(--u) * 0.06) 0 color-mix(in srgb, var(--face) 55%, var(--kb-edge));
+}
+
+/* Guided text: one large character per key, the current one underlined. */
+.ac-char {
+  display: inline-block;
+  min-width: 0.62em;
+  border-bottom: 3px solid transparent;
+  text-align: center;
+  transition: color 0.12s ease;
+}
+.ac-char[data-state="done"] {
+  color: var(--tl-success);
+}
+.ac-char[data-state="current"] {
+  border-bottom-color: var(--tl-accent);
+  color: var(--tl-fg);
+}
+.ac-char[data-state="todo"] {
+  color: var(--tl-fg-subtle);
+}
+.ac-char[data-state="current"][data-wrong] {
+  border-bottom-color: var(--tl-error);
+  animation: ac-nudge 0.3s ease-in-out;
+}
+.ac-step-done {
+  animation: ac-pop 0.45s ease-out;
+}
+@keyframes ac-pop {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.06);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ac-move[data-wrong],
+  .kb-key[data-wrong],
+  .ac-char[data-wrong],
+  .ac-step-done {
+    animation: none;
+  }
+  /* Without motion the finger simply rests on its key. */
+  .ac-hands[data-pose="loop"] .ac-hand[data-active] {
+    animation: none;
+    transform: translate(var(--hx, 0), var(--hy, 0));
+  }
+  .ac-hands[data-pose="loop"] .ac-move[data-active] {
+    animation: none;
+    transform: rotate(var(--rot, 0deg)) scaleY(var(--sy, 1));
+  }
+}

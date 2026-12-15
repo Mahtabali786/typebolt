@@ -7,6 +7,7 @@ import {
   adminPassageSchema,
   buildTest,
   courseDetailSchema,
+  courseJournalSchema,
   courseSummarySchema,
   examDetailSchema,
   examReportSchema,
@@ -311,6 +312,21 @@ describe("academy", () => {
       lessonDetailSchema,
     );
     expect(after.exercises[0]?.best).toMatchObject({ passed: true });
+  });
+
+  it("keeps a journal of the learner's runs and mistyped keys", async () => {
+    const anonymous = await new TestClient(server.baseUrl).prime();
+    expect((await anonymous.get(`/courses/${slug("course")}/journal`)).status).toBe(401);
+    const journal = await read(
+      await student.get(`/courses/${slug("course")}/journal`),
+      courseJournalSchema,
+    );
+    expect(journal.runs).toHaveLength(3);
+    expect(journal.runs.map((item) => item.passed)).toEqual([true, true, false]);
+    expect(journal.runs[0]).toMatchObject({ lesson: "lesson-1", stage: 1 });
+    // The failed run mistyped "e".
+    expect(journal.keys.e?.errors).toBeGreaterThan(0);
+    expect((await student.get("/courses/no-such-course/journal")).status).toBe(404);
   });
 
   it("shows admin edits at once (the content cache is cleared on write)", async () => {

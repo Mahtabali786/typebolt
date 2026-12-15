@@ -68,7 +68,7 @@ export function KeyPicker({ onDrill, busy }: { onDrill: (keys: string[]) => void
                     toggle(key);
                   }}
                   className={cx(
-                    "flex size-(--k) items-center justify-center rounded-md border font-mono text-sm font-semibold uppercase transition",
+                    "flex size-(--k) items-center justify-center rounded-md border text-sm font-semibold uppercase transition",
                     on
                       ? "border-accent bg-accent text-accent-fg"
                       : "border-border bg-surface-muted/50 text-fg-muted hover:border-accent hover:text-fg disabled:opacity-40",

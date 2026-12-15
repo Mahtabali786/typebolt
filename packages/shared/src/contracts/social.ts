@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { EMPTY_SHOWCASE, showcaseSchema } from "../achievements/progression.js";
+
 import { isoDateTime } from "./api.js";
 
 /** Friends, blocking, reports and public profiles (docs/RANKINGS.md §5). */
@@ -85,6 +87,8 @@ export const profileOverviewSchema = z.object({
       unlockedAt: isoDateTime,
     }),
   ),
+  /** The owner's chosen title, frame, avatar, banner and featured achievements. */
+  showcase: showcaseSchema.default(EMPTY_SHOWCASE),
   /** Results the owner published as shareable cards. */
   sharedResults: z.array(
     z.object({ attemptId: z.uuid(), wpm: z.number(), accuracy: z.number(), sharedAt: isoDateTime }),

@@ -192,13 +192,19 @@ export async function getPersonalBests(userId: string): Promise<PersonalBest[]> 
   });
 }
 
+/** Letter swaps first; whole-word slips fill the rest when there are few. */
+function commonErrors(aggregate: ReturnType<typeof aggregateMistakes>) {
+  return [...aggregate.substitutions, ...aggregate.wordPatterns].slice(0, 5);
+}
+
 /** A personal typing profile from the last 90 days, computed with the same rules as above. */
 export async function getTypingDna(userId: string, now = new Date()): Promise<TypingDna> {
   const scope = window(userId, { range: DNA_RANGE }, now);
-  const [period, keys, mistakes] = await Promise.all([
+  const [period, keys, mistakes, records] = await Promise.all([
     analyticsRepository.period(scope),
     analyticsRepository.stats(scope, "KEY", MIN_KEY_PRESSES),
     analyticsRepository.recentMistakes(scope, MISTAKES_ANALYSED),
+    analyticsRepository.records(userId, now),
   ]);
   const stats = toPeriodStats(period);
   const keyRows = keys.map(toKeyAnalytics);
@@ -212,8 +218,17 @@ export async function getTypingDna(userId: string, now = new Date()): Promise<Ty
     bestWpm: stats.bestWpm,
     strongestKeys: strongest(keyRows, 5, minPresses),
     weakestKeys: weakest(keyRows, 5, minPresses).filter((key) => key.errors > 0),
-    commonErrors: aggregateMistakes(mistakes, 5).substitutions,
+    commonErrors: commonErrors(aggregateMistakes(mistakes, 5)),
     improvement: { direction: improvementDirection(wpmPerWeek), wpmPerWeek },
+    records: {
+      tests: records.tests,
+      typingSeconds: Math.round(Number(records.typing_ms ?? 0) / 1000),
+      bestWpm: round(records.best_wpm, 1),
+      bestAccuracy: round(records.best_accuracy, 1),
+      bestConsistency: round(records.best_consistency, 1),
+      longestTestSeconds:
+        records.longest_ms === null ? null : Math.round(records.longest_ms / 1000),
+    },
     generatedAt: now.toISOString(),
   };
 }

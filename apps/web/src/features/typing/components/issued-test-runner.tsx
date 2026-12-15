@@ -51,6 +51,11 @@ export interface IssuedTestRunnerProps {
    * practice drill): it plays the same, and the result says it wasn't saved.
    */
   saved?: boolean;
+  /**
+   * Draws the keyboard under the text in place of the player's Grid Board (the academy's
+   * keyboard and hands). Receives the next character; null once finished.
+   */
+  keyboard?: ((nextChar: string | null) => ReactNode) | undefined;
 }
 
 const formatClock = (ms: number) => {
@@ -80,6 +85,7 @@ export function IssuedTestRunner({
   ghosts,
   hideClock = false,
   saved = true,
+  keyboard,
 }: IssuedTestRunnerProps) {
   const { preferences } = useTypingPreferences();
   // Races, exams and challenges keep their page's colours but use the player's text,
@@ -277,7 +283,9 @@ export function IssuedTestRunner({
         {notice}
       </p>
 
-      {preferences.display.showKeyboard && (
+      {keyboard ? (
+        keyboard(finished ? null : nextChar)
+      ) : preferences.display.showKeyboard ? (
         <div className="hidden justify-center md:flex">
           <GridBoard
             mode={preferences.boardMode}
@@ -294,7 +302,7 @@ export function IssuedTestRunner({
             keyPress={keyPressOf(preferences.display, motion !== null)}
           />
         </div>
-      )}
+      ) : null}
     </div>
   );
 }

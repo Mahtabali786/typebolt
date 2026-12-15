@@ -113,6 +113,10 @@ export const analyticsErrorsSchema = z.object({
     z.object({ expected: z.string(), typed: z.string(), count: z.number().int() }),
   ),
   words: z.array(z.object({ word: z.string(), count: z.number().int() })),
+  /** Whole-word mistakes you repeat: what you meant and what you typed ("the" → "teh"). */
+  wordPatterns: z
+    .array(z.object({ expected: z.string(), typed: z.string(), count: z.number().int() }))
+    .default([]),
 });
 export type AnalyticsErrors = z.infer<typeof analyticsErrorsSchema>;
 
@@ -154,6 +158,26 @@ export const typingDnaSchema = z.object({
     direction: z.enum(IMPROVEMENT_DIRECTIONS),
     wpmPerWeek: z.number().nullable(),
   }),
+  /** All-time records over every verified test. */
+  records: z
+    .object({
+      tests: z.number().int(),
+      typingSeconds: z.number().int(),
+      bestWpm: z.number().nullable(),
+      /** Best accuracy over 100+ correct characters. */
+      bestAccuracy: z.number().nullable(),
+      /** Best consistency over 15+ seconds. */
+      bestConsistency: z.number().nullable(),
+      longestTestSeconds: z.number().int().nullable(),
+    })
+    .default({
+      tests: 0,
+      typingSeconds: 0,
+      bestWpm: null,
+      bestAccuracy: null,
+      bestConsistency: null,
+      longestTestSeconds: null,
+    }),
   generatedAt: isoDateTime,
 });
 export type TypingDna = z.infer<typeof typingDnaSchema>;

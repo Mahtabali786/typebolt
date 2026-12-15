@@ -72,7 +72,31 @@ export interface StatRow {
   latency: bigint;
 }
 
+export interface RecordsRow {
+  tests: number;
+  typing_ms: bigint | null;
+  best_wpm: number | null;
+  best_accuracy: number | null;
+  best_consistency: number | null;
+  longest_ms: number | null;
+}
+
 export const analyticsRepository = {
+  /** All-time records over every verified regular test. */
+  async records(userId: string, now: Date): Promise<RecordsRow> {
+    const rows = await prisma.$queryRaw<RecordsRow[]>`
+      SELECT count(*)::int AS tests, sum(r.duration_ms)::bigint AS typing_ms,
+             max(r.wpm) AS best_wpm,
+             max(r.accuracy) FILTER (WHERE r.correct_chars >= 100) AS best_accuracy,
+             max(r.consistency) FILTER (WHERE r.duration_ms >= 15000) AS best_consistency,
+             max(r.duration_ms)::int AS longest_ms
+      ${FROM_ATTEMPTS}
+      WHERE ${attemptScope({ userId, from: null, to: now, mode: null })}`;
+    const row = rows[0];
+    if (!row) throw new Error("Aggregate query returned no row");
+    return row;
+  },
+
   async period(window: Window): Promise<PeriodRow> {
     const rows = await prisma.$queryRaw<PeriodRow[]>`
       SELECT count(*)::int AS tests,

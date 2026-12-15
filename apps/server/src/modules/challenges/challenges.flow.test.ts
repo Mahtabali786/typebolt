@@ -89,15 +89,6 @@ async function submit(session: IssuedTest, step: number, flags: string[] = []) {
 const xp = async () =>
   (await prisma.userProfile.findUniqueOrThrow({ where: { userId }, select: { xp: true } })).xp;
 
-/** XP the achievements unlocked by a submission paid (so the challenge share can be isolated). */
-async function achievementXp(codes: string[]) {
-  const rows = await prisma.achievement.findMany({
-    where: { code: { in: codes } },
-    select: { xpReward: true },
-  });
-  return rows.reduce((sum, row) => sum + row.xpReward, 0);
-}
-
 let weeklyId: string;
 let dailyId: string;
 
@@ -173,9 +164,10 @@ describe("challenges", () => {
       passed: false,
       xpAwarded: 0,
     });
-    expect(await xp()).toBe(
-      before + (await achievementXp(submitted.achievements.map((a) => a.code))),
-    );
+    // Only the run's own XP and any achievements it unlocked: no challenge reward.
+    expect(submitted.progression?.gained).toBeGreaterThan(0);
+    expect(await xp()).toBe(before + (submitted.progression?.gained ?? 0));
+    expect(submitted.progression?.total).toBe(await xp());
   });
 
   it("never passes a flagged run", async () => {
@@ -190,15 +182,12 @@ describe("challenges", () => {
     const first = await submit(await startChallenge(userId, weeklyId, midweek), 110);
     expect(first.challenge).toMatchObject({ passed: true, xpAwarded: XP_REWARD });
     const afterFirst = await xp();
-    expect(afterFirst).toBe(
-      before + XP_REWARD + (await achievementXp(first.achievements.map((a) => a.code))),
-    );
+    expect(afterFirst).toBe(before + XP_REWARD + (first.progression?.gained ?? 0));
+    expect(first.achievements.map((a) => a.code)).toContain("CHALLENGER");
 
     const second = await submit(await startChallenge(userId, weeklyId, midweek), 110);
     expect(second.challenge).toMatchObject({ passed: true, xpAwarded: 0 });
-    expect(await xp()).toBe(
-      afterFirst + (await achievementXp(second.achievements.map((a) => a.code))),
-    );
+    expect(await xp()).toBe(afterFirst + (second.progression?.gained ?? 0));
 
     const rows = await prisma.challengeAttempt.findMany({
       where: { userId, challengeId: weeklyId },

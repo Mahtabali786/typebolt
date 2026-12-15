@@ -1,7 +1,7 @@
 import { examInputSchema, lessonExerciseConfigSchema } from "@typinglab/shared";
 
 import type { PrismaClient } from "../../src/generated/prisma/client.js";
-import { SEED_COURSES } from "./curriculum.js";
+import { RETIRED_COURSE_SLUGS, SEED_COURSES } from "./curriculum.js";
 import { SEED_EXAMS } from "./exams.js";
 import { SEED_PASSAGES } from "./passages.js";
 
@@ -86,6 +86,12 @@ export async function seedContent(prisma: PrismaClient): Promise<void> {
       }
     }
   }
+
+  // Replaced courses are hidden, not deleted: their results and progress are kept.
+  await prisma.course.updateMany({
+    where: { slug: { in: [...RETIRED_COURSE_SLUGS] } },
+    data: { isPublished: false },
+  });
 
   for (const [position, seedExam] of SEED_EXAMS.entries()) {
     const { passage, ...exam } = seedExam;

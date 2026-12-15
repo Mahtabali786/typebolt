@@ -101,10 +101,7 @@ export function PracticeRunner({
           <p className="flex flex-wrap items-center gap-2 text-xs text-fg-muted">
             Focus:
             {drill.drill.focusKeys.map((key) => (
-              <kbd
-                key={key}
-                className="rounded border border-border px-1.5 py-0.5 font-mono text-fg"
-              >
+              <kbd key={key} className="rounded border border-border px-1.5 py-0.5 text-fg">
                 {key}
               </kbd>
             ))}

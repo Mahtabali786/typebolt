@@ -382,7 +382,7 @@ export async function submitTest(
   };
 
   // Achievements count verified runs only.
-  const achievements = verified
+  const awarded = verified
     ? await awardForTest(
         auth.userId,
         {
@@ -394,12 +394,14 @@ export async function submitTest(
           isPersonalBest: isNew,
         },
         now,
+        { challenge: challengePassed, lesson: lesson?.passed === true },
       )
-    : [];
+    : null;
 
   return {
     attemptId,
-    achievements,
+    achievements: awarded?.unlocked ?? [],
+    progression: awarded?.xp ?? null,
     result: {
       wpm: result.wpm,
       rawWpm: result.rawWpm,

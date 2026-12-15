@@ -157,7 +157,7 @@ export function KeyMissChart({
                 aria-label={`Drill ${key.key.toUpperCase()}: ${miss.toFixed(1)}% missed over ${String(key.presses)} presses`}
                 className="group grid w-full grid-cols-[2rem_1fr_3.5rem] items-center gap-3 rounded-lg px-1.5 py-1.5 text-start transition hover:bg-surface-muted disabled:opacity-60"
               >
-                <kbd className="flex size-8 items-center justify-center rounded-md border border-border bg-surface font-mono text-sm font-semibold uppercase group-hover:border-accent group-hover:text-accent">
+                <kbd className="flex size-8 items-center justify-center rounded-md border border-border bg-surface text-sm font-semibold uppercase group-hover:border-accent group-hover:text-accent">
                   {key.key}
                 </kbd>
                 <span className="relative h-2.5">
@@ -430,7 +430,7 @@ export function BeforeAfterChart({
               className="grid grid-cols-[2rem_1fr_5.5rem] items-center gap-3 text-sm"
               aria-label={`${key.key.toUpperCase()}: ${key.before === null ? "no data" : `${key.before.toFixed(1)}%`} before, ${key.after === null ? "no data" : `${key.after.toFixed(1)}%`} since`}
             >
-              <kbd className="flex size-8 items-center justify-center rounded-md border border-border font-mono font-semibold uppercase">
+              <kbd className="flex size-8 items-center justify-center rounded-md border border-border font-semibold uppercase">
                 {key.key}
               </kbd>
               <span className="relative h-3" aria-hidden="true">

@@ -32,7 +32,7 @@ const FINGER_LABEL = ["pinky", "ring", "middle", "index", "index", "middle", "ri
  * Soft tints per finger (finger colours option), the same on every theme: dark labels on
  * pastel keys, mixed into the theme's surface so they sit well on dark themes too.
  */
-const FINGER_TINT: Record<Finger, string> = {
+export const FINGER_TINT: Record<Finger, string> = {
   "left-pinky": "#f4c0d1",
   "left-ring": "#f5c4b3",
   "left-middle": "#fac775",
@@ -164,6 +164,8 @@ export interface GridBoardProps {
    * result's keyboard opens a drill for the key.
    */
   onKeySelect?: ((char: string) => void) | undefined;
+  /** "large": the Typing Academy's teaching keyboard, sized to fill its column, phones too. */
+  size?: "default" | "large";
   className?: string;
 }
 
@@ -185,6 +187,7 @@ export const GridBoard = memo(function GridBoard({
   motion = null,
   keyPress = false,
   onKeySelect,
+  size = "default",
   className,
 }: GridBoardProps) {
   const board = useRef<HTMLDivElement>(null);
@@ -253,7 +256,10 @@ export const GridBoard = memo(function GridBoard({
   return (
     <div
       className={cx(
-        "flex flex-col items-center gap-3 [--u:1.6rem] sm:[--u:2.05rem] lg:[--u:2.3rem]",
+        "flex flex-col items-center gap-3",
+        size === "large"
+          ? "[--u:1.18rem] min-[400px]:[--u:1.38rem] sm:[--u:2.15rem] lg:[--u:2.6rem]"
+          : "[--u:1.6rem] sm:[--u:2.05rem] lg:[--u:2.3rem]",
         className,
       )}
     >
@@ -310,7 +316,7 @@ export const GridBoard = memo(function GridBoard({
             {target && nextChar ? (
               <>
                 Next:{" "}
-                <span className="font-mono font-semibold text-fg">
+                <span className="font-semibold text-fg">
                   {nextChar === " " ? "space" : nextChar}
                 </span>{" "}
                 with your {fingerName(target.finger)}
@@ -421,7 +427,7 @@ function NumpadBoard({
           <span
             key={key.label}
             className={cx(
-              "flex min-h-(--key) min-w-(--key) items-center justify-center rounded-md font-mono text-xs",
+              "flex min-h-(--key) min-w-(--key) items-center justify-center rounded-md text-xs",
               key === target ? "bg-accent text-accent-fg" : "bg-surface-muted text-fg-muted",
               key.label === "5" && "underline decoration-2 underline-offset-4",
             )}
@@ -438,8 +444,8 @@ function NumpadBoard({
         <p className="h-5 text-sm text-fg-muted" aria-live="polite">
           {target && (
             <>
-              Next: <span className="font-mono font-semibold text-fg">{target.label}</span> with
-              your {fingerName(target.finger)}
+              Next: <span className="font-semibold text-fg">{target.label}</span> with your{" "}
+              {fingerName(target.finger)}
               {target.finger === "thumb" ? "" : " finger"}
             </>
           )}

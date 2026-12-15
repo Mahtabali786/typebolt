@@ -73,7 +73,7 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
           <div className="flex -rotate-45 flex-col items-start gap-[clamp(1rem,1.6vw,1.6rem)] select-none">
             <BrandLockup className="text-[clamp(3.5rem,7vw,7.5rem)] leading-none drop-shadow-sm" />
             {/* A quote being typed, set along the same diagonal under the wordmark. */}
-            <TypingQuote className="ms-[0.4em] font-mono text-[clamp(0.85rem,1.2vw,1.15rem)] tracking-wide whitespace-nowrap" />
+            <TypingQuote className="ms-[0.4em] text-[clamp(0.85rem,1.2vw,1.15rem)] tracking-wide whitespace-nowrap" />
           </div>
         </div>
 
@@ -83,7 +83,7 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
             Your account keeps every test, streak and rating in one place.
           </p>
           {/* Three quiet facts in place of decoration. */}
-          <p className="mt-5 flex items-center justify-center gap-3 font-mono text-xs text-fg-subtle">
+          <p className="mt-5 flex items-center justify-center gap-3 text-xs text-fg-subtle">
             <span>wpm</span>
             <span aria-hidden="true" className="size-1 rounded-full bg-fg-subtle/60" />
             <span>accuracy</span>

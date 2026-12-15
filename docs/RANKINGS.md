@@ -113,34 +113,75 @@ boards, and the existing `competition_ratings (season_id, rating)` for ratings. 
 larger scale the snapshot moves to Redis sorted sets or the existing
 `leaderboard_snapshots` tables, without changing the API.
 
-## 3. Achievements
+## 3. Achievements, rewards and progression
 
 The catalogue is code (`ACHIEVEMENT_CATALOGUE` in `@typinglab/shared`) and is copied into
-the `achievements` table by the seed and at server start. Each achievement has a rule and
-a target:
+the `achievements` table by the seed and at server start. Each entry has a rule, a target
+and its artwork: a **kind** (badge, trophy, medal, or the one crown), a **rarity** (common,
+uncommon, rare, epic, legendary, mythic), a trophy **metal** (bronze, silver, gold,
+platinum, diamond, legendary), a symbol and a short engraving. The web draws every reward
+from these in SVG (`features/achievements/components/reward-art.tsx`); no two look alike.
 
-| Group | Achievements |
+| Group | Rewards |
 | --- | --- |
-| Firsts | First steps (first test), Off the line (first race), New record (first personal best) |
-| Speed | Fifty, Seventy-five, Century (50/75/100 wpm in a test of 15 s or more), and one secret |
-| Accuracy | Sharp (95%), Precise (98%), Clean sheet (100%), each with a minimum of correct characters |
-| Consistency | Steady hands (80% for 30 s), Metronome (90% for 60 s) |
-| Streaks | Warming up, One week, Three weeks (3, 7, 21 days in a row) |
-| Volume | Hundred club (100 tests) |
-| Competition | First win, Ten wins, Podium ×5 |
+| Speed (trophies) | 30, 50, 75, 100, 125 wpm; 150 and 200 wpm are secret |
+| Accuracy (badges) | 95%, 98%, 100% (100+ characters), Flawless (100% over 300+) |
+| Consistency (badges) | 80% for 30 s, 90% and 95% for 60 s |
+| Daily practice (medals) | Streaks of 3, 7, 21, 30, 100 and 365 days |
+| Milestones | First test; 10 to 2,500 tests (trophies); 1 to 100 hours typed (badges) |
+| Personal records (medals) | First, 10 and 50 personal bests |
+| Challenges (medals) | First pass; 10 and 50 daily; 4 and 25 weekly challenges |
+| Competition | Races, wins and podiums (medals); rating 1200–2000 in any season (trophies) |
+| Academy (badges) | 1, 10 and 40 lessons completed |
+| Ranks (badges) | Reaching Intermediate, Advanced, Expert, Master, Grandmaster |
+| Ultimate | **The Keymaster**: Century, Clean sheet, Metronome, Hundred days, Thousand strong, Champion, Daily legend and Grandmaster |
 
 - **Only verified results count.** Flagged tests and unverified race results never
-  progress an achievement.
+  progress an achievement or earn XP.
 - **Streaks** count calendar days in the user's own time zone (their preference) with at
   least one verified test. A streak survives until a whole day is missed.
 - **A race win** needs at least one other player who placed; a podium needs three or more
   players.
 - **Unlocked once.** Progress is written with `INSERT … ON CONFLICT`. An achievement unlocks
-  with a conditional `UPDATE … WHERE unlocked_at IS NULL AND progress >= target`, and XP is
-  added only when that update changed a row. Repeating an event can never unlock twice or
-  award XP twice. Race achievements run once per race, after its results are stored.
-- Unlocks are returned with the test result, shown on the result screen, on
-  `/achievements` and on the public profile.
+  with a conditional `UPDATE … WHERE unlocked_at IS NULL AND progress >= target`, and its XP
+  is added only when that update changed a row. Challenge, lesson, rating, level and
+  collection rules *set* progress from fresh counts, so they can't drift.
+- **New counted achievements start from history.** When the server adds one at start-up,
+  progress is copied from an older achievement counting the same thing (time typed is
+  summed from verified results). The unlock and its XP come with the player's next event.
+
+### XP, levels and ranks
+
+`UserProfile.xp` is a running total; level, rank and unlocked collectibles are derived from
+it (`levelInfo`), never stored. XP comes from:
+
+- **Every verified test** (`testXp`): about 10 per minute typed (capped at 5 minutes),
+  ×1.5 at 98%+ accuracy, ×1.25 at 95%+, ×0.5 under 90%, up to +30% on a streak, +10 for a
+  personal best. Never less than 2.
+- **Every verified race** (`raceXp`): 8, +5 for a podium, +12 for a win.
+- **Achievements** (their `xpReward`) and **challenges** (their reward, first pass only).
+
+Six ranks of five levels each: Beginner, Intermediate, Advanced, Expert, Master and
+Grandmaster (I–V). Each level costs about 17% more XP than the last: Intermediate starts at
+695 XP, Grandmaster at 29,210 (a few months of steady daily practice).
+
+### Collectibles and the showcase
+
+Titles, avatar frames, emblem avatars and profile banners (`COSMETICS`) unlock at levels or
+with achievements. A player wears one of each and features up to six achievements on their
+profile; the choice is stored in `user_profiles.showcase` and checked against what's
+unlocked both when it is saved and when it is shown.
+
+### Where it shows
+
+- `/achievements` (open to guests as a preview): level, XP bar, next reward, the rank
+  ladder, the gallery by discipline with type and rarity filters, collectibles, and this
+  period's challenges.
+- After a test or race: the XP gained, the level bar and the new rewards; a level-up or a
+  rare-or-better reward also opens a short celebration.
+- Public profiles: banner, frame, avatar, title, rank insignia, featured rewards and every
+  unlocked reward's artwork.
+- API: `GET /achievements/progression`, `PUT /achievements/showcase` (signed in).
 
 ## 4. Social features
 

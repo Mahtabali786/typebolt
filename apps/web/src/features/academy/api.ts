@@ -2,6 +2,7 @@
 
 import {
   courseDetailSchema,
+  courseJournalSchema,
   courseSummarySchema,
   examAttemptItemSchema,
   examDetailSchema,
@@ -25,6 +26,7 @@ import { apiRequest } from "@/lib/api-client";
 export const academyKeys = {
   courses: [...analyticsRoot, "academy", "courses"] as const,
   course: (slug: string) => [...analyticsRoot, "academy", "course", slug] as const,
+  journal: (course: string) => [...analyticsRoot, "academy", "journal", course] as const,
   lesson: (course: string, lesson: string) =>
     [...analyticsRoot, "academy", "lesson", course, lesson] as const,
   exams: ["exams", "list"] as const,
@@ -74,6 +76,17 @@ export function useLesson(course: string, lesson: string) {
     enabled: ready,
     queryFn: ({ signal }) =>
       apiRequest(`/courses/${course}/lessons/${lesson}`, lessonDetailSchema, { signal }),
+    staleTime: PROGRESS_STALE_MS,
+  });
+}
+
+/** A signed-in learner's runs and mistyped keys in a course. */
+export function useCourseJournal(course: string, enabled: boolean) {
+  return useQuery({
+    queryKey: academyKeys.journal(course),
+    enabled,
+    queryFn: ({ signal }) =>
+      apiRequest(`/courses/${course}/journal`, courseJournalSchema, { signal }),
     staleTime: PROGRESS_STALE_MS,
   });
 }

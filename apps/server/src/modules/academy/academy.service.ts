@@ -1,11 +1,14 @@
 import { randomInt } from "node:crypto";
 
 import {
+  addToTally,
   buildExerciseSetup,
   languageCodeSchema,
   lessonExerciseConfigSchema,
   MAX_SEED,
   type CourseDetail,
+  type CourseJournal,
+  type KeyTally,
   type CoursesQuery,
   type CourseSummary,
   type LanguageCode,
@@ -15,6 +18,8 @@ import {
   type LessonSession,
   type LessonStatus,
 } from "@typinglab/shared";
+
+import { z } from "zod";
 
 import { logger } from "../../utils/logger.js";
 import { contentCache } from "../../utils/cache.js";
@@ -247,4 +252,43 @@ export async function startExercise(
   );
   await markLessonStarted(userId, lesson.id, now);
   return { ...issued, exercise: { id: exercise.id, title: exercise.title, targets } };
+}
+
+// --- Course journal -------------------------------------------------------------------------
+
+/** How many recent runs the journal covers. */
+const JOURNAL_RUNS = 200;
+
+const keyStatsSchema = z.record(
+  z.string(),
+  z.object({ presses: z.number(), errors: z.number() }).loose(),
+);
+
+/**
+ * A learner's practice history in a course and the keys they mistype, from their verified
+ * lesson runs: the web app turns it into progress charts, weak keys and milestones.
+ */
+export async function getCourseJournal(userId: string, courseSlug: string): Promise<CourseJournal> {
+  const course = await cachedCourse(courseSlug);
+  if (!course) throw HttpError.notFound("Course");
+  const rows = await academyRepository.courseRuns(userId, courseSlug, JOURNAL_RUNS);
+  let keys: KeyTally = {};
+  const runs = rows.flatMap((row) => {
+    const result = row.attempt.result;
+    const lesson = row.exercise.lesson?.slug;
+    if (!result || !lesson) return [];
+    const stats = keyStatsSchema.safeParse(result.keyStats);
+    if (stats.success) keys = addToTally(keys, stats.data);
+    return [
+      {
+        lesson,
+        stage: Math.max(0, (row.exercise.position ?? 1) - 1),
+        wpm: result.wpm,
+        accuracy: result.accuracy,
+        passed: row.passed === true,
+        at: result.createdAt.toISOString(),
+      },
+    ];
+  });
+  return { runs, keys };
 }

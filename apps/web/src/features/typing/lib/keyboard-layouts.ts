@@ -1,32 +1,14 @@
-import type { KeyboardLayout } from "@typinglab/shared";
+import { FINGER_COLUMNS, FINGERS, type Finger, type KeyboardLayout } from "@typinglab/shared";
 
 /**
  * Physical keyboard model for the Grid Board. Every layout uses the same physical grid
  * (number row 13 keys, top 13, home 11, bottom 10); only the printed characters differ.
- * Fingers follow standard touch-typing assignment by physical column.
+ * Fingers follow standard touch-typing assignment by physical column (`FINGER_COLUMNS` in
+ * the shared academy module, which the Typing Academy teaches from).
  */
 
-export type Finger =
-  | "left-pinky"
-  | "left-ring"
-  | "left-middle"
-  | "left-index"
-  | "right-index"
-  | "right-middle"
-  | "right-ring"
-  | "right-pinky"
-  | "thumb";
-
-export const FINGERS: readonly Finger[] = [
-  "left-pinky",
-  "left-ring",
-  "left-middle",
-  "left-index",
-  "right-index",
-  "right-middle",
-  "right-ring",
-  "right-pinky",
-];
+export type { Finger };
+export { FINGERS };
 
 interface LayoutRows {
   /** Unshifted characters per row (number, top, home, bottom). */
@@ -60,65 +42,6 @@ export const LAYOUT_ROWS: Record<KeyboardLayout, LayoutRows> = {
     shift: ["~!@#$%^&*()_+", "QWFPGJLUY:{}|", 'ARSTDHNEIO"', "ZXCVBKM<>?"],
   },
 };
-
-/** Finger per physical column, by row. */
-const FINGER_COLUMNS: readonly (readonly Finger[])[] = [
-  [
-    "left-pinky",
-    "left-pinky",
-    "left-ring",
-    "left-middle",
-    "left-index",
-    "left-index",
-    "right-index",
-    "right-index",
-    "right-middle",
-    "right-ring",
-    "right-pinky",
-    "right-pinky",
-    "right-pinky",
-  ],
-  [
-    "left-pinky",
-    "left-ring",
-    "left-middle",
-    "left-index",
-    "left-index",
-    "right-index",
-    "right-index",
-    "right-middle",
-    "right-ring",
-    "right-pinky",
-    "right-pinky",
-    "right-pinky",
-    "right-pinky",
-  ],
-  [
-    "left-pinky",
-    "left-ring",
-    "left-middle",
-    "left-index",
-    "left-index",
-    "right-index",
-    "right-index",
-    "right-middle",
-    "right-ring",
-    "right-pinky",
-    "right-pinky",
-  ],
-  [
-    "left-pinky",
-    "left-ring",
-    "left-middle",
-    "left-index",
-    "left-index",
-    "right-index",
-    "right-index",
-    "right-middle",
-    "right-ring",
-    "right-pinky",
-  ],
-];
 
 /** Home-row anchor keys (bumps on F and J): physical row 2, columns 3 and 6. */
 export const HOME_KEYS: readonly KeyPosition[] = [

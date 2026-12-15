@@ -17,7 +17,8 @@ export function proxy(request: NextRequest) {
   return NextResponse.redirect(login);
 }
 
-// Not /race or /practice: visitors may race and practise as guests (unsaved).
+// Not /race, /practice or /achievements: visitors may race and practise as guests (unsaved)
+// and browse the reward gallery as a preview.
 export const config = {
   matcher: [
     "/settings/:path*",
@@ -25,6 +26,5 @@ export const config = {
     "/exams/results/:path*",
     "/admin/:path*",
     "/friends/:path*",
-    "/achievements/:path*",
   ],
 };

@@ -2516,7 +2516,7 @@
   --color-bronze: var(--tl-bronze);
   --color-bronze-ink: var(--tl-bronze-ink);
 
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-nunito-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-jetbrains-mono), ui-monospace, monospace;
 
   --radius-card: 0.75rem;
@@ -2532,7 +2532,9 @@ html[data-theme-switching] *::after {
 @layer base {
   html {
     @apply bg-bg text-fg antialiased;
-    font-feature-settings: "cv11", "ss01";
+    /* A touch more air between lines and letters reads more calmly. */
+    line-height: 1.6;
+    letter-spacing: 0.005em;
   }
 
   ::selection {

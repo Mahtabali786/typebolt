@@ -23,4 +23,15 @@ export const achievementsRepository = {
       orderBy: ORDER,
     });
   },
+
+  profile(userId: string) {
+    return prisma.userProfile.findUnique({
+      where: { userId },
+      select: { xp: true, showcase: true },
+    });
+  },
+
+  saveShowcase(userId: string, showcase: object) {
+    return prisma.userProfile.update({ where: { userId }, data: { showcase } });
+  },
 };

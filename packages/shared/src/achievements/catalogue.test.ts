@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import {
   ACHIEVEMENT_CATALOGUE,
+  achievementTarget,
+  RARITIES,
+  TROPHY_TIERS,
+  ULTIMATE_REQUIREMENTS,
   currentStreak,
   progressFromRace,
   progressFromTest,
@@ -61,9 +65,10 @@ describe("achievement rules", () => {
   it("counts wins and podiums only in real contests", () => {
     const race = (place: number | null, placedPlayers: number, participants: number) =>
       codes(progressFromRace({ finished: true, place, placedPlayers, participants }));
-    expect(race(1, 2, 2)).toEqual(["FIRST_RACE", "FIRST_WIN", "WINS_10"]);
-    expect(race(1, 1, 2)).toEqual(["FIRST_RACE"]); // the only finisher didn't beat anyone
-    expect(race(3, 3, 3)).toEqual(["FIRST_RACE", "PODIUM_5"]);
+    expect(race(1, 2, 2)).toEqual(["FIRST_RACE", "RACES_50", "FIRST_WIN", "WINS_10", "WINS_50"]);
+    // The only finisher didn't beat anyone.
+    expect(race(1, 1, 2)).toEqual(["FIRST_RACE", "RACES_50"]);
+    expect(race(3, 3, 3)).toEqual(["FIRST_RACE", "RACES_50", "PODIUM_5", "PODIUM_50"]);
     expect(
       progressFromRace({ finished: false, place: null, placedPlayers: 2, participants: 2 }),
     ).toEqual([]);
@@ -75,5 +80,61 @@ describe("achievement rules", () => {
     expect(currentStreak(days, "2026-12-08")).toBe(3);
     expect(currentStreak(days, "2026-12-09")).toBe(0);
     expect(currentStreak(["2026-02-28", "2026-03-01"], "2026-03-01")).toBe(2);
+  });
+});
+
+describe("the reward catalogue", () => {
+  it("gives every reward distinct artwork", () => {
+    const looks = ACHIEVEMENT_CATALOGUE.map((entry) =>
+      [entry.kind, entry.tier ?? entry.rarity, entry.glyph, entry.mark ?? "", entry.group].join(
+        "|",
+      ),
+    );
+    expect(new Set(looks).size).toBe(looks.length);
+  });
+
+  it("has every rarity, every trophy metal and a single mythic crown", () => {
+    for (const rarity of RARITIES) {
+      expect(ACHIEVEMENT_CATALOGUE.some((entry) => entry.rarity === rarity)).toBe(true);
+    }
+    for (const tier of TROPHY_TIERS) {
+      expect(
+        ACHIEVEMENT_CATALOGUE.some((entry) => entry.kind === "trophy" && entry.tier === tier),
+      ).toBe(true);
+    }
+    expect(
+      ACHIEVEMENT_CATALOGUE.filter((entry) => entry.kind === "crown").map((e) => e.code),
+    ).toEqual(["KEYMASTER"]);
+  });
+
+  it("builds the ultimate reward from real achievements", () => {
+    const codes = new Set(ACHIEVEMENT_CATALOGUE.map((entry) => entry.code));
+    for (const code of ULTIMATE_REQUIREMENTS) expect(codes.has(code)).toBe(true);
+    expect(achievementTarget({ kind: "collection", codes: ULTIMATE_REQUIREMENTS })).toBe(
+      ULTIMATE_REQUIREMENTS.length,
+    );
+  });
+
+  it("puts something within a beginner's reach in every early group", () => {
+    for (const group of [
+      "speed",
+      "accuracy",
+      "daily",
+      "milestones",
+      "records",
+      "competition",
+      "academy",
+    ]) {
+      expect(
+        ACHIEVEMENT_CATALOGUE.some((entry) => entry.group === group && entry.rarity === "common"),
+      ).toBe(true);
+    }
+  });
+
+  it("counts practice time in seconds and personal bests one by one", () => {
+    const updates = progressFromTest(facts({ durationMs: 61_400, isPersonalBest: true }));
+    expect(updates).toContainEqual({ code: "TIME_1H", add: 61 });
+    expect(updates).toContainEqual({ code: "RECORDS_10", add: 1 });
+    expect(achievementTarget({ kind: "practiceMinutes", minutes: 60 })).toBe(3600);
   });
 });

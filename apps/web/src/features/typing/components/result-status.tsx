@@ -12,6 +12,7 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { EarnedRewards } from "@/features/achievements/components/reward-reveal";
 import { criteriaText, PERIOD_LABEL } from "@/features/challenges/lib/format";
 import { errorMessage } from "@/lib/api-client";
 
@@ -62,25 +63,6 @@ function PersonalBest({ submission }: { submission: SubmittedTest }) {
       <span className="font-semibold text-fg">{Math.round(previous.wpm)} wpm</span> at{" "}
       {previous.accuracy.toFixed(1)}% ({formatDate(previous.achievedAt)}) —{" "}
       {gap < 0.5 ? "you matched it" : `${gap.toFixed(1)} wpm to go`}.
-    </p>
-  );
-}
-
-/** Achievements this result unlocked. */
-function Unlocked({ achievements }: { achievements: SubmittedTest["achievements"] }) {
-  if (achievements.length === 0) return null;
-  return (
-    <p className="inline-flex flex-wrap items-center gap-2 text-sm">
-      <span className="text-fg-muted">Achievement unlocked:</span>
-      {achievements.map((achievement) => (
-        <Link
-          key={achievement.code}
-          href="/achievements"
-          className="rounded-full bg-warning/15 px-2.5 py-0.5 font-medium text-warning hover:underline"
-        >
-          {achievement.name}
-        </Link>
-      ))}
     </p>
   );
 }
@@ -225,10 +207,7 @@ function ShareButton({ attemptId }: { attemptId: string }) {
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm">
       <span className="text-success">{copied ? "Public link copied:" : "Public link:"}</span>
-      <Link
-        href={`/r/${attemptId}`}
-        className="font-mono text-xs text-accent underline underline-offset-4"
-      >
+      <Link href={`/r/${attemptId}`} className="text-xs text-accent underline underline-offset-4">
         /r/{attemptId.slice(0, 8)}…
       </Link>
       <Button
@@ -291,7 +270,11 @@ export function ResultStatus({ saving }: { saving: SavingState }) {
           ) : (
             <PersonalBest submission={saving.submission} />
           )}
-          <Unlocked achievements={saving.submission.achievements} />
+          <EarnedRewards
+            key={saving.submission.attemptId}
+            achievements={saving.submission.achievements}
+            progression={saving.submission.progression}
+          />
           {/* Drills and lessons are exercises, not results to show off. */}
           {saving.submission.integrity.status === "VERIFIED" &&
             !saving.submission.practice &&

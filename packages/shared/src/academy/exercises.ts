@@ -5,6 +5,7 @@ import { ENGLISH_DIFFICULT, ENGLISH_LONG } from "../content/english-extra.js";
 import { WORD_LISTS } from "../content/words.js";
 import { graphemes } from "../engine/graphemes.js";
 import { createSeededRandom } from "../random.js";
+import { courseStageText } from "./course-text.js";
 import { applyModifiers } from "../text/modifiers.js";
 import {
   CUSTOM_TEXT_MAX,
@@ -54,6 +55,13 @@ export const lessonExerciseConfigSchema = z.discriminatedUnion("source", [
   z.object({ source: z.literal("passage"), ...common }),
   /** A fixed text, e.g. "fff jjj fjf jfj". */
   z.object({ source: z.literal("text"), text: z.string().min(1).max(CUSTOM_TEXT_MAX), ...common }),
+  /** A practice stage of the touch-typing course (`course.ts`), generated from the seed. */
+  z.object({
+    source: z.literal("course"),
+    lesson: z.string().min(1).max(100),
+    stage: z.number().int().min(0).max(20),
+    ...common,
+  }),
   /** A built-in generator configured like the typing test (numeric keypad, code snippets). */
   z.object({
     source: z.literal("setup"),
@@ -165,6 +173,9 @@ export function buildExerciseSetup(
       break;
     case "text":
       text = config.text;
+      break;
+    case "course":
+      text = courseStageText(config.lesson, config.stage, seed);
       break;
   }
 

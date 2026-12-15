@@ -384,7 +384,7 @@ export function ContestView({ code }: { code: string }) {
         <div className="flex flex-col items-end gap-2">
           <div className="text-end" aria-live="off">
             <p className="text-xs text-fg-muted">{over ? "Ended" : "Ends in"}</p>
-            <p className="font-mono text-2xl font-semibold tabular-nums">
+            <p className="text-2xl font-semibold tabular-nums">
               {over
                 ? new Date(data.endsAt).toLocaleString(undefined, {
                     dateStyle: "medium",

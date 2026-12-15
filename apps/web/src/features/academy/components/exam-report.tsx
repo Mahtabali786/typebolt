@@ -167,7 +167,7 @@ export function ExamReport({ attemptId }: { attemptId: string }) {
             <ul className="flex flex-wrap gap-2">
               {data.weakestKeys.map((key) => (
                 <li key={key.key} className="rounded-lg border border-border px-3 py-2 text-sm">
-                  <kbd className="font-mono font-semibold">{key.key}</kbd>{" "}
+                  <kbd className="font-semibold">{key.key}</kbd>{" "}
                   <span className="text-fg-muted">
                     {key.errors}/{key.presses}
                   </span>

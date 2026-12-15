@@ -130,6 +130,32 @@ export const academyRepository = {
     });
   },
 
+  /** The user's verified, completed lesson runs in a course, newest first. */
+  courseRuns(userId: string, courseSlug: string, take: number) {
+    return prisma.exerciseAttempt.findMany({
+      where: {
+        exercise: { lesson: { course: { slug: courseSlug } } },
+        attempt: {
+          userId,
+          status: "COMPLETED",
+          integrityStatus: "VERIFIED",
+          result: { isNot: null },
+        },
+      },
+      orderBy: { attempt: { startedAt: "desc" } },
+      take,
+      select: {
+        passed: true,
+        exercise: { select: { position: true, lesson: { select: { slug: true } } } },
+        attempt: {
+          select: {
+            result: { select: { wpm: true, accuracy: true, keyStats: true, createdAt: true } },
+          },
+        },
+      },
+    });
+  },
+
   findWordSetWords(slug: string) {
     return prisma.wordSet.findFirst({ where: { slug, isActive: true }, select: { words: true } });
   },

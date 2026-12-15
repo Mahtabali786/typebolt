@@ -517,10 +517,10 @@ export function TypingTest({
         )}
 
         <p className="hidden text-center text-xs text-fg-muted transition-opacity md:block typing:opacity-0">
-          <kbd className="rounded border border-border px-1 font-mono">tab</kbd> new test ·{" "}
-          <kbd className="rounded border border-border px-1 font-mono">shift</kbd>+
-          <kbd className="rounded border border-border px-1 font-mono">tab</kbd> retry ·{" "}
-          <kbd className="rounded border border-border px-1 font-mono">esc</kbd> settings
+          <kbd className="rounded border border-border px-1">tab</kbd> new test ·{" "}
+          <kbd className="rounded border border-border px-1">shift</kbd>+
+          <kbd className="rounded border border-border px-1">tab</kbd> retry ·{" "}
+          <kbd className="rounded border border-border px-1">esc</kbd> settings
         </p>
       </div>
 

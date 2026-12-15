@@ -132,7 +132,7 @@ export function FocusPlan({
           <ul className="flex shrink-0 flex-wrap gap-2" aria-label="Keys in focus">
             {keys.map((key) => (
               <li key={key}>
-                <kbd className="flex size-11 items-center justify-center rounded-lg border border-b-4 border-accent/40 bg-surface font-mono text-lg font-semibold text-accent uppercase shadow-sm">
+                <kbd className="flex size-11 items-center justify-center rounded-lg border border-b-4 border-accent/40 bg-surface text-lg font-semibold text-accent uppercase shadow-sm">
                   {key}
                 </kbd>
               </li>

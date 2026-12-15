@@ -256,14 +256,12 @@ export function ResultView({
         <div className="flex flex-wrap justify-center gap-2">
           <Button onClick={onNext}>
             {nextLabel}{" "}
-            <kbd className="rounded border border-accent-fg/30 px-1 font-mono text-[11px]">tab</kbd>
+            <kbd className="rounded border border-accent-fg/30 px-1 text-[11px]">tab</kbd>
           </Button>
           {onRetry && (
             <Button variant="secondary" onClick={onRetry}>
               Retry same text{" "}
-              <kbd className="rounded border border-border px-1 font-mono text-[11px]">
-                shift tab
-              </kbd>
+              <kbd className="rounded border border-border px-1 text-[11px]">shift tab</kbd>
             </Button>
           )}
           <Button variant="ghost" onClick={() => void share()}>
@@ -385,7 +383,7 @@ function KeyList({
 /** A key in the lists: opens a drill for it, where there is one. */
 function KeyChip({ char, tone }: { char: string; tone: "error" | "accent" }) {
   const className = cx(
-    "flex size-8 items-center justify-center rounded-md border font-mono font-semibold uppercase",
+    "flex size-8 items-center justify-center rounded-md border font-semibold uppercase",
     tone === "error"
       ? "border-error/40 bg-error/10 text-error"
       : "border-accent/40 bg-accent-soft text-accent",

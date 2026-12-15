@@ -61,10 +61,11 @@ export function slowest(
 export function aggregateMistakes(
   mistakes: readonly { expected: string; typed: string }[],
   limit = 10,
-): Pick<AnalyticsErrors, "analysed" | "kinds" | "substitutions" | "words"> {
+): Pick<AnalyticsErrors, "analysed" | "kinds" | "substitutions" | "words" | "wordPatterns"> {
   const kinds = new Map<ErrorKind, number>(ERROR_KINDS.map((kind) => [kind, 0]));
   const substitutions = new Map<string, { expected: string; typed: string; count: number }>();
   const words = new Map<string, number>();
+  const patterns = new Map<string, { expected: string; typed: string; count: number }>();
 
   for (const mistake of mistakes) {
     const analysis = classifyWordError(mistake.expected, mistake.typed);
@@ -77,6 +78,13 @@ export function aggregateMistakes(
     }
     const word = mistake.expected.toLowerCase();
     words.set(word, (words.get(word) ?? 0) + 1);
+    const typed = mistake.typed.toLowerCase();
+    if (typed && typed !== word) {
+      const id = `${word}\u0000${typed}`;
+      const entry = patterns.get(id) ?? { expected: word, typed, count: 0 };
+      entry.count++;
+      patterns.set(id, entry);
+    }
   }
 
   return {
@@ -86,6 +94,9 @@ export function aggregateMistakes(
     words: [...words]
       .map(([word, count]) => ({ word, count }))
       .sort((a, b) => b.count - a.count || a.word.localeCompare(b.word))
+      .slice(0, limit),
+    wordPatterns: [...patterns.values()]
+      .sort((a, b) => b.count - a.count || a.expected.localeCompare(b.expected))
       .slice(0, limit),
   };
 }

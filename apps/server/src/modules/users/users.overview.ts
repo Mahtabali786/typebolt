@@ -1,5 +1,8 @@
 import {
+  levelInfo,
+  parseShowcase,
   ratingTier,
+  sanitizeShowcase,
   type PaginationQuery,
   type ProfileOverview,
   type ProfileRace,
@@ -82,6 +85,11 @@ export async function profileOverview(
             },
           ]
         : [],
+    ),
+    showcase: sanitizeShowcase(
+      parseShowcase(user.profile.showcase),
+      levelInfo(user.profile.xp).level,
+      new Set(achievements.flatMap((row) => (row.unlockedAt ? [row.achievement.code] : []))),
     ),
     sharedResults: shared.flatMap((result) =>
       result.sharedAt

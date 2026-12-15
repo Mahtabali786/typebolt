@@ -1,0 +1,448 @@
+/*
+ * Achievements, rewards and progression: reward artwork states, frames, banners, the XP
+ * bar and the unlock celebration. Colours come from the artwork itself (--rw-glow) and the
+ * theme tokens, so every theme keeps its own look.
+ */
+
+/* --- Reward artwork --------------------------------------------------------------------- */
+
+.rw-art {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.rw-art > svg {
+  position: relative;
+  z-index: 1;
+  overflow: visible;
+  filter: drop-shadow(0 4px 10px color-mix(in srgb, var(--rw-glow) 45%, transparent));
+  transition:
+    filter 0.3s ease,
+    transform 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.3);
+}
+.rw-locked > svg {
+  filter: grayscale(1) brightness(0.72) contrast(0.9);
+  opacity: 0.42;
+}
+.dark .rw-locked > svg {
+  filter: grayscale(1) brightness(0.55);
+  opacity: 0.5;
+}
+.rw-lock {
+  position: absolute;
+  z-index: 2;
+  right: 6%;
+  bottom: 6%;
+  width: 26%;
+  height: 26%;
+  padding: 4%;
+  border-radius: 999px;
+  color: var(--tl-fg-muted);
+  background: var(--tl-surface);
+  box-shadow: 0 0 0 1px var(--tl-border);
+}
+.rw-shine {
+  animation: rw-shine 5.5s ease-in-out infinite;
+  animation-delay: var(--rw-delay, 0s);
+}
+@keyframes rw-shine {
+  0%,
+  62% {
+    transform: skewX(-18deg) translateX(0);
+  }
+  100% {
+    transform: skewX(-18deg) translateX(240px);
+  }
+}
+
+/* Legendary and mythic rewards: slow turning light behind them. */
+.rw-rays {
+  position: absolute;
+  inset: -22%;
+  z-index: 0;
+  border-radius: 999px;
+  background: repeating-conic-gradient(
+    from 0deg,
+    color-mix(in srgb, var(--rw-glow) 55%, transparent) 0deg 9deg,
+    transparent 9deg 30deg
+  );
+  mask-image: radial-gradient(circle, black 18%, transparent 68%);
+  animation: rw-spin 16s linear infinite;
+  opacity: 0.75;
+}
+.rw-art[data-rarity="mythic"]:not(.rw-locked) > svg {
+  animation: rw-mythic 6s ease-in-out infinite;
+}
+@keyframes rw-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes rw-mythic {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 10px color-mix(in srgb, var(--rw-glow) 70%, transparent))
+      hue-rotate(0deg);
+  }
+  50% {
+    filter: drop-shadow(0 0 18px color-mix(in srgb, var(--rw-glow) 85%, transparent))
+      hue-rotate(28deg);
+  }
+}
+
+/* --- Gallery cards ---------------------------------------------------------------------- */
+
+.rw-card {
+  transition:
+    transform 0.25s cubic-bezier(0.2, 0.9, 0.3, 1.2),
+    border-color 0.2s ease,
+    box-shadow 0.25s ease;
+}
+.rw-card:hover,
+.rw-card:focus-visible {
+  transform: translateY(-3px);
+}
+.rw-card[data-unlocked]:hover {
+  box-shadow: 0 10px 30px -12px color-mix(in srgb, var(--rw-glow) 70%, transparent);
+  border-color: color-mix(in srgb, var(--rw-glow) 55%, var(--tl-border));
+}
+.rw-card:hover .rw-art > svg {
+  transform: scale(1.06) rotate(-2deg);
+}
+.rw-card[data-unlocked] {
+  background:
+    radial-gradient(
+      120% 70% at 50% 0%,
+      color-mix(in srgb, var(--rw-glow) 14%, transparent),
+      transparent 70%
+    ),
+    var(--tl-surface);
+}
+.rw-new {
+  animation: rw-pulse 2s ease-in-out infinite;
+}
+@keyframes rw-pulse {
+  50% {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--tl-accent) 25%, transparent);
+  }
+}
+
+/* --- XP bar ----------------------------------------------------------------------------- */
+
+.rw-xp {
+  position: relative;
+  height: 0.75rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--tl-surface-muted);
+  box-shadow: inset 0 0 0 1px var(--tl-border);
+}
+.rw-xp > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background: linear-gradient(
+    90deg,
+    var(--tl-accent),
+    color-mix(in srgb, var(--tl-accent) 55%, #ff9bd2)
+  );
+  transition: width 1.1s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.rw-xp > span::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.45), transparent);
+  animation: rw-sweep 2.6s ease-in-out infinite;
+}
+@keyframes rw-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+/* --- Frames ----------------------------------------------------------------------------- */
+
+.rw-frame {
+  background: var(--tl-border);
+}
+.rw-frame[data-frame="bronze"] {
+  background: conic-gradient(#7a4219, #f3b98a, #c27a3e, #7a4219, #f3b98a, #7a4219);
+}
+.rw-frame[data-frame="silver"] {
+  background: conic-gradient(#6c7480, #f7f9fb, #b9c0ca, #6c7480, #f7f9fb, #6c7480);
+}
+.rw-frame[data-frame="gold"] {
+  background: conic-gradient(#9a6a0a, #fff1b8, #f0bd3c, #9a6a0a, #fff1b8, #9a6a0a);
+  box-shadow: 0 0 18px -4px #f5c84a;
+}
+.rw-frame[data-frame="platinum"] {
+  background: conic-gradient(#3f8590, #eafffd, #9adbd8, #3f8590, #eafffd, #3f8590);
+  box-shadow: 0 0 22px -4px #9fe3e0;
+}
+.rw-frame[data-frame="prism"],
+.rw-frame[data-frame="crown"] {
+  background: conic-gradient(#ff4f9a, #f2a33a, #f6e05e, #3fb27f, #3d8bfd, #a45cf0, #ff4f9a);
+  box-shadow: 0 0 26px -4px #ff5fa8;
+  animation: rw-hue 6s linear infinite;
+}
+.rw-frame[data-frame="ember"] {
+  background: conic-gradient(#8f1a00, #ff7a1a, #ffd166, #ff3d00, #8f1a00, #ff7a1a, #8f1a00);
+  box-shadow: 0 0 24px -4px #ff7a1a;
+  animation: rw-flicker 2.4s ease-in-out infinite;
+}
+.rw-frame[data-frame="aurora"] {
+  background: conic-gradient(#3fb27f, #41d1c6, #3d8bfd, #a45cf0, #41d1c6, #3fb27f);
+  box-shadow: 0 0 24px -4px #41d1c6;
+  animation: rw-hue 9s linear infinite;
+}
+@keyframes rw-hue {
+  to {
+    filter: hue-rotate(360deg);
+  }
+}
+@keyframes rw-flicker {
+  50% {
+    box-shadow: 0 0 34px -2px #ff9a3c;
+  }
+}
+
+/* --- Banners ---------------------------------------------------------------------------- */
+
+.rw-banner {
+  background: var(--tl-surface);
+}
+.rw-banner::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0.9;
+  pointer-events: none;
+}
+.rw-banner[data-banner="dawn"]::before {
+  background:
+    radial-gradient(
+      60% 120% at 0% 0%,
+      color-mix(in srgb, var(--tl-accent) 20%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      50% 120% at 100% 100%,
+      color-mix(in srgb, #ff9bd2 18%, transparent),
+      transparent 70%
+    );
+}
+.rw-banner[data-banner="circuit"]::before {
+  background:
+    linear-gradient(
+        90deg,
+        color-mix(in srgb, var(--tl-accent) 12%, transparent) 1px,
+        transparent 1px
+      )
+      0 0 / 22px 22px,
+    linear-gradient(color-mix(in srgb, var(--tl-accent) 12%, transparent) 1px, transparent 1px) 0
+      0 / 22px 22px,
+    radial-gradient(
+      70% 120% at 100% 0%,
+      color-mix(in srgb, #3fb27f 22%, transparent),
+      transparent 70%
+    );
+}
+.rw-banner[data-banner="tide"]::before {
+  background:
+    radial-gradient(
+      120% 60% at 50% 120%,
+      color-mix(in srgb, #3d8bfd 30%, transparent),
+      transparent 70%
+    ),
+    repeating-radial-gradient(
+      circle at 50% 140%,
+      transparent 0 18px,
+      color-mix(in srgb, #41d1c6 10%, transparent) 18px 20px
+    );
+}
+.rw-banner[data-banner="ember"]::before {
+  background:
+    radial-gradient(
+      80% 140% at 10% 120%,
+      color-mix(in srgb, #ff7a1a 34%, transparent),
+      transparent 65%
+    ),
+    radial-gradient(
+      60% 120% at 90% 130%,
+      color-mix(in srgb, #ff3d00 26%, transparent),
+      transparent 70%
+    );
+}
+.rw-banner[data-banner="nebula"]::before {
+  background:
+    radial-gradient(
+      40% 80% at 20% 30%,
+      color-mix(in srgb, #a45cf0 32%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      40% 90% at 80% 70%,
+      color-mix(in srgb, #3d8bfd 28%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(1px 1px at 30% 60%, #fff 50%, transparent 51%) 0 0 / 60px 60px,
+    radial-gradient(1px 1px at 70% 20%, #fff 50%, transparent 51%) 0 0 / 90px 90px;
+}
+.rw-banner[data-banner="aurora"]::before {
+  background: linear-gradient(
+    115deg,
+    transparent 10%,
+    color-mix(in srgb, #3fb27f 30%, transparent) 30%,
+    transparent 45%,
+    color-mix(in srgb, #41d1c6 28%, transparent) 60%,
+    transparent 75%,
+    color-mix(in srgb, #a45cf0 26%, transparent) 90%
+  );
+  background-size: 200% 100%;
+  animation: rw-drift 14s ease-in-out infinite alternate;
+}
+.rw-banner[data-banner="gilded"]::before {
+  background:
+    radial-gradient(
+      70% 140% at 50% -20%,
+      color-mix(in srgb, #f5c84a 40%, transparent),
+      transparent 70%
+    ),
+    repeating-linear-gradient(
+      135deg,
+      color-mix(in srgb, #f5c84a 10%, transparent) 0 2px,
+      transparent 2px 14px
+    );
+}
+@keyframes rw-drift {
+  to {
+    background-position: 100% 0;
+  }
+}
+
+/* --- The unlock celebration ------------------------------------------------------------- */
+
+.rw-reveal {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: color-mix(in srgb, var(--tl-bg) 72%, transparent);
+  backdrop-filter: blur(6px);
+  animation: rw-fade 0.3s ease both;
+}
+.rw-reveal-card {
+  position: relative;
+  width: min(26rem, 100%);
+  animation: rw-rise 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.25) both;
+}
+.rw-reveal-art {
+  animation: rw-pop 0.9s cubic-bezier(0.2, 1.2, 0.3, 1) both 0.15s;
+}
+.rw-ring {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: 10rem;
+  height: 10rem;
+  margin: -5rem 0 0 -5rem;
+  border-radius: 999px;
+  border: 3px solid var(--rw-glow);
+  animation: rw-ring 1.1s ease-out both 0.2s;
+  pointer-events: none;
+}
+.rw-particle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: var(--s, 8px);
+  height: var(--s, 8px);
+  margin: calc(var(--s, 8px) / -2) 0 0 calc(var(--s, 8px) / -2);
+  border-radius: var(--r, 999px);
+  background: var(--c);
+  opacity: 0;
+  animation: rw-burst var(--t, 1.2s) cubic-bezier(0.15, 0.7, 0.3, 1) both var(--d, 0.2s);
+  pointer-events: none;
+}
+@keyframes rw-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes rw-rise {
+  from {
+    opacity: 0;
+    transform: translateY(24px) scale(0.96);
+  }
+}
+@keyframes rw-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.2) rotate(-25deg);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(1.18) rotate(6deg);
+  }
+  100% {
+    transform: scale(1) rotate(0);
+  }
+}
+@keyframes rw-ring {
+  0% {
+    opacity: 0.9;
+    transform: scale(0.3);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.2);
+  }
+}
+@keyframes rw-burst {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0) scale(1) rotate(0);
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--x), var(--y)) scale(0.3) rotate(var(--spin, 180deg));
+  }
+}
+
+/* A row of rewards on a result: each pops in after the last. */
+.rw-chip {
+  animation: rw-rise 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.25) both;
+  animation-delay: var(--rw-delay, 0s);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rw-shine,
+  .rw-rays,
+  .rw-xp > span::after,
+  .rw-particle,
+  .rw-ring,
+  .rw-frame,
+  .rw-banner::before,
+  .rw-new {
+    animation: none !important;
+  }
+  .rw-art > svg,
+  .rw-reveal-art,
+  .rw-reveal-card,
+  .rw-chip {
+    animation: none !important;
+  }
+  .rw-particle,
+  .rw-ring {
+    display: none;
+  }
+}

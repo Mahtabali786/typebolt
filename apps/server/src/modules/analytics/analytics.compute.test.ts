@@ -41,6 +41,17 @@ describe("key analytics", () => {
 });
 
 describe("aggregateMistakes", () => {
+  it("collects repeated whole-word mistakes as patterns", () => {
+    const result = aggregateMistakes([
+      { expected: "the", typed: "teh" },
+      { expected: "The", typed: "teh" },
+      { expected: "cat", typed: "cot" },
+      { expected: "and", typed: "" },
+    ]);
+    expect(result.wordPatterns[0]).toEqual({ expected: "the", typed: "teh", count: 2 });
+    expect(result.wordPatterns).toHaveLength(2);
+  });
+
   it("counts kinds, substitutions and problem words", () => {
     const result = aggregateMistakes([
       { expected: "the", typed: "teh" },

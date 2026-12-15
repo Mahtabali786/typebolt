@@ -818,7 +818,7 @@ export function CelebrationCanvas({ place, enabled }: { place: number | null; en
           onClick={skipCelebration}
           className="fixed right-4 bottom-4 z-[51] rounded-full border border-border bg-surface/85 px-3 py-1.5 text-xs font-medium text-fg-muted shadow-lg backdrop-blur hover:text-fg sm:right-6 sm:bottom-6"
         >
-          Skip animation <kbd className="ms-1 font-mono text-[10px] opacity-70">Esc</kbd>
+          Skip animation <kbd className="ms-1 text-[10px] opacity-70">Esc</kbd>
         </button>
       )}
     </>

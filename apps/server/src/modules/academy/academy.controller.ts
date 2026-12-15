@@ -6,7 +6,13 @@ import {
 } from "@typinglab/shared";
 
 import { handle } from "../../utils/http/handler.js";
-import { getCourse, getLesson, listCourses, startExercise } from "./academy.service.js";
+import {
+  getCourse,
+  getCourseJournal,
+  getLesson,
+  listCourses,
+  startExercise,
+} from "./academy.service.js";
 
 export const academyController = {
   listCourses: handle({ query: coursesQuerySchema, auth: "optional" }, ({ query, auth }) =>
@@ -17,6 +23,9 @@ export const academyController = {
   ),
   getLesson: handle({ params: lessonParamsSchema, auth: "optional" }, ({ params, auth }) =>
     getLesson(params.slug, params.lesson, auth?.userId),
+  ),
+  getJournal: handle({ params: courseParamsSchema, auth: "required" }, ({ params, auth }) =>
+    getCourseJournal(auth.userId, params.slug),
   ),
   startExercise: handle(
     { params: exerciseParamsSchema, auth: "required", status: 201 },

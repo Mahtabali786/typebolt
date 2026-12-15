@@ -1,12 +1,13 @@
 "use client";
 
-import type { CourseSummary } from "@typinglab/shared";
+import { COURSE_SLUG, type CourseSummary } from "@typinglab/shared";
 import Link from "next/link";
 
 import { Spinner } from "@/components/ui/spinner";
 import { errorMessage } from "@/lib/api-client";
 
 import { useCourses } from "../api";
+import { CourseHome } from "../course/components/course-map";
 import { CATEGORY_LABELS, isLevelCourse, LEVEL_LABELS, LEVELS } from "../lib/format";
 
 function ProgressBar({ completed, total }: { completed: number; total: number }) {
@@ -79,28 +80,32 @@ export function CourseCatalog() {
     );
   }
 
+  // The touch-typing course has its own section; other level courses (added by admins) follow.
   const levels = courses.data
-    .filter((course) => isLevelCourse(course.category))
+    .filter((course) => isLevelCourse(course.category) && course.slug !== COURSE_SLUG)
     .sort((a, b) => LEVELS.indexOf(a.level) - LEVELS.indexOf(b.level));
   const specialised = courses.data.filter((course) => !isLevelCourse(course.category));
 
   return (
     <div className="flex flex-col gap-10">
-      <section aria-labelledby="levels-heading" className="flex flex-col gap-4">
-        <div>
-          <h2 id="levels-heading" className="text-lg font-semibold">
-            Learning path
-          </h2>
-          <p className="text-sm text-fg-muted">
-            Beginner, intermediate and advanced courses. Each lesson unlocks the next.
-          </p>
-        </div>
-        <div className="grid gap-4 md:grid-cols-3">
-          {levels.map((course) => (
-            <CourseCard key={course.id} course={course} />
-          ))}
-        </div>
-      </section>
+      <CourseHome />
+      {levels.length > 0 && (
+        <section aria-labelledby="levels-heading" className="flex flex-col gap-4">
+          <div>
+            <h2 id="levels-heading" className="text-lg font-semibold">
+              More courses
+            </h2>
+            <p className="text-sm text-fg-muted">
+              Further structured courses. Each lesson unlocks the next.
+            </p>
+          </div>
+          <div className="grid gap-4 md:grid-cols-3">
+            {levels.map((course) => (
+              <CourseCard key={course.id} course={course} />
+            ))}
+          </div>
+        </section>
+      )}
       {specialised.length > 0 && (
         <section aria-labelledby="specialised-heading" className="flex flex-col gap-4">
           <div>

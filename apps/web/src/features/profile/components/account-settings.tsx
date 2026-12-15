@@ -187,7 +187,7 @@ export function AccountSettings() {
               </SettingRow>
             )}
             <SettingRow label="Username" description="Your public handle.">
-              <span className="font-mono text-sm">@{me.data.username}</span>
+              <span className="text-sm">@{me.data.username}</span>
             </SettingRow>
           </SettingsSection>
           {me.data.hasPassword && (

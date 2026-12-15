@@ -125,6 +125,9 @@ model UserProfile {
   visibility  ProfileVisibility @default(PUBLIC)
   /// Running XP total; level is derived from it. See docs/DATABASE.md §9.
   xp          Int               @default(0)
+  /// Chosen title, frame, avatar, banner and featured achievements (validated on write and
+  /// again on read against what is unlocked). See docs/RANKINGS.md §3.
+  showcase    Json?
   createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt   DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
 

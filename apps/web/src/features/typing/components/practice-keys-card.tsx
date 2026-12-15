@@ -48,7 +48,7 @@ export function PracticeKeysCard({
             >
               <kbd
                 className={cx(
-                  "flex size-7 items-center justify-center rounded-md border font-mono text-sm font-semibold uppercase",
+                  "flex size-7 items-center justify-center rounded-md border text-sm font-semibold uppercase",
                   key.reason === "errors"
                     ? "border-error/40 bg-error/10 text-error"
                     : "border-accent/40 bg-accent-soft text-accent",

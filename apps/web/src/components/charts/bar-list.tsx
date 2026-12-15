@@ -41,9 +41,7 @@ export function BarList({
           className="grid grid-cols-[minmax(3rem,auto)_1fr_auto] items-center gap-3 text-sm"
           title={item.hint}
         >
-          <span className={cx("truncate", monoLabels && "font-mono font-semibold")}>
-            {item.label}
-          </span>
+          <span className={cx("truncate", monoLabels && "font-semibold")}>{item.label}</span>
           <span className="h-1.5 overflow-hidden rounded-full bg-surface-muted" aria-hidden="true">
             <span
               className={cx("block h-full rounded-full", bar)}

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { Avatar } from "@/components/ui/avatar";
+import { EarnedRewards } from "@/features/achievements/components/reward-reveal";
 import { useAuth } from "@/features/auth/api";
 import { DivisionBadge } from "@/components/ui/division-badge";
 import { GuestBadge } from "@/features/auth/components/user-menu";
@@ -430,21 +431,11 @@ export function RaceFinish({ room, me, title, actions, error }: RaceFinishProps)
           </div>
         )}
         {mine && mine.achievements.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-accent/30 bg-accent-soft px-4 py-3 text-sm">
-            <span aria-hidden="true">🏆</span>
-            <span className="font-semibold">Achievement unlocked:</span>
-            {mine.achievements.map((achievement) => (
-              <span
-                key={achievement.code}
-                className="rounded-full bg-surface px-2.5 py-0.5 text-xs font-medium"
-              >
-                {achievement.name}
-              </span>
-            ))}
-            <Link href="/achievements" className="ms-auto text-xs text-accent hover:underline">
-              All achievements
-            </Link>
-          </div>
+          <EarnedRewards
+            key={mine.achievements.map((a) => a.code).join(",")}
+            achievements={mine.achievements}
+            progression={null}
+          />
         )}
 
         {mine?.trace && mine.result && (

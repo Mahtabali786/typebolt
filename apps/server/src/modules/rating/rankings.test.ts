@@ -1,9 +1,11 @@
+import { EMPTY_SHOWCASE, LEVEL_THRESHOLDS, levelInfo, testXp } from "@typinglab/shared";
 import { randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "../../services/database.js";
 import { awardForTest, syncAchievementCatalogue } from "../achievements/achievements.engine.js";
+import { getProgression, saveShowcase } from "../achievements/achievements.service.js";
 import {
   clearLeaderboardCache,
   periodStart,
@@ -180,15 +182,48 @@ describe("achievements", () => {
       isPersonalBest: true,
     };
     const first = await awardForTest(id, facts);
-    expect(first.map((a) => a.code).sort()).toEqual(
-      expect.arrayContaining(["ACCURACY_95", "FIRST_TEST", "PERSONAL_BEST", "WPM_50"]),
+    expect(first.unlocked.map((a) => a.code).sort()).toEqual(
+      expect.arrayContaining(["ACCURACY_95", "FIRST_TEST", "PERSONAL_BEST", "WPM_50", "WPM_30"]),
     );
-    expect(first.map((a) => a.code)).not.toContain("WPM_75");
+    expect(first.unlocked.map((a) => a.code)).not.toContain("WPM_75");
     const xp = (await prisma.userProfile.findUniqueOrThrow({ where: { userId: id } })).xp;
     expect(xp).toBeGreaterThan(0);
+    expect(first.xp?.total).toBe(xp);
 
+    // The same run again: no achievement twice, only the run's own XP.
     const again = await awardForTest(id, facts);
-    expect(again).toEqual([]);
-    expect((await prisma.userProfile.findUniqueOrThrow({ where: { userId: id } })).xp).toBe(xp);
+    expect(again.unlocked).toEqual([]);
+    const run = testXp({ durationMs: 30_000, accuracy: 96, isPersonalBest: true, streakDays: 1 });
+    expect(again.xp).toEqual({ gained: run, total: xp + run });
+  });
+
+  it("unlocks ranks from XP and keeps the showcase to what's earned", async () => {
+    const id = await user("rank");
+    // Enough XP for level 6 (Intermediate): the next event unlocks the rank insignia.
+    await prisma.userProfile.update({
+      where: { userId: id },
+      data: { xp: LEVEL_THRESHOLDS[5] ?? 0 },
+    });
+    const earned = await awardForTest(id, {
+      wpm: 20,
+      accuracy: 80,
+      consistency: 40,
+      durationMs: 15_000,
+      correctChars: 30,
+      isPersonalBest: false,
+    });
+    expect(earned.unlocked.map((a) => a.code)).toContain("RANK_INTERMEDIATE");
+
+    const progression = await getProgression(id);
+    expect(levelInfo(progression.xp).level).toBeGreaterThanOrEqual(6);
+    await expect(saveShowcase(id, { ...EMPTY_SHOWCASE, title: "centurion" })).rejects.toThrow();
+    const saved = await saveShowcase(id, {
+      ...EMPTY_SHOWCASE,
+      title: "apprentice",
+      frame: "bronze",
+      featured: ["RANK_INTERMEDIATE"],
+    });
+    expect(saved).toMatchObject({ title: "apprentice", frame: "bronze" });
+    expect((await getProgression(id)).showcase.featured).toEqual(["RANK_INTERMEDIATE"]);
   });
 });

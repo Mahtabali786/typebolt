@@ -78,7 +78,7 @@ const SLUG: FieldDef = {
 const EXERCISES_HINT =
   'A JSON array, in playing order. Each item: { "title", "type", "config", "passageId"? }. ' +
   'config.source is "keys" (keys, wordCount), "words" (wordSet, wordCount, punctuation, numbers, capitalization), ' +
-  '"passage" (set passageId), "text" (text) or "setup" (setup). Optional: stopOnError, noBackspace, ' +
+  '"passage" (set passageId), "text" (text), "course" (lesson, stage: a touch-typing course stage) or "setup" (setup). Optional: stopOnError, noBackspace, ' +
   `timeLimitSeconds, targetWpm, targetAccuracy. Types: ${EXERCISE_TYPES.join(", ")}.`;
 
 export const RESOURCES: readonly ResourceDef[] = [
