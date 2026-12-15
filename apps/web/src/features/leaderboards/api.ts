@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  championsSchema,
   personalRankingSchema,
   raceBoardSchema,
   ratingBoardSchema,
@@ -21,6 +22,7 @@ export const leaderboardKeys = {
   board: (filters: BoardFilters, page: number, signedIn: boolean) =>
     ["leaderboards", filters, page, signedIn] as const,
   mine: ["leaderboards", "me"] as const,
+  champions: ["leaderboards", "champions"] as const,
 };
 
 const SCHEMAS = { speed: speedBoardSchema, races: raceBoardSchema, rating: ratingBoardSchema };
@@ -49,6 +51,16 @@ export function usePersonalRankings() {
     enabled: isAuthenticated,
     queryFn: ({ signal }) =>
       apiRequest("/leaderboards/me", z.array(personalRankingSchema), { signal }),
+    staleTime: STALE_MS,
+  });
+}
+
+/** Daily, weekly and monthly champions, tournament winners and the hall of fame. */
+export function useChampions(enabled = true) {
+  return useQuery({
+    queryKey: leaderboardKeys.champions,
+    enabled,
+    queryFn: ({ signal }) => apiRequest("/leaderboards/champions", championsSchema, { signal }),
     staleTime: STALE_MS,
   });
 }

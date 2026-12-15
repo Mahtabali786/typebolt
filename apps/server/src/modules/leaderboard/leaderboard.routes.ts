@@ -7,4 +7,5 @@ export const leaderboardRoutes = Router()
   .get("/speed", leaderboardController.speed)
   .get("/races", leaderboardController.races)
   .get("/rating", leaderboardController.rating)
-  .get("/me", leaderboardController.me);
+  .get("/me", leaderboardController.me)
+  .get("/champions", leaderboardController.champions);

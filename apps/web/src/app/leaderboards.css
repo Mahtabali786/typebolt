@@ -1,0 +1,373 @@
+/*
+ * The leaderboard: an arena look drawn from the active theme. The accent lights the stage,
+ * the theme's surfaces carry the cards and the site's own background shows through, so the
+ * page changes with every theme. Only the medal metals (gold, silver, bronze) are fixed.
+ */
+.lb-root {
+  --lb-glow: color-mix(in srgb, var(--tl-accent) 32%, transparent);
+  --lb-glow-soft: color-mix(in srgb, var(--tl-accent) 12%, transparent);
+  --lb-card: color-mix(in srgb, var(--tl-surface) 88%, transparent);
+  --lb-line: color-mix(in srgb, var(--tl-border) 75%, transparent);
+  --lb-up: #1f9d63;
+  --lb-down: #d63c4c;
+  --gold-1: #fff3b0;
+  --gold-2: #f6c445;
+  --gold-3: #b9770e;
+  --silver-1: #ffffff;
+  --silver-2: #c9d1dc;
+  --silver-3: #7c8796;
+  --bronze-1: #ffd9b3;
+  --bronze-2: #d98b4a;
+  --bronze-3: #8a4a1c;
+}
+.dark .lb-root {
+  --lb-up: #4ccf8e;
+  --lb-down: #ff6b7a;
+}
+
+.lb-card {
+  border: 1px solid var(--lb-line);
+  border-radius: 1.1rem;
+  background: var(--lb-card);
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 0.04),
+    0 10px 30px -18px rgb(0 0 0 / 0.25);
+  backdrop-filter: blur(6px);
+}
+
+/* The hero: a stage lit by the accent. */
+.lb-stage {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 1.5rem;
+  border: 1px solid var(--lb-line);
+  background:
+    radial-gradient(60% 70% at 55% 0%, var(--lb-glow), transparent 70%),
+    radial-gradient(40% 50% at 100% 100%, var(--lb-glow-soft), transparent 70%),
+    linear-gradient(180deg, color-mix(in srgb, var(--tl-surface) 55%, transparent), transparent);
+}
+.lb-stage::before {
+  /* Spotlight beams. */
+  content: "";
+  position: absolute;
+  inset: -20% 20% 30% 30%;
+  z-index: -1;
+  background: conic-gradient(
+    from 180deg at 50% 0%,
+    transparent 160deg,
+    var(--lb-glow-soft) 172deg,
+    transparent 180deg,
+    var(--lb-glow-soft) 188deg,
+    transparent 200deg
+  );
+  filter: blur(8px);
+  opacity: 0.9;
+}
+.lb-title {
+  background: linear-gradient(100deg, var(--tl-fg) 45%, var(--gold-2) 55%, var(--gold-3));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.lb-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--tl-accent) 40%, transparent);
+  background: color-mix(in srgb, var(--tl-accent) 14%, transparent);
+  padding: 0.35rem 0.9rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+/* Podium plinths. */
+.lb-plinth {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  border-radius: 1rem 1rem 0.5rem 0.5rem;
+  border: 1px solid var(--lb-metal-edge);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--lb-metal) 22%, var(--tl-surface)),
+    var(--tl-surface) 75%
+  );
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--lb-metal) 18%, transparent) inset,
+    0 18px 40px -20px var(--lb-metal);
+}
+.lb-plinth[data-place="1"] {
+  --lb-metal: var(--gold-2);
+  --lb-metal-edge: color-mix(in srgb, var(--gold-2) 70%, transparent);
+}
+.lb-plinth[data-place="2"] {
+  --lb-metal: var(--silver-2);
+  --lb-metal-edge: color-mix(in srgb, var(--silver-2) 60%, transparent);
+}
+.lb-plinth[data-place="3"] {
+  --lb-metal: var(--bronze-2);
+  --lb-metal-edge: color-mix(in srgb, var(--bronze-2) 60%, transparent);
+}
+.lb-plinth[data-place="1"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 10% -14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--gold-2);
+  filter: blur(14px);
+  opacity: 0.55;
+}
+.lb-ring {
+  border-radius: 999px;
+  padding: 3px;
+  background: linear-gradient(
+    140deg,
+    var(--lb-metal-1, var(--lb-metal)),
+    var(--lb-metal) 50%,
+    var(--lb-metal-3, var(--lb-metal))
+  );
+}
+.lb-plinth[data-place="1"] .lb-ring {
+  --lb-metal-1: var(--gold-1);
+  --lb-metal-3: var(--gold-3);
+}
+.lb-plinth[data-place="2"] .lb-ring {
+  --lb-metal-1: var(--silver-1);
+  --lb-metal-3: var(--silver-3);
+}
+.lb-plinth[data-place="3"] .lb-ring {
+  --lb-metal-1: var(--bronze-1);
+  --lb-metal-3: var(--bronze-3);
+}
+.lb-place {
+  display: grid;
+  place-items: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 999px;
+  border: 2px solid var(--tl-surface);
+  background: var(--lb-metal);
+  color: #1a1206;
+  font-size: 0.75rem;
+  font-weight: 800;
+}
+
+/* Trophies float a little. */
+@keyframes lb-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+.lb-trophy {
+  animation: lb-float 4.5s ease-in-out infinite;
+  filter: drop-shadow(0 10px 18px color-mix(in srgb, var(--lb-metal) 45%, transparent));
+}
+.lb-plinth[data-place="2"] .lb-trophy {
+  animation-delay: -1.5s;
+}
+.lb-plinth[data-place="3"] .lb-trophy {
+  animation-delay: -3s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lb-trophy {
+    animation: none;
+  }
+}
+
+/* Tabs and pills. */
+.lb-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  border-radius: 0.85rem;
+  border: 1px solid transparent;
+  padding: 0.55rem 0.9rem;
+  font-size: 0.85rem;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--tl-fg-muted);
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+.lb-tab:hover {
+  color: var(--tl-fg);
+  background: color-mix(in srgb, var(--tl-accent) 8%, transparent);
+}
+.lb-tab[aria-selected="true"] {
+  color: var(--tl-fg);
+  font-weight: 700;
+  border-color: color-mix(in srgb, var(--gold-2) 65%, transparent);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--gold-2) 22%, transparent),
+    color-mix(in srgb, var(--gold-2) 6%, transparent)
+  );
+  box-shadow: 0 8px 22px -14px var(--gold-2);
+}
+.lb-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  border-radius: 999px;
+  padding: 0.45rem 0.95rem;
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: var(--tl-fg-muted);
+  white-space: nowrap;
+}
+.lb-pill:hover {
+  color: var(--tl-fg);
+}
+.lb-pill[aria-pressed="true"] {
+  background: var(--tl-accent);
+  color: var(--tl-accent-fg);
+  font-weight: 600;
+  box-shadow: 0 8px 20px -10px var(--tl-accent);
+}
+
+/* Table rows. */
+.lb-row {
+  border-radius: 0.9rem;
+  border: 1px solid transparent;
+  transition: background 0.15s ease;
+}
+.lb-row:hover {
+  background: color-mix(in srgb, var(--tl-accent) 6%, transparent);
+}
+.lb-row[data-place="1"] {
+  border-color: color-mix(in srgb, var(--gold-2) 70%, transparent);
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--gold-2) 22%, transparent),
+    color-mix(in srgb, var(--gold-2) 5%, transparent)
+  );
+}
+.lb-row[data-place="2"] {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--silver-2) 14%, transparent),
+    transparent 70%
+  );
+}
+.lb-row[data-place="3"] {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--bronze-2) 14%, transparent),
+    transparent 70%
+  );
+}
+.lb-row[data-mine] {
+  border-color: var(--tl-accent);
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--tl-accent) 26%, transparent),
+    color-mix(in srgb, var(--tl-accent) 8%, transparent)
+  );
+  box-shadow: 0 10px 30px -18px var(--tl-accent);
+}
+.lb-medal {
+  --lb-metal: var(--tl-fg-muted);
+  color: var(--lb-metal);
+}
+.lb-medal[data-place="1"] {
+  --lb-metal: var(--gold-2);
+}
+.lb-medal[data-place="2"] {
+  --lb-metal: var(--silver-2);
+}
+.lb-medal[data-place="3"] {
+  --lb-metal: var(--bronze-2);
+}
+
+/* Titles by rank: each its own colour, legible in light and dark. */
+.lb-title-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border-radius: 999px;
+  padding: 0.2rem 0.65rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--lb-tone);
+  background: color-mix(in srgb, var(--lb-tone) 13%, transparent);
+  border: 1px solid color-mix(in srgb, var(--lb-tone) 35%, transparent);
+}
+.lb-title-chip[data-rank="grandmaster"] {
+  --lb-tone: #d99a0b;
+}
+.lb-title-chip[data-rank="master"] {
+  --lb-tone: #a855f7;
+}
+.lb-title-chip[data-rank="expert"] {
+  --lb-tone: #e08a00;
+}
+.lb-title-chip[data-rank="advanced"] {
+  --lb-tone: #16a34a;
+}
+.lb-title-chip[data-rank="intermediate"] {
+  --lb-tone: #0ea5e9;
+}
+.lb-title-chip[data-rank="beginner"] {
+  --lb-tone: var(--tl-fg-muted);
+}
+.dark .lb-title-chip[data-rank="grandmaster"] {
+  --lb-tone: #ffd166;
+}
+.dark .lb-title-chip[data-rank="master"] {
+  --lb-tone: #c99bff;
+}
+.dark .lb-title-chip[data-rank="expert"] {
+  --lb-tone: #ffb547;
+}
+.dark .lb-title-chip[data-rank="advanced"] {
+  --lb-tone: #4ade80;
+}
+.dark .lb-title-chip[data-rank="intermediate"] {
+  --lb-tone: #5cc8ff;
+}
+
+.lb-xp {
+  height: 0.45rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--tl-accent) 14%, var(--tl-surface-muted));
+}
+.lb-xp > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--tl-accent) 60%, white),
+    var(--tl-accent)
+  );
+}
+
+.lb-promo {
+  border-radius: 1.1rem;
+  border: 1px solid color-mix(in srgb, var(--tl-accent) 45%, transparent);
+  background:
+    radial-gradient(
+      80% 120% at 100% 0%,
+      color-mix(in srgb, var(--tl-accent) 30%, transparent),
+      transparent 70%
+    ),
+    color-mix(in srgb, var(--tl-accent) 10%, var(--tl-surface));
+}
+.lb-cta {
+  border-radius: 0.8rem;
+  background: linear-gradient(180deg, var(--gold-1), var(--gold-2) 55%, var(--gold-3));
+  color: #2a1a00;
+  font-weight: 700;
+  box-shadow: 0 8px 20px -10px var(--gold-2);
+}

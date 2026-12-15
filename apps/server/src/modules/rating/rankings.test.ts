@@ -7,10 +7,13 @@ import { prisma } from "../../services/database.js";
 import { awardForTest, syncAchievementCatalogue } from "../achievements/achievements.engine.js";
 import { getProgression, saveShowcase } from "../achievements/achievements.service.js";
 import {
+  champions,
   clearLeaderboardCache,
   periodStart,
+  previousStart,
   raceBoard,
   ratingBoard,
+  speedBoard,
 } from "../leaderboard/leaderboard.service.js";
 import { findActiveSeason, rateCompetition } from "./rating.service.js";
 
@@ -20,6 +23,49 @@ import { findActiveSeason, rateCompetition } from "./rating.service.js";
  */
 const run = randomUUID().slice(0, 8);
 const userIds: string[] = [];
+const testIds: string[] = [];
+
+/** A verified 60-second Icelandic test (a board no other data uses) finished at `at`. */
+async function speedResult(userId: string, wpm: number, at: Date) {
+  const test = await prisma.typingTest.create({
+    data: {
+      mode: "TIME",
+      languageCode: "is",
+      durationSeconds: 60,
+      content: "test",
+      configKey: `r_${run}`,
+    },
+  });
+  testIds.push(test.id);
+  const attempt = await prisma.typingAttempt.create({
+    data: {
+      userId,
+      testId: test.id,
+      context: "TEST",
+      status: "COMPLETED",
+      integrityStatus: "VERIFIED",
+      startedAt: at,
+      expiresAt: at,
+      completedAt: at,
+    },
+  });
+  await prisma.typingResult.create({
+    data: {
+      attemptId: attempt.id,
+      wpm,
+      rawWpm: wpm,
+      accuracy: 97,
+      consistency: 80,
+      correctChars: wpm * 5,
+      incorrectChars: 0,
+      extraChars: 0,
+      missedChars: 0,
+      durationMs: 60_000,
+      speedSamples: [],
+      keyStats: {},
+    },
+  });
+}
 let seasonId: string;
 
 async function user(label: string): Promise<string> {
@@ -70,6 +116,7 @@ afterAll(async () => {
     where: { participants: { some: { userId: { in: userIds } } } },
   });
   await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+  await prisma.typingTest.deleteMany({ where: { id: { in: testIds } } });
 });
 
 describe("rateCompetition", () => {
@@ -157,6 +204,44 @@ describe("leaderboards", () => {
       { userId: userIds[0] ?? "", role: "USER" },
     );
     expect(board.me).toMatchObject({ races: 1, wins: 1, winRate: 100 });
+  });
+
+  it("shows each player's rank change since yesterday and the biggest climbers", async () => {
+    clearLeaderboardCache();
+    const [fast, slow, fresh] = [await user("sa"), await user("sb"), await user("sc")];
+    const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000);
+    await speedResult(fast, 300, daysAgo(3));
+    await speedResult(slow, 290, daysAgo(2));
+    await speedResult(slow, 310, new Date()); // overtakes fast today
+    await speedResult(fresh, 305, new Date()); // new on the board today
+    const board = await speedBoard(
+      {
+        page: 1,
+        pageSize: 10,
+        scope: "global",
+        period: "all",
+        mode: "time",
+        length: 60,
+        language: "is",
+      },
+      { userId: slow, role: "USER" },
+    );
+    const byName = new Map(board.entries.map((entry) => [entry.username, entry]));
+    expect(byName.get(`r_${run}_sb`)).toMatchObject({ rank: 1, change: 1, recent: [290, 310] });
+    expect(byName.get(`r_${run}_sc`)).toMatchObject({ rank: 2, change: null });
+    expect(byName.get(`r_${run}_sa`)).toMatchObject({ rank: 3, change: -2 });
+    expect(board.risers.map((entry) => entry.username)).toEqual([`r_${run}_sb`]);
+    expect(board.me?.change).toBe(1);
+  });
+
+  it("lists the champions of each period", async () => {
+    const result = await champions();
+    expect(result.periods.map((period) => period.period)).toEqual(["day", "week", "month"]);
+    const monday = new Date("2026-12-07T00:00:00Z");
+    expect(previousStart("week", monday).toISOString()).toBe("2026-11-30T00:00:00.000Z");
+    expect(previousStart("month", new Date("2026-12-01T00:00:00Z")).toISOString()).toBe(
+      "2026-11-01T00:00:00.000Z",
+    );
   });
 
   it("uses UTC calendar periods starting on Monday", () => {

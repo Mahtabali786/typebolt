@@ -46,6 +46,39 @@ export const BOARD_OPTIONS = [
   { value: "rating", label: "Rating" },
 ] as const satisfies readonly { value: BoardName; label: string }[];
 
+/**
+ * The page's tabs. Three are boards; the period champions show the speed board for that
+ * period under its leaders; competition champions and the hall of fame are lists of winners.
+ */
+export const TABS = [
+  { id: "speed", label: "Speed Rankings", icon: "trophy" },
+  { id: "races", label: "Multiplayer", icon: "gamepad" },
+  { id: "rating", label: "Rating", icon: "star" },
+  { id: "competition", label: "Competition Champions", icon: "crown" },
+  { id: "day", label: "Daily Champions", icon: "calendar" },
+  { id: "week", label: "Weekly Champions", icon: "calendar" },
+  { id: "month", label: "Monthly Champions", icon: "crown" },
+  { id: "hall", label: "Hall of Fame", icon: "laurel" },
+] as const;
+export type TabId = (typeof TABS)[number]["id"];
+
+/** The board a tab shows, if any, with the filters it starts from. */
+export function tabFilters(tab: TabId, scope: Scope): BoardFilters | null {
+  switch (tab) {
+    case "speed":
+    case "races":
+    case "rating":
+      return defaultFilters(tab, scope);
+    case "day":
+    case "week":
+    case "month":
+      return { board: "speed", scope, period: tab, mode: "time", length: 60, language: "en" };
+    case "competition":
+    case "hall":
+      return null;
+  }
+}
+
 export const PERIOD_OPTIONS = [
   { value: "day", label: "Today" },
   { value: "week", label: "This week" },

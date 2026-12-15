@@ -31,26 +31,3 @@ export function statCells(entry: BoardEntry): string[] {
   }
   return [String(entry.rating), entry.tier, String(entry.gamesPlayed)];
 }
-
-/** The headline number and its unit, for the podium. */
-export function headline(entry: BoardEntry): { value: string; unit: string; detail: string } {
-  if ("wpm" in entry) {
-    return {
-      value: entry.wpm.toFixed(1),
-      unit: "wpm",
-      detail: `${entry.accuracy.toFixed(1)}% accuracy`,
-    };
-  }
-  if ("wins" in entry) {
-    return {
-      value: String(entry.wins),
-      unit: entry.wins === 1 ? "win" : "wins",
-      detail: `${entry.winRate.toFixed(0)}% of ${String(entry.races)} races`,
-    };
-  }
-  return {
-    value: String(entry.rating),
-    unit: "rating",
-    detail: `${entry.tier} · ${String(entry.gamesPlayed)} games`,
-  };
-}

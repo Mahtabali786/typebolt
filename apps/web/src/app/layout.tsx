@@ -14,6 +14,7 @@ import "./appearance.css";
 import "./academy.css";
 import "./rewards.css";
 import "./analytics.css";
+import "./leaderboards.css";
 
 /**
  * The site's one reading face: Nunito Sans, a soft humanist sans that stays calm and clear

@@ -5,7 +5,13 @@ import {
 } from "@typinglab/shared";
 
 import { handle } from "../../utils/http/handler.js";
-import { personalRankings, raceBoard, ratingBoard, speedBoard } from "./leaderboard.service.js";
+import {
+  champions,
+  personalRankings,
+  raceBoard,
+  ratingBoard,
+  speedBoard,
+} from "./leaderboard.service.js";
 
 export const leaderboardController = {
   speed: handle({ query: speedBoardQuerySchema, auth: "optional" }, ({ query, auth }) =>
@@ -18,4 +24,5 @@ export const leaderboardController = {
     ratingBoard(query, auth),
   ),
   me: handle({ auth: "required" }, ({ auth }) => personalRankings(auth)),
+  champions: handle({ auth: "optional" }, () => champions()),
 };

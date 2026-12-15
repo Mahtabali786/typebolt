@@ -67,12 +67,21 @@ const playerSchema = z.object({
   displayName: z.string(),
   avatarUrl: z.string().nullable(),
   countryCode: z.string().nullable(),
+  /** Progression level (1–30); its rank name is the player's title. */
+  level: z.number().int().positive().default(1),
 });
 
 export const speedEntrySchema = playerSchema.extend({
   wpm: z.number(),
   accuracy: z.number(),
   achievedAt: isoDateTime,
+  /**
+   * Places gained (positive) or lost since the board as it stood a day ago (three hours ago
+   * on today's board); null for a player who was not on it then.
+   */
+  change: z.number().int().nullable().default(null),
+  /** The player's latest net wpm on this test, oldest first (at most eight). */
+  recent: z.array(z.number()).default([]),
 });
 export const raceEntrySchema = playerSchema.extend({
   races: z.number().int(),
@@ -103,7 +112,10 @@ function boardSchema<T extends z.ZodType>(entry: T) {
     computedAt: isoDateTime,
   });
 }
-export const speedBoardSchema = boardSchema(speedEntrySchema);
+export const speedBoardSchema = boardSchema(speedEntrySchema).extend({
+  /** The biggest climbers on this board since the comparison point (at most three). */
+  risers: z.array(speedEntrySchema).default([]),
+});
 export const raceBoardSchema = boardSchema(raceEntrySchema);
 export const ratingBoardSchema = boardSchema(ratingEntrySchema).extend({
   season: z.object({ number: z.number().int(), name: z.string(), endsAt: isoDateTime }),
@@ -122,3 +134,45 @@ export const personalRankingSchema = z.object({
   unit: z.enum(["wpm", "rating", "wins"]),
 });
 export type PersonalRanking = z.infer<typeof personalRankingSchema>;
+
+// --- Champions -----------------------------------------------------------------------------
+
+/** A champion: a player and the result that won it. */
+export const championSchema = z.object({
+  username: z.string(),
+  displayName: z.string(),
+  avatarUrl: z.string().nullable(),
+  countryCode: z.string().nullable(),
+  level: z.number().int().positive(),
+  /** Net wpm for speed titles; null for tournament wins. */
+  wpm: z.number().nullable(),
+  accuracy: z.number().nullable(),
+  /** What it was won on, e.g. "60 s", "Weekly Cup". */
+  label: z.string(),
+  /** When it was set or won. */
+  at: isoDateTime,
+});
+export type Champion = z.infer<typeof championSchema>;
+
+export const CHAMPION_PERIODS = ["day", "week", "month"] as const;
+export type ChampionPeriod = (typeof CHAMPION_PERIODS)[number];
+
+const periodChampionsSchema = z.object({
+  period: z.enum(CHAMPION_PERIODS),
+  /** Start of the period under way. */
+  from: isoDateTime,
+  /** Its top three so far, on the 60-second English board. */
+  leaders: z.array(championSchema),
+  /** Who won the last completed period. */
+  previous: championSchema.nullable(),
+});
+
+export const championsSchema = z.object({
+  periods: z.array(periodChampionsSchema),
+  /** Winners of the latest completed tournaments, newest first. */
+  tournaments: z.array(championSchema),
+  /** The all-time record holder of every speed board. */
+  hallOfFame: z.array(championSchema),
+  computedAt: isoDateTime,
+});
+export type Champions = z.infer<typeof championsSchema>;

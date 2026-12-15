@@ -1,5 +1,12 @@
 import {
+  CHAMPION_PERIODS,
+  levelInfo,
   ratingTier,
+  SPEED_BOARD_DURATIONS,
+  SPEED_BOARD_WORD_COUNTS,
+  type Champion,
+  type ChampionPeriod,
+  type Champions,
   type LeaderboardPeriod,
   type PersonalRanking,
   type RaceBoard,
@@ -8,16 +15,19 @@ import {
   type RatingBoardQuery,
   type SpeedBoard,
   type SpeedBoardQuery,
+  type SpeedEntry,
 } from "@typinglab/shared";
 
 import type { AuthContext } from "../../types/auth.js";
 import { TtlCache } from "../../utils/cache.js";
 import { HttpError } from "../../utils/http-error.js";
 import { friendIds } from "../social/social.repository.js";
+import { readState } from "../tournaments/tournaments.service.js";
 import {
   leaderboardRepository,
   type RaceRow,
   type RatingRow,
+  type SpeedConfig,
   type SpeedRow,
 } from "./leaderboard.repository.js";
 
@@ -51,6 +61,8 @@ interface Paged<R> {
   page: { row: R; rank: number }[];
   me: { row: R; rank: number } | null;
   total: number;
+  /** The users ranked on this view (friends only on the friends view); null = everyone. */
+  circle: Set<string> | null;
 }
 
 async function paginate<R extends { user_id: string }>(
@@ -59,10 +71,12 @@ async function paginate<R extends { user_id: string }>(
   auth: AuthContext | undefined,
 ): Promise<Paged<R>> {
   let ranked = rows;
+  let circle: Set<string> | null = null;
   if (query.scope === "friends") {
     if (!auth) throw new HttpError("UNAUTHORIZED", "Sign in to see your friends' rankings");
-    const circle = new Set([...(await friendIds(auth.userId)), auth.userId]);
-    ranked = rows.filter((row) => circle.has(row.user_id));
+    const friends = new Set([...(await friendIds(auth.userId)), auth.userId]);
+    circle = friends;
+    ranked = rows.filter((row) => friends.has(row.user_id));
   }
   const start = (query.page - 1) * query.pageSize;
   const page = ranked
@@ -71,11 +85,14 @@ async function paginate<R extends { user_id: string }>(
   const mine = auth ? ranked.findIndex((row) => row.user_id === auth.userId) : -1;
   const own = mine >= 0 ? ranked[mine] : undefined;
   const me = own ? { row: own, rank: mine + 1 } : null;
-  return { page, me, total: ranked.length };
+  return { page, me, total: ranked.length, circle };
 }
 
 /** Display details for the users on a page (and the viewer). */
-async function decorate<R extends { user_id: string }, E>(paged: Paged<R>, build: (row: R) => E) {
+async function decorate<R extends { user_id: string }, E>(
+  paged: Pick<Paged<R>, "page" | "me">,
+  build: (row: R) => E,
+) {
   const ids = [...paged.page.map((entry) => entry.row.user_id)];
   if (paged.me) ids.push(paged.me.row.user_id);
   const players = new Map(
@@ -89,6 +106,7 @@ async function decorate<R extends { user_id: string }, E>(paged: Paged<R>, build
       displayName: user?.profile?.displayName ?? user?.username ?? "",
       avatarUrl: user?.profile?.avatarUrl ?? null,
       countryCode: user?.profile?.countryCode ?? null,
+      level: levelInfo(user?.profile?.xp ?? 0).level,
       ...build(row),
     };
   };
@@ -100,31 +118,91 @@ async function decorate<R extends { user_id: string }, E>(paged: Paged<R>, build
 
 const round1 = (value: number) => Math.round(value * 10) / 10;
 
+/** How far back a board's rank change looks: a day, or three hours on today's board. */
+export function changeSince(period: LeaderboardPeriod, now: Date): Date {
+  return new Date(now.getTime() - (period === "day" ? 3 : 24) * 3_600_000);
+}
+
+const speedConfig = (
+  query: Pick<SpeedBoardQuery, "mode" | "length" | "language">,
+): SpeedConfig => ({
+  mode: query.mode === "time" ? "TIME" : "WORDS",
+  length: query.length,
+  language: query.language,
+});
+
+/** One speed ranking, cached under a key that names everything it depends on. */
+function speedSnapshot(config: SpeedConfig, from: Date | null, until: Date | null = null) {
+  const key = `speed:${from?.toISOString() ?? ""}:${until?.toISOString() ?? ""}:${config.mode}:${String(config.length)}:${config.language}`;
+  return snapshot<SpeedRow>(key, () =>
+    leaderboardRepository.speedRanking({ ...config, from, until }),
+  );
+}
+
+/** Rank (1-based) of every user in rows, counting only the circle when there is one. */
+function ranksOf(rows: readonly SpeedRow[], circle: Set<string> | null): Map<string, number> {
+  const ranks = new Map<string, number>();
+  for (const row of rows) {
+    if (circle && !circle.has(row.user_id)) continue;
+    ranks.set(row.user_id, ranks.size + 1);
+  }
+  return ranks;
+}
+
 export async function speedBoard(
   query: SpeedBoardQuery,
   auth: AuthContext | undefined,
   now = new Date(),
 ): Promise<SpeedBoard> {
   const from = periodStart(query.period, now);
-  const mode = query.mode === "time" ? "TIME" : "WORDS";
-  const key = `speed:${query.period}:${from?.toISOString() ?? ""}:${mode}:${String(query.length)}:${query.language}`;
-  const { rows, computedAt } = await snapshot<SpeedRow>(key, () =>
-    leaderboardRepository.speedRanking({
-      from,
-      mode,
-      length: query.length,
-      language: query.language,
-    }),
-  );
+  const config = speedConfig(query);
+  // The change is measured against a snapshot taken on the hour, so it stays cached.
+  const since = changeSince(query.period, now);
+  since.setUTCMinutes(0, 0, 0);
+  const [{ rows, computedAt }, before] = await Promise.all([
+    speedSnapshot(config, from),
+    speedSnapshot(config, from, since),
+  ]);
   const paged = await paginate(rows, query, auth);
-  const { entries, me } = await decorate(paged, (row) => ({
+  const previous = ranksOf(before.rows, paged.circle);
+  const ranked = paged.circle ? rows.filter((row) => paged.circle?.has(row.user_id)) : rows;
+  const change = (row: SpeedRow, rank: number) => {
+    const old = previous.get(row.user_id);
+    return old === undefined ? null : old - rank;
+  };
+
+  // Biggest climbers among those who were already on the board.
+  const risers = ranked
+    .map((row, index) => ({ row, rank: index + 1 }))
+    .filter(({ row, rank }) => (change(row, rank) ?? 0) > 0)
+    .sort((a, b) => (change(b.row, b.rank) ?? 0) - (change(a.row, a.rank) ?? 0) || a.rank - b.rank)
+    .slice(0, 3);
+
+  const shown = [...paged.page, ...risers, ...(paged.me ? [paged.me] : [])];
+  const recent = new Map(
+    (
+      await leaderboardRepository.recentSpeeds(
+        [...new Set(shown.map(({ row }) => row.user_id))],
+        config,
+      )
+    ).map((entry) => [entry.user_id, entry.wpm.map(round1)]),
+  );
+  const build = (row: SpeedRow) => ({
     wpm: round1(row.wpm),
     accuracy: round1(row.accuracy),
     achievedAt: row.achieved_at.toISOString(),
-  }));
+    recent: recent.get(row.user_id) ?? [],
+  });
+  const withChange = (entry: Omit<SpeedEntry, "change">): SpeedEntry => {
+    const row = shown.find((item) => item.rank === entry.rank)?.row;
+    return { ...entry, change: row ? change(row, entry.rank) : null };
+  };
+  const { entries, me } = await decorate(paged, build);
+  const climbers = await decorate({ page: risers, me: null }, build);
   return {
-    entries,
-    me,
+    entries: entries.map(withChange),
+    me: me ? withChange(me) : null,
+    risers: climbers.entries.map(withChange),
     total: paged.total,
     page: query.page,
     pageSize: query.pageSize,
@@ -243,6 +321,127 @@ export async function personalRankings(
     });
   }
   return results;
+}
+
+// --- Champions -----------------------------------------------------------------------------
+
+/** The champions boards are all on the headline test: 60 seconds, English. */
+const CHAMPION_CONFIG: SpeedConfig = { mode: "TIME", length: 60, language: "en" };
+
+/** The start of the period before the one that began at `start`. */
+export function previousStart(period: ChampionPeriod, start: Date): Date {
+  const before = new Date(start);
+  if (period === "day") before.setUTCDate(before.getUTCDate() - 1);
+  if (period === "week") before.setUTCDate(before.getUTCDate() - 7);
+  if (period === "month") before.setUTCMonth(before.getUTCMonth() - 1);
+  return before;
+}
+
+async function championsOf(
+  picks: { userId: string; wpm: number | null; accuracy: number | null; label: string; at: Date }[],
+): Promise<Champion[]> {
+  const players = new Map(
+    (await leaderboardRepository.players(picks.map((pick) => pick.userId))).map((user) => [
+      user.id,
+      user,
+    ]),
+  );
+  return picks.flatMap((pick) => {
+    const user = players.get(pick.userId);
+    if (!user) return [];
+    return [
+      {
+        username: user.username,
+        displayName: user.profile?.displayName ?? user.username,
+        avatarUrl: user.profile?.avatarUrl ?? null,
+        countryCode: user.profile?.countryCode ?? null,
+        level: levelInfo(user.profile?.xp ?? 0).level,
+        wpm: pick.wpm === null ? null : round1(pick.wpm),
+        accuracy: pick.accuracy === null ? null : round1(pick.accuracy),
+        label: pick.label,
+        at: pick.at.toISOString(),
+      },
+    ];
+  });
+}
+
+const speedPick = (row: SpeedRow, label: string) => ({
+  userId: row.user_id,
+  wpm: row.wpm,
+  accuracy: row.accuracy,
+  label,
+  at: row.achieved_at,
+});
+
+/**
+ * Daily, weekly and monthly champions (the leaders so far and the last winners), the latest
+ * tournament winners and the all-time record holder of every speed board.
+ */
+export async function champions(now = new Date()): Promise<Champions> {
+  const periods = await Promise.all(
+    CHAMPION_PERIODS.map(async (period) => {
+      const from = periodStart(period, now);
+      if (!from) throw new Error("Champion periods always have a start");
+      const [current, last] = await Promise.all([
+        speedSnapshot(CHAMPION_CONFIG, from),
+        speedSnapshot(CHAMPION_CONFIG, previousStart(period, from), from),
+      ]);
+      const label = period === "day" ? "Today" : period === "week" ? "This week" : "This month";
+      const winner = last.rows[0];
+      const [leaders, previous] = await Promise.all([
+        championsOf(current.rows.slice(0, 3).map((row) => speedPick(row, label))),
+        winner
+          ? championsOf([
+              speedPick(
+                winner,
+                period === "day" ? "Yesterday" : period === "week" ? "Last week" : "Last month",
+              ),
+            ])
+          : Promise.resolve([]),
+      ]);
+      return { period, from: from.toISOString(), leaders, previous: previous[0] ?? null };
+    }),
+  );
+
+  const boards = [
+    ...SPEED_BOARD_DURATIONS.map((length) => ({
+      config: { mode: "TIME" as const, length, language: "en" },
+      label: `${String(length)} s`,
+    })),
+    ...SPEED_BOARD_WORD_COUNTS.map((length) => ({
+      config: { mode: "WORDS" as const, length, language: "en" },
+      label: `${String(length)} words`,
+    })),
+  ];
+  const records = await Promise.all(
+    boards.map(async ({ config, label }) => {
+      const top = (await speedSnapshot(config, null)).rows[0];
+      return top ? speedPick(top, label) : null;
+    }),
+  );
+
+  const cups = await leaderboardRepository.completedTournaments(6);
+  const cupWinners = cups.flatMap((cup) => {
+    const winner = readState(cup.settings).rounds.at(-1)?.[0]?.winner;
+    return winner
+      ? [
+          {
+            userId: winner,
+            wpm: null,
+            accuracy: null,
+            label: cup.name,
+            at: cup.endsAt ?? cup.startsAt ?? cup.createdAt,
+          },
+        ]
+      : [];
+  });
+
+  return {
+    periods,
+    tournaments: await championsOf(cupWinners),
+    hallOfFame: await championsOf(records.filter((record) => record !== null)),
+    computedAt: now.toISOString(),
+  };
 }
 
 /** Tests only: forget cached rankings. */

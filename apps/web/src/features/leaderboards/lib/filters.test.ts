@@ -20,3 +20,16 @@ describe("leaderboard filters", () => {
     expect(toQuery(defaultFilters("rating"))).toEqual({ scope: "global" });
   });
 });
+
+describe("player helpers", () => {
+  it("draws flags, titles and milestones", async () => {
+    const { flagOf, nextMilestone, titleOf, topShare } = await import("./player");
+    expect(flagOf("pk")).toBe("🇵🇰");
+    expect(flagOf(null)).toBe("");
+    expect(titleOf(1).name).toBe("Beginner");
+    expect(titleOf(30).name).toBe("Grandmaster");
+    expect(topShare(24, 1300)).toBe("1.8%");
+    expect(nextMilestone(24)).toEqual({ target: 20, places: 4 });
+    expect(nextMilestone(1)).toBeNull();
+  });
+});
