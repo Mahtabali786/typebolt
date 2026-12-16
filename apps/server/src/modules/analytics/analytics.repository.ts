@@ -56,6 +56,15 @@ export interface PeriodRow {
   span_days: number | null;
 }
 
+export interface RecentTestRow {
+  at: Date;
+  wpm: number;
+  raw_wpm: number;
+  accuracy: number;
+  consistency: number;
+  duration_ms: number;
+}
+
 export interface TimelineRow {
   bucket: Date;
   tests: number;
@@ -125,6 +134,17 @@ export const analyticsRepository = {
       WHERE ${attemptScope(window)}
       GROUP BY 1
       ORDER BY 1`;
+  },
+
+  /** The latest tests in the window, newest first. */
+  recentTests(window: Window, limit: number): Promise<RecentTestRow[]> {
+    return prisma.$queryRaw<RecentTestRow[]>`
+      SELECT a.completed_at AS at, r.wpm, r.raw_wpm, r.accuracy, r.consistency,
+             r.duration_ms
+      ${FROM_ATTEMPTS}
+      WHERE ${attemptScope(window)}
+      ORDER BY a.completed_at DESC
+      LIMIT ${limit}`;
   },
 
   /** Tests per consistency band of 20 points (band 1 = 0–20 … band 5 = 80–100). */

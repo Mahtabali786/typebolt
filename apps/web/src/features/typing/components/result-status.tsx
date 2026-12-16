@@ -174,7 +174,14 @@ function ChallengeVerdict({ outcome }: { outcome: ChallengeOutcome }) {
   );
 }
 
-function ShareButton({ attemptId }: { attemptId: string }) {
+export function ShareButton({
+  attemptId,
+  compact = false,
+}: {
+  attemptId: string;
+  /** A small button, for the row under the result's actions. */
+  compact?: boolean;
+}) {
   const share = useShareResult();
   const unshare = useUnshareResult();
   const [copied, setCopied] = useState(false);
@@ -186,6 +193,7 @@ function ShareButton({ attemptId }: { attemptId: string }) {
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <Button
           variant="secondary"
+          className={compact ? "h-8 text-xs" : undefined}
           pending={share.isPending}
           onClick={() => {
             unshare.reset();
@@ -221,6 +229,48 @@ function ShareButton({ attemptId }: { attemptId: string }) {
         Make private
       </Button>
       {unshare.isError && <span className="text-error">{errorMessage(unshare.error)}</span>}
+    </div>
+  );
+}
+
+/**
+ * One line on the save while there is no level to show: a visitor's invitation, saving,
+ * an error, or a lost confirmation. Null once saved (the level panel takes its place).
+ */
+export function SavingNote({ saving }: { saving: SavingState }) {
+  return saving.status === "saved" ? null : <ResultStatus saving={saving} />;
+}
+
+/**
+ * What a saved result brought, under the result's actions: the verdict of a drill, lesson,
+ * challenge or contest, a flagged or custom-text notice, and achievements. The personal
+ * best, sharing and XP have their own places on the result.
+ */
+export function SavedDetails({ saving }: { saving: SavingState }) {
+  if (saving.status !== "saved") return null;
+  const { submission } = saving;
+  const verified = submission.integrity.status === "VERIFIED";
+  const verdict =
+    submission.practice && verified ? (
+      <PracticeVerdict outcome={submission.practice} />
+    ) : submission.lesson && verified ? (
+      <LessonVerdict outcome={submission.lesson} />
+    ) : submission.challenge && verified ? (
+      <ChallengeVerdict outcome={submission.challenge} />
+    ) : submission.contest ? (
+      <ContestVerdict outcome={submission.contest} />
+    ) : !verified || !submission.personalBest.comparable ? (
+      <PersonalBest submission={submission} />
+    ) : null;
+  return (
+    <div className="flex flex-col gap-3 empty:hidden" aria-live="polite">
+      {verdict}
+      <EarnedRewards
+        key={submission.attemptId}
+        achievements={submission.achievements}
+        progression={submission.progression}
+        hideLevel
+      />
     </div>
   );
 }

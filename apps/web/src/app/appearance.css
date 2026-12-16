@@ -1507,7 +1507,7 @@ svg.kh.kh-tone-theme {
 
 /*
  * The heat map (results): keys typed with errors take the theme's error colour, stronger
- * with more errors; slow keys carry an accent bar along their front edge; keys not typed in
+ * with more errors; slow keys turn amber, other typed keys take a light accent tint; keys not typed in
  * the test step back. Hover a key for its numbers.
  */
 .kb-case[data-heat-map] .kb-key:not([data-used]) {
@@ -1516,6 +1516,10 @@ svg.kh.kh-tone-theme {
 .kb-case[data-heat-map] .kb-key:not([data-used]) .kb-legend {
   opacity: 0.55;
 }
+/*
+ * Typed keys keep the plain cap: only errors colour a key (below), and a slow key gets the
+ * accent bar along its front edge (.kb-slow), so the two never compete.
+ */
 .kb-key[data-heat="1"] {
   --face: color-mix(in srgb, var(--tl-error) 22%, var(--kb-cap));
 }
@@ -1615,6 +1619,12 @@ svg.kh.kh-tone-theme {
 }
 .kb-swatch[data-unused] {
   opacity: 0.4;
+}
+.kb-swatch[data-normal] {
+  background: color-mix(in srgb, var(--tl-accent) 16%, var(--tl-surface));
+}
+.kb-swatch[data-slow] {
+  background: color-mix(in srgb, var(--tl-warning) 38%, var(--tl-surface));
 }
 .kb-swatch-slow {
   width: 18px;

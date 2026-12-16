@@ -367,6 +367,7 @@ const Keycap = memo(function Keycap({
       data-target={target ? "" : undefined}
       data-mod={mod ? "" : undefined}
       data-heat={heat ? errorLevel(heat.rate) : undefined}
+      data-slow={heat && heat.slowness >= SLOW_FROM ? "" : undefined}
       data-used={heat ? "" : undefined}
       data-char={char}
       className="kb-key"

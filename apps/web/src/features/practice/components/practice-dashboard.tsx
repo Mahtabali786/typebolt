@@ -6,11 +6,15 @@ import {
   type PracticeProgress,
   type PracticeSession,
 } from "@typinglab/shared";
+import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
-import { Button, ButtonLink } from "@/components/ui/button";
+import { ButtonLink } from "@/components/ui/button";
+import { useProgression } from "@/features/achievements/api";
 import { useKeyAnalytics, useOverview } from "@/features/analytics/api";
+import { Icon } from "@/features/analytics/components/icons";
+import { chartPoints, type ChartPoint } from "@/features/analytics/lib/points";
 import { useAuth } from "@/features/auth/api";
 import { errorMessage } from "@/lib/api-client";
 
@@ -21,19 +25,20 @@ import {
   type DrillChoice,
 } from "../api";
 import { guestDrill, guestLevel } from "../lib/guest-practice";
+import { keysFromParam, PLAN_KEYS_MAX, planSteps } from "../lib/plan";
+import { weakestLetters } from "../lib/weak-keys";
 import { CoachPanel } from "./coach-panel";
-import { FocusPlan, keysFromParam, planSteps } from "./focus-plan";
-import { KeyPicker } from "./key-picker";
 import {
-  BeforeAfterChart,
-  ChartCard,
-  KeyMissChart,
-  SpeedTrendChart,
+  KeysPanel,
+  ModeBars,
+  PracticePaths,
+  SpeedPanel,
+  StatSpark,
   StatTile,
-  weakestLetters,
-} from "./practice-charts";
+  TrainingCard,
+  TrainingPlan,
+} from "./practice-panels";
 import { PracticeRunner } from "./practice-runner";
-import { Findings, ModeGrid } from "./practice-sections";
 
 /** A drill being played, and where it sits in the plan (null: started from elsewhere). */
 interface Playing {
@@ -46,10 +51,10 @@ const isMode = (value: string | null): value is PracticeMode =>
   (PRACTICE_MODES as readonly (string | null)[]).includes(value);
 
 /**
- * The practice page, top to bottom in the order to use it: the focus plan (the weakest keys
- * from the result that sent you here, or from recent tests, and the drills for them in
- * order), a picker for any keys, your numbers and charts, every drill, what your results
- * show, and the coach. Visitors get the drills too, made in the browser and not saved.
+ * The practice page: today's training (the weakest keys from the result that sent you here,
+ * from recent tests, or picked on the keyboard, and the drills for them in order), your
+ * numbers, the keys to work on and your speed, every practice path, and the coach's plan.
+ * Visitors get the drills too, made in the browser and not saved.
  */
 export function PracticeDashboard() {
   const params = useSearchParams();
@@ -63,7 +68,9 @@ export function PracticeDashboard() {
   const progress = usePracticeProgress(signedIn);
   const keyStats = useKeyAnalytics({ range: "30d" }, { enabled: signedIn });
   const overview = useOverview({ range: "30d" }, { enabled: signedIn });
+  const progression = useProgression();
   const start = useStartPractice();
+  const [coachOpen, setCoachOpen] = useState(false);
 
   const [playing, setPlaying] = useState<Playing | null>(null);
   const [done, setDone] = useState<ReadonlySet<number>>(new Set());
@@ -112,6 +119,17 @@ export function PracticeDashboard() {
   };
   const drillKeys = (letters: string[]) => {
     play({ mode: "weak-keys", keys: letters }, null);
+  };
+  // Clicking a letter on the keyboard changes the keys in focus (kept in the address).
+  const toggleKey = (key: string) => {
+    const nextKeys = keys.includes(key)
+      ? keys.filter((item) => item !== key)
+      : [...keys, key].slice(0, PLAN_KEYS_MAX);
+    const query = new URLSearchParams(params.toString());
+    if (nextKeys.length > 0) query.set("keys", nextKeys.join(""));
+    else query.delete("keys");
+    const text = query.toString();
+    router.replace(text ? `${pathname}?${text}` : pathname, { scroll: false });
   };
 
   // A key clicked on a result (`?keys=f&start=1`, `?drill=numbers&start=1`): its drill
@@ -174,31 +192,41 @@ export function PracticeDashboard() {
   }
 
   const busy = start.isPending;
+  const pendingMode = busy ? start.variables.mode : null;
   // Until the linked drill starts (and `start` leaves the address), the plan waits.
   const pendingStart = startParam !== null;
+  const streak = progression.data?.streakDays ?? 0;
+  const letters = weakestLetters(keyStats.data?.keys ?? [], 5);
+  const timeline = overview.data?.timeline ?? [];
+  // Every recent test when there are only a day or two of them, so the lines show real runs.
+  const points = overview.data
+    ? chartPoints(overview.data, (date) =>
+        new Date(`${date}T00:00:00`).toLocaleDateString(undefined, {
+          day: "numeric",
+          month: "short",
+        }),
+      ).points
+    : [];
   return (
-    <div className="flex flex-col gap-8">
+    <div className="pr-root flex flex-col gap-5">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Practice</h1>
-          <p className="mt-1 text-sm text-fg-muted">
-            Short drills that target your weakest keys, at a level that adapts as you improve.
+          <h1 className="pr-title text-4xl sm:text-5xl">Practice</h1>
+          <p className="mt-2 text-fg-muted">
+            Sharpen your skills with focused drills and personalised practice.
           </p>
         </div>
-        <Button
-          variant="secondary"
-          pending={busy && start.variables.mode === "daily"}
-          disabled={busy}
-          onClick={() => {
-            practise("daily");
-          }}
-        >
-          Today&apos;s drill
-        </Button>
+        {signedIn && streak > 0 && (
+          <Link href="/achievements" className="pr-streak">
+            <Icon name="flame" className="size-5" filled />
+            {streak} day streak
+            <Icon name="chevron" className="size-4" />
+          </Link>
+        )}
       </header>
 
       {guest && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-(--radius-card) border border-border bg-surface-muted/50 px-4 py-3 text-sm">
+        <div className="pr-card flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
           <p className="text-fg-muted">
             <span className="font-medium text-fg">Practising as a guest.</span> Every drill works;
             your levels stay on this device and nothing is saved to an account.
@@ -220,181 +248,130 @@ export function PracticeDashboard() {
       )}
 
       {authLoading || pendingStart || (signedIn && profile.isPending && !fromResult) ? (
-        <div
-          className="h-72 animate-pulse rounded-(--radius-card) bg-surface-muted"
-          aria-hidden="true"
-        />
+        <div className="h-52 animate-pulse rounded-2xl bg-surface-muted" aria-hidden="true" />
       ) : (
-        <FocusPlan
+        <TrainingCard
           keys={keys}
-          fromResult={fromResult}
           steps={steps}
-          progress={progress.data}
           done={done}
           busy={busy}
           pending={pendingStep}
           onStart={playStep}
-          levelOf={signedIn ? undefined : guestLevel}
+          onToggleKey={toggleKey}
         />
       )}
 
-      <KeyPicker onDrill={drillKeys} busy={busy} />
+      {signedIn && <StatsRow progress={progress.data} timeline={timeline} points={points} />}
 
-      {signedIn && (
-        <>
-          <StatsRow progress={progress.data} />
-          <div className="grid gap-4 lg:grid-cols-2">
-            <ChartCard
-              title="Keys you miss most"
-              subtitle="Letters over the last 30 days · click one to drill it"
-              action={
-                keyStats.data && weakestLetters(keyStats.data.keys).length > 1 ? (
-                  <Button
-                    variant="secondary"
-                    className="h-8 shrink-0 text-xs"
-                    disabled={busy}
-                    onClick={() => {
-                      drillKeys(weakestLetters(keyStats.data.keys, 3).map((key) => key.key));
-                    }}
-                  >
-                    Drill top 3
-                  </Button>
-                ) : undefined
-              }
-            >
-              {keyStats.isPending ? (
-                <div
-                  className="h-56 animate-pulse rounded-lg bg-surface-muted"
-                  aria-hidden="true"
-                />
-              ) : (
-                <KeyMissChart
-                  keys={weakestLetters(keyStats.data?.keys ?? [])}
-                  onDrill={drillKeys}
-                  busy={busy}
-                />
-              )}
-            </ChartCard>
-            <ChartCard title="Your speed" subtitle="Average wpm per day · last 30 days">
-              {overview.isPending ? (
-                <div
-                  className="h-56 animate-pulse rounded-lg bg-surface-muted"
-                  aria-hidden="true"
-                />
-              ) : (
-                <SpeedTrendChart
-                  points={overview.data?.timeline ?? []}
-                  perWeek={overview.data?.wpmPerWeek}
-                />
-              )}
-            </ChartCard>
-          </div>
-        </>
-      )}
+      <div className="grid gap-5 lg:grid-cols-2">
+        <KeysPanel
+          keys={letters}
+          loading={signedIn && keyStats.isPending}
+          signedIn={signedIn}
+          busy={busy}
+          onDrill={drillKeys}
+        />
+        <SpeedPanel
+          timeline={timeline}
+          points={points}
+          loading={signedIn && overview.isPending}
+          signedIn={signedIn}
+        />
+      </div>
 
-      <ModeGrid
-        profile={profile.data}
+      <PracticePaths
         progress={progress.data}
-        levelOf={signedIn ? undefined : guestLevel}
-        onPractise={practise}
+        levelOf={(mode: PracticeMode) =>
+          progress.data?.modes.find((entry) => entry.mode === mode)?.nextLevel ?? guestLevel(mode)
+        }
         busy={busy}
+        pending={pendingStep === null ? pendingMode : null}
+        onPractise={practise}
       />
 
-      {signedIn && (
-        <>
-          {profile.isError ? (
-            <p className="text-sm text-error">
-              Couldn&apos;t load your results: {errorMessage(profile.error)}
-            </p>
-          ) : (
-            profile.data && <Findings profile={profile.data} onPractise={practise} busy={busy} />
-          )}
-          {progress.data?.comparison && progress.data.comparison.keys.length > 0 && (
-            <ChartCard
-              title="Drilled keys: before and after"
-              subtitle={`Accuracy in regular tests before your first drill (${new Date(progress.data.comparison.since).toLocaleDateString()}) and since`}
-            >
-              <BeforeAfterChart keys={progress.data.comparison.keys} />
-            </ChartCard>
-          )}
+      {signedIn ? (
+        <TrainingPlan
+          progress={progress.data}
+          expanded={coachOpen}
+          onToggle={() => {
+            setCoachOpen((open) => !open);
+          }}
+        >
           <CoachPanel onPractise={practise} busy={busy} />
-        </>
-      )}
-
-      {guest && (
-        <section className="flex flex-col items-start gap-3 rounded-(--radius-card) border border-dashed border-border p-6">
-          <h2 className="text-base font-semibold">See your progress add up</h2>
-          <ul className="grid gap-1.5 text-sm text-fg-muted sm:grid-cols-2">
-            <li>✓ Your weakest keys found from every test</li>
-            <li>✓ Speed and accuracy charts over time</li>
-            <li>✓ Before-and-after results for drilled keys</li>
-            <li>✓ A coach that plans your practice</li>
-          </ul>
-          <ButtonLink href={`/signup?next=${encodeURIComponent(pathname)}`}>
-            Create a free account
-          </ButtonLink>
-        </section>
+        </TrainingPlan>
+      ) : (
+        guest && (
+          <section className="pr-card flex flex-wrap items-center justify-between gap-4 p-5">
+            <div className="flex items-center gap-4">
+              <span className="pr-coach" aria-hidden="true">
+                <Icon name="trophy" className="size-8" />
+              </span>
+              <div>
+                <h2 className="pr-title text-xl">Your training plan</h2>
+                <p className="text-sm text-fg-muted">
+                  Sign up for a coach that plans your week, plus your weak keys, speed charts and
+                  progress over time.
+                </p>
+              </div>
+            </div>
+            <ButtonLink href={`/signup?next=${encodeURIComponent(pathname)}`}>
+              Create a free account
+            </ButtonLink>
+          </section>
+        )
       )}
     </div>
   );
 }
 
-/** The headline numbers: drills done, how many passed, and speed and accuracy since. */
-function StatsRow({ progress }: { progress: PracticeProgress | undefined }) {
+/** The headline numbers: drills done, how many passed, recent speed and accuracy. */
+function StatsRow({
+  progress,
+  timeline,
+  points,
+}: {
+  progress: PracticeProgress | undefined;
+  timeline: readonly { averageWpm: number; averageAccuracy: number }[];
+  points: readonly ChartPoint[];
+}) {
   if (!progress) {
     return (
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-hidden="true">
+      <div className="grid grid-cols-2 gap-4 xl:grid-cols-4" aria-hidden="true">
         {[0, 1, 2, 3].map((index) => (
-          <div
-            key={index}
-            className="h-24 animate-pulse rounded-(--radius-card) bg-surface-muted"
-          />
+          <div key={index} className="h-24 animate-pulse rounded-2xl bg-surface-muted" />
         ))}
       </div>
     );
   }
-  const { comparison } = progress;
-  const wpm = {
-    before: comparison?.before.averageWpm ?? null,
-    after: comparison?.after.averageWpm ?? null,
-  };
-  const accuracy = {
-    before: comparison?.before.averageAccuracy ?? null,
-    after: comparison?.after.averageAccuracy ?? null,
-  };
-  const change = (
-    { before, after }: { before: number | null; after: number | null },
-    unit: string,
-  ) => {
-    if (after === null || before === null) return undefined;
-    const delta = after - before;
-    return {
-      text: `${delta > 0 ? "+" : ""}${delta.toFixed(1)}${unit}`,
-      good: Math.abs(delta) < 0.05 ? null : delta > 0,
-    };
-  };
+  const recent = points.slice(-16);
+  const wpm = timeline.at(-1)?.averageWpm ?? progress.comparison?.after.averageWpm ?? null;
+  const accuracy =
+    timeline.at(-1)?.averageAccuracy ?? progress.comparison?.after.averageAccuracy ?? null;
+  const passRate = progress.sessions > 0 ? progress.passed / progress.sessions : null;
   return (
-    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-      <StatTile label="Drills · 90 days" value={String(progress.sessions)} />
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <StatTile icon="checklist" value={String(progress.sessions)} label="Drills completed">
+        <ModeBars progress={progress} />
+      </StatTile>
       <StatTile
+        icon="trophy"
+        value={passRate === null ? "–" : `${String(Math.round(passRate * 100))}%`}
         label="Pass rate"
-        value={
-          progress.sessions > 0
-            ? `${String(Math.round((progress.passed / progress.sessions) * 100))}%`
-            : "–"
-        }
-        meter={progress.sessions > 0 ? progress.passed / progress.sessions : 0}
-      />
+      >
+        <span className="pr-bar pr-bar-thin w-full">
+          <span style={{ width: `${String((passRate ?? 0) * 100)}%` }} />
+        </span>
+      </StatTile>
+      <StatTile icon="gauge" value={wpm === null ? "–" : String(Math.round(wpm))} label="WPM">
+        <StatSpark values={recent.map((point) => point.wpm)} />
+      </StatTile>
       <StatTile
-        label="Speed since practice"
-        value={wpm.after === null ? "–" : `${String(Math.round(wpm.after))} wpm`}
-        delta={change(wpm, "")}
-      />
-      <StatTile
-        label="Accuracy since practice"
-        value={accuracy.after === null ? "–" : `${accuracy.after.toFixed(1)}%`}
-        delta={change(accuracy, "%")}
-      />
+        icon="target"
+        value={accuracy === null ? "–" : `${accuracy.toFixed(1)}%`}
+        label="Accuracy"
+      >
+        <StatSpark values={recent.map((point) => point.accuracy)} />
+      </StatTile>
     </div>
   );
 }

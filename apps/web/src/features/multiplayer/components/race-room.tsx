@@ -435,7 +435,11 @@ export function RaceRoomView({ code }: { code: string }) {
   const present = room.players.filter((player) => player.outcome !== "LEFT");
   const seated = room.players.filter((player) => player.outcome !== "LEFT").length;
 
-  const onTrack = phase.kind === "countdown" || phase.kind === "racing";
+  // Counting down or typing: the track says it all. Once the player is through, the status
+  // row is back (the results page keeps it), so the race ending doesn't push the page down.
+  const onTrack =
+    (phase.kind === "countdown" || phase.kind === "racing") &&
+    !room.players.some((player) => player.username === me && player.result !== null);
   const statusText =
     phase.kind === "lobby"
       ? lobbyStatus(room, me)
@@ -674,17 +678,20 @@ export function RaceRoomView({ code }: { code: string }) {
     />
   );
 
-  if (phase.kind === "finished") {
-    return (
-      <div className="flex flex-col gap-6">
-        {header}
-        {room.nextCode && room.visibility !== "MATCH" && (
-          <Alert tone="info">Someone opened a rematch with the same settings. Join them!</Alert>
-        )}
-        {finishView}
-      </div>
-    );
-  }
+  // The results page. Being through while others race and the race ending render exactly
+  // this tree, so when the last racer finishes the results update in place: a different
+  // layout would make React rebuild them (the page flashing, the celebration replaying and
+  // the scroll jumping back).
+  const resultsPage = (
+    <div className="flex flex-col gap-6">
+      {header}
+      {phase.kind === "finished" && room.nextCode && room.visibility !== "MATCH" ? (
+        <Alert tone="info">Someone opened a rematch with the same settings. Join them!</Alert>
+      ) : null}
+      {finishView}
+    </div>
+  );
+  if (phase.kind === "finished") return resultsPage;
 
   // Countdown or racing. While the clock counts down, the players and the start bar hold the
   // track's place; when it ends, the track takes over. The track keeps its space all along
@@ -720,16 +727,10 @@ export function RaceRoomView({ code }: { code: string }) {
       controlsElsewhere
     />
   );
-  // Through while others still race: the results so far, with the race going on below.
-  if (meInRoom?.result) {
-    return (
-      <div className="flex flex-col gap-6">
-        {header}
-        {finishView}
-        {players}
-      </div>
-    );
-  }
+  // Through while others still race: the results alone. Their podium and table already follow
+  // the racers still typing (progress rings, "still racing · 43%"), so a live track below
+  // would list every racer a third time.
+  if (meInRoom?.result) return resultsPage;
   if (!assignment) {
     return (
       <div className="flex flex-col gap-6">

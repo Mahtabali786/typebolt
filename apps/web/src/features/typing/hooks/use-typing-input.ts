@@ -10,6 +10,18 @@ import type { useTypingPreferences } from "./use-typing-preferences";
 
 type Preferences = ReturnType<typeof useTypingPreferences>["preferences"];
 
+/** Runs `run` when the page is idle (soon after, where requestIdleCallback is missing). */
+function requestIdle(run: () => void): number {
+  if (typeof window.requestIdleCallback === "function")
+    return window.requestIdleCallback(run, { timeout: 2000 });
+  return window.setTimeout(run, 300);
+}
+
+function cancelIdle(handle: number): void {
+  if (typeof window.cancelIdleCallback === "function") window.cancelIdleCallback(handle);
+  window.clearTimeout(handle);
+}
+
 /** A key's sound already played on its keydown, so its typing action doesn't play it again. */
 const SAME_PRESS_MS = 120;
 
@@ -47,9 +59,15 @@ export function useTypingInput(
       if (!live) return;
       engine.current = loaded;
       loaded.preloadSounds(sound.current);
+      // The audio device opens while the page is idle, not on the first keystroke.
+      idle = requestIdle(() => {
+        if (live) loaded.warmAudio();
+      });
     });
+    let idle = 0;
     return () => {
       live = false;
+      cancelIdle(idle);
     };
   }, [soundOn, preferences.sound]);
 

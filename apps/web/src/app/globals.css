@@ -3,6 +3,8 @@
 @custom-variant dark (&:where(.dark, .dark *));
 /* Applied while a test is running with "hide interface while typing" on. */
 @custom-variant typing (&:where([data-typing] *));
+/* Short screens (laptops with a browser's toolbars): the typing test tightens to stay at eye level. */
+@custom-variant short (@media (max-height: 820px));
 
 /*
  * TypeBolt design tokens (sampled from the design system).
@@ -170,6 +172,60 @@
 }
 
 /* Professional themes: quiet palettes with an even, readable text contrast. */
+[data-typing-theme="light"],
+:root[data-typing-theme="light"] {
+  --tl-bg: #ffffff;
+  --tl-surface: #f6f7f8;
+  --tl-surface-muted: #eceef1;
+  --tl-border: #dfe2e7;
+  --tl-fg: #15171c;
+  --tl-fg-muted: #555c68;
+  --tl-fg-subtle: #959ba5;
+  --tl-accent: #2563eb;
+  --tl-accent-fg: #ffffff;
+  --tl-accent-soft: #e2ebfd;
+  --tl-success: #15803d;
+  --tl-error: #d42a2a;
+  --tl-warning: #a85a00;
+  --tl-chart-raw: #7c3aed;
+}
+[data-typing-theme="dark"],
+:root[data-typing-theme="dark"] {
+  color-scheme: dark;
+  --tl-bg: #0c0d0f;
+  --tl-surface: #141519;
+  --tl-surface-muted: #1c1e23;
+  --tl-border: #2a2d34;
+  --tl-fg: #f1f2f4;
+  --tl-fg-muted: #a1a6b0;
+  --tl-fg-subtle: #626873;
+  --tl-accent: #6fa8ff;
+  --tl-accent-fg: #0c0d0f;
+  --tl-accent-soft: #172539;
+  --tl-success: #4ade80;
+  --tl-error: #f87171;
+  --tl-warning: #fbbf24;
+  --tl-chart-raw: #c084fc;
+}
+/* Simple: soft grey, warm text and a muted gold, low glare for long sessions. */
+[data-typing-theme="simple"],
+:root[data-typing-theme="simple"] {
+  color-scheme: dark;
+  --tl-bg: #26282b;
+  --tl-surface: #2d3034;
+  --tl-surface-muted: #34373c;
+  --tl-border: #3f4349;
+  --tl-fg: #e6e3da;
+  --tl-fg-muted: #a8a69f;
+  --tl-fg-subtle: #6f706f;
+  --tl-accent: #d8b35a;
+  --tl-accent-fg: #26282b;
+  --tl-accent-soft: #474033;
+  --tl-success: #9ccc8a;
+  --tl-error: #e8776d;
+  --tl-warning: #e0a458;
+  --tl-chart-raw: #7fb3c9;
+}
 [data-typing-theme="paper"],
 :root[data-typing-theme="paper"] {
   --tl-bg: #f7f5f0;
@@ -894,6 +950,9 @@
   z-index: -1;
   overflow: hidden;
   border-radius: inherit;
+  /* Its own compositor layer, sized by its box: typing repaints the text, never this. */
+  contain: strict;
+  will-change: transform;
 }
 .tl-backdrop-fixed {
   position: fixed;
@@ -2489,9 +2548,22 @@
   }
 }
 
-/* The width shared by the site header and the typing page, so their edges line up. */
+/*
+ * The width shared by the site header and the wide pages (typing test, practice, analytics,
+ * leaderboards), so their edges line up. Narrower pages centre their content inside it.
+ */
 @theme {
-  --container-page: 64rem;
+  --container-page: 84rem;
+  /* Content pages (competitions, friends, profiles…): the race page's comfortable width. */
+  --container-content: 64rem;
+}
+
+/*
+ * Side margins that grow with the screen: about 5% of its width (16px on a phone, up to
+ * 72px), so pages never run edge to edge on a laptop.
+ */
+@utility page-x {
+  padding-inline: clamp(1rem, 5vw, 4.5rem);
 }
 
 @theme inline {

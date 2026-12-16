@@ -266,8 +266,11 @@ export function TrendChart<K extends string>({
             {current && (
               <div
                 role="status"
-                className="pointer-events-none absolute top-1 w-40 rounded-lg border border-border bg-surface px-3 py-2 text-xs shadow-lg"
-                style={{ left: Math.min(width - 168, Math.max(0, x(active ?? 0) + 12)) }}
+                // A transform, not `left`: following the pointer never shifts layout.
+                className="pointer-events-none absolute top-1 left-0 w-40 rounded-lg border border-border bg-surface px-3 py-2 text-xs shadow-lg will-change-transform"
+                style={{
+                  transform: `translate3d(${String(Math.min(width - 168, Math.max(0, x(active ?? 0) + 12)))}px, 0, 0)`,
+                }}
               >
                 <p className="mb-1 text-fg-muted">{bucketLabel(current.date)}</p>
                 {series.map((item) => (

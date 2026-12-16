@@ -117,7 +117,15 @@ export const useTestPreferencesStore = create<TestPreferencesState>()(
     }),
     {
       name: "typinglab:test-preferences",
-      version: 1,
+      version: 2,
+      // Version 2 made the default text smaller (32 → 28 px): a browser still on the old
+      // default moves to the new one; any other size someone chose is kept.
+      migrate: (persisted, version) => {
+        const stored = persisted as { guest?: { display?: { fontSize?: unknown } } } | null;
+        const display = stored?.guest?.display;
+        if (version < 2 && display?.fontSize === 32) display.fontSize = 28;
+        return persisted as TestPreferencesState;
+      },
       // A stored setup from an older version is re-validated and repaired, never trusted.
       merge: (persisted, current) => {
         const stored = (persisted ?? {}) as Partial<TestPreferencesState>;

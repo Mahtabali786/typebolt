@@ -37,7 +37,7 @@ import { useSwallowAfterFinish } from "../hooks/use-swallow-after-finish";
 import { useTypingPreferences } from "../hooks/use-typing-preferences";
 import { useTypingInput } from "../hooks/use-typing-input";
 import {
-  useLiveSnapshot,
+  useDeferredLiveSnapshot,
   useSession,
   useDeferredText,
   useSessionStatus,
@@ -378,7 +378,7 @@ export function TypingTest({
 
   return (
     <TypingStage display={look} motion={motion} bare={page}>
-      <div ref={layout} className="flex flex-col gap-4">
+      <div ref={layout} className="flex flex-col gap-4 short:gap-2.5">
         <div className="transition-opacity duration-300 focus-within:opacity-100 hover:opacity-100 typing:opacity-0">
           <TestToolbar
             setup={built.setup}
@@ -607,7 +607,8 @@ function TestStats({
   blind: boolean;
   motion: MotionPreset | null;
 }) {
-  const snapshot = useLiveSnapshot(session);
+  // After the keystroke's frame: the letter paints first, the numbers follow.
+  const snapshot = useDeferredLiveSnapshot(session);
   const running = snapshot.status === "running";
   const committedWords = snapshot.words.filter((item) => item.committed).length;
   return (

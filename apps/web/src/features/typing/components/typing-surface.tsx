@@ -53,6 +53,27 @@ const BLIND_CLASS: Record<CharState, string> = {
   missed: "text-fg-subtle",
 };
 
+/** A word's letters box: a committed word with a mistake gets a wavy underline. */
+function lettersClass(isCode: boolean, committedWrong: boolean): string {
+  return cx(
+    "rounded-[0.2em]",
+    !isCode && "inline-block",
+    committedWrong &&
+      "underline decoration-error/70 decoration-wavy decoration-1 underline-offset-[0.35em]",
+  );
+}
+
+type WordView = EngineSnapshot["words"][number];
+/** A word the fast path changes: its elements, and its view before and after the key. */
+interface WordEdit {
+  index: number;
+  element: HTMLElement;
+  letters: HTMLElement;
+  separator: HTMLElement;
+  before: WordView;
+  after: WordView;
+}
+
 const BLINK_SECONDS = { off: 0, slow: 1.6, normal: 1.1, fast: 0.7 } as const;
 
 /** Words rendered at once: enough for the visible lines plus room to scroll. */
@@ -255,10 +276,10 @@ export function TypingSurface({
   const currentWord = useRef<HTMLSpanElement>(null);
   /** What React last rendered, and the word the fast path changed since (see `revert`). */
   const rendered = useRef(snapshot);
-  const patchedWord = useRef<number | null>(null);
+  const patchedWords = useRef(new Set<number>());
   useLayoutEffect(() => {
     rendered.current = snapshot;
-    patchedWord.current = null;
+    patchedWords.current.clear();
   });
   // One Map for the component's life (render-time cache of word elements; see below).
   const [wordElements] = useState(() => new Map<number, { deps: unknown[]; element: ReactNode }>());
@@ -673,12 +694,13 @@ export function TypingSurface({
 
   // The caret: one element that travels to the next character. Placed after each render,
   // and straight after a fast keystroke (below), which doesn't wait for one.
-  const placeCaret = () => {
+  const placeCaret = (wordIndex?: number) => {
     const element = caret.current;
     const root = inner.current;
     // The current word's own mark first: a stale one elsewhere must never hold the caret.
+    const at = typeof wordIndex === "number" ? wordIndex : cursor.word;
     const target =
-      root?.querySelector<HTMLElement>(`[data-w="${String(cursor.word)}"] [data-caret]`) ??
+      root?.querySelector<HTMLElement>(`[data-w="${String(at)}"] [data-caret]`) ??
       root?.querySelector<HTMLElement>("[data-caret]") ??
       null;
     if (!element || !root) return;
@@ -712,56 +734,115 @@ export function TypingSurface({
     else glider.current.jump(box);
     last.current.placed = true;
   };
-  useLayoutEffect(placeCaret);
+  useLayoutEffect(() => {
+    placeCaret();
+  });
 
   // The fast path (like a plain DOM typing test): a keystroke that only changes letters of
-  // the current word recolours them and moves the caret right here, so the browser paints
-  // it at once; React renders the same state just after (TestText). Anything else returns
-  // false and renders as usual.
+  // the current word, finishes it, or moves on to the next word on the same line (Space)
+  // recolours the letters and moves the caret right here, so the browser paints it in the
+  // very next frame; React renders the same state just after (TestText). Anything else (a
+  // new line, new words loaded, backspace into an earlier word) returns false and renders
+  // as usual. Every element touched is noted, so `revert` can put back what React rendered.
+  const wordParts = (index: number) => {
+    const root = inner.current;
+    const element = root?.querySelector<HTMLElement>(`[data-w="${String(index)}"]`);
+    if (!element) return null;
+    const letters = element.firstElementChild;
+    if (!(letters instanceof HTMLElement)) return null;
+    const after = letters.nextElementSibling;
+    // A space is one box; a line-break marker sits in a wrapper (see Separator).
+    const separator =
+      after instanceof HTMLElement
+        ? after.firstElementChild instanceof HTMLElement && !after.hasAttribute("data-caret")
+          ? after.firstElementChild
+          : after
+        : null;
+    return { element, letters, separator };
+  };
   const patch = (previous: EngineSnapshot, next: EngineSnapshot): boolean => {
     if (isCode || display.reverse || display.blind || hideUntyped || composition) return false;
     if (next.status !== "running" || previous.status !== "running") return false;
-    const index = next.cursor.word;
-    if (previous.cursor.word !== index || previous.words.length !== next.words.length) return false;
-    const before = previous.words[index];
-    const after = next.words[index];
-    if (!before || !after || before.committed || after.committed) return false;
-    const length = after.chars.length;
-    if (before.chars.length !== length) return false;
-    if (previous.cursor.char >= length || next.cursor.char >= length) return false;
+    if (previous.words.length !== next.words.length) return false;
+    const from = previous.cursor.word;
+    const to = next.cursor.word;
+    // The same word, or one step on to the next (a space).
+    if (to !== from && to !== from + 1) return false;
+    const last = next.words.length - 1;
+    if (to === last || from === last) return false;
+    // A window move re-renders the words (see "Advance the window").
+    if (to - start >= 20 + WINDOW_STEP || to >= start + WINDOW) return false;
     for (let at = 0; at < next.words.length; at++) {
-      if (at !== index && previous.words[at] !== next.words[at]) return false;
+      if (at !== from && at !== to && previous.words[at] !== next.words[at]) return false;
     }
-    const word = currentWord.current;
-    if (word?.children.length !== length) return false;
-    for (let at = 0; at < length; at++) {
-      const state = after.chars[at]?.state;
-      if (!state || state === before.chars[at]?.state) continue;
-      const span = word.children[at] as HTMLElement;
-      span.dataset.state = state;
-      span.className = STATE_CLASS[state];
+    const changed = to === from ? [to] : [from, to];
+    const edits: WordEdit[] = [];
+    for (const index of changed) {
+      const part = wordParts(index);
+      const before = previous.words[index];
+      const after = next.words[index];
+      if (!part?.separator || !before || !after) return false;
+      // Extra letters add elements: React draws those.
+      const length = after.chars.length;
+      if (before.chars.length !== length || part.letters.children.length !== length) return false;
+      if (index === to && after.committed) return false;
+      edits.push({
+        index,
+        element: part.element,
+        letters: part.letters,
+        separator: part.separator,
+        before,
+        after,
+      });
     }
-    word.children[previous.cursor.char]?.removeAttribute("data-caret");
-    word.children[next.cursor.char]?.setAttribute("data-caret", "");
-    patchedWord.current = index;
-    placeCaret();
+    // A space onto a new line scrolls the text: React's layout effects do that.
+    const [first, second] = edits;
+    if (first && second && Math.abs(second.element.offsetTop - first.element.offsetTop) > 1)
+      return false;
+
+    for (const { index, letters, separator, before, after } of edits) {
+      for (let at = 0; at < after.chars.length; at++) {
+        const state = after.chars[at]?.state;
+        const span = letters.children[at];
+        if (!state || state === before.chars[at]?.state || !(span instanceof HTMLElement)) continue;
+        span.dataset.state = state;
+        span.className = STATE_CLASS[state];
+      }
+      if (after.committed !== before.committed || after.correct !== before.correct)
+        letters.className = lettersClass(isCode, after.committed && !after.correct);
+      letters.toggleAttribute("data-current", index === to);
+      // The caret mark: on a letter, or on the separator once the word is typed out.
+      const caretAt = index === to ? next.cursor.char : -1;
+      for (let at = 0; at < letters.children.length; at++)
+        letters.children[at]?.toggleAttribute("data-caret", at === caretAt);
+      separator.toggleAttribute("data-caret", caretAt >= after.chars.length);
+      patchedWords.current.add(index);
+    }
+    placeCaret(to);
     return true;
   };
   const revert = () => {
-    const index = patchedWord.current;
-    patchedWord.current = null;
-    const word = currentWord.current;
     const shown = rendered.current;
-    const chars = index === null ? undefined : shown.words[index]?.chars;
-    if (index === null || !word || word.children.length !== chars?.length) return;
-    const caretAt = shown.cursor.word === index ? shown.cursor.char : -1;
-    chars.forEach((char, at) => {
-      const span = word.children[at] as HTMLElement;
-      span.dataset.state = char.state;
-      span.className = STATE_CLASS[char.state];
-      if (at === caretAt) span.setAttribute("data-caret", "");
-      else span.removeAttribute("data-caret");
-    });
+    const caretWord = shown.status === "finished" ? -1 : shown.cursor.word;
+    for (const index of patchedWords.current) {
+      const part = wordParts(index);
+      const word = shown.words[index];
+      if (!part || part.letters.children.length !== word?.chars.length) continue;
+      const caretAt = index === caretWord ? shown.cursor.char : -1;
+      word.chars.forEach((char, at) => {
+        const span = part.letters.children[at] as HTMLElement;
+        span.dataset.state = char.state;
+        span.className = STATE_CLASS[char.state];
+        span.toggleAttribute("data-caret", at === caretAt);
+      });
+      part.letters.className = lettersClass(
+        isCode,
+        word.committed && !word.correct && !display.blind,
+      );
+      part.letters.toggleAttribute("data-current", index === caretWord);
+      part.separator?.toggleAttribute("data-caret", caretAt >= word.chars.length);
+    }
+    patchedWords.current.clear();
   };
   useImperativeHandle(fast, () => ({ patch, revert }));
   useEffect(
@@ -971,7 +1052,8 @@ export function TypingSurface({
         // Code scrolls: keyboard users must be able to reach it to scroll it (WCAG 2.1.1).
         {...(isCode && { tabIndex: 0, role: "region", "aria-label": "Code to type" })}
         className={cx(
-          "relative rounded-lg select-none",
+          // Layout contained: a new word or line relays out the text, not the whole page.
+          "relative rounded-lg [contain:layout_style] select-none",
           // Lines above and below the window are clipped; the sides aren't, so a caret (and
           // its effect) at the very start or end of a line is never cut off.
           isCode ? "max-h-[60vh] overflow-y-auto" : "overflow-x-visible overflow-y-clip",
@@ -979,8 +1061,15 @@ export function TypingSurface({
         style={{
           // Code keeps its columns: a proportional font choice falls back to monospace there.
           ...typingTextStyle(look, isCode),
-          // Never wider than the screen allows on phones.
-          fontSize: `clamp(15px, 5.2vw, ${String(look.fontSize)}px)`,
+          // Never wider than the screen allows on phones, nor taller than a short screen
+          // allows (the text stays at eye level on a laptop).
+          fontSize: `clamp(15px, min(5.2vw, 4.4vh), ${String(look.fontSize)}px)`,
+          // The gap between words is a box, not a space character (see Separator), so the
+          // word spacing setting widens that box; CSS word-spacing never reaches it.
+          ...({ "--tl-word-gap": `${String(look.wordSpacing)}em` } as CSSProperties),
+          // One glyph per typed character: a ligature (fi, ==, ->) would merge two letters
+          // into one shape, and the caret and colours would split it.
+          fontVariantLigatures: "none",
           lineHeight: look.lineHeight,
           ...(!isCode && { height: `${String(look.visibleLines * look.lineHeight)}em` }),
         }}
@@ -1161,12 +1250,7 @@ const Word = memo(function Word({
       <span
         ref={current ? currentRef : undefined}
         data-current={current ? "" : undefined}
-        className={cx(
-          "rounded-[0.2em]",
-          !isCode && "inline-block",
-          committedWrong &&
-            "underline decoration-error/70 decoration-wavy decoration-1 underline-offset-[0.35em]",
-        )}
+        className={lettersClass(isCode, committedWrong)}
       >
         {shown.map((char, position) => (
           <span
@@ -1227,13 +1311,15 @@ function Separator({
         {"\n"}
       </>
     ) : (
-      <span className="me-[0.6em]">{mark}</span>
+      <span className="me-[calc(0.6em+var(--tl-word-gap,0em))]">{mark}</span>
     );
   }
-  // One monospace space wide (0.6em). The zero-width space gives the box a line's height and
-  // the letters' baseline (a lone space collapsed to nothing, so a caret on it vanished).
+  // One monospace space wide (0.6em), plus the word spacing setting: the same width whether
+  // or not the caret is on it, so words never shift as you type. The zero-width space gives
+  // the box a line's height and the letters' baseline (a lone space collapsed to nothing, so
+  // a caret on it vanished).
   return (
-    <span {...at} className="inline-block min-w-[0.6em]">
+    <span {...at} className="inline-block min-w-[calc(0.6em+var(--tl-word-gap,0em))]">
       {preview}
       {"\u200B"}
     </span>

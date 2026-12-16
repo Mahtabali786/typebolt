@@ -40,14 +40,14 @@ function Sample({ cosmetic, name }: { cosmetic: Cosmetic; name: string }) {
           name={name}
           url={null}
           showcase={{ frame: cosmetic.id, avatar: null }}
-          size={44}
+          size={52}
         />
       );
     case "avatar":
-      return <EmblemAvatar id={cosmetic.id} size={52} />;
+      return <EmblemAvatar id={cosmetic.id} size={60} />;
     case "banner":
       return (
-        <Banner id={cosmetic.id} className="h-14 w-full">
+        <Banner id={cosmetic.id} preview className="h-16 w-full">
           <span />
         </Banner>
       );
@@ -107,7 +107,7 @@ export function Collectibles({
                   onPick(slot, worn ? null : cosmetic.id);
                 }}
                 className={cx(
-                  "rw-card flex h-full w-full flex-col items-center gap-2 rounded-2xl border bg-surface p-3 text-center",
+                  "rw-card relative flex h-full w-full flex-col items-center gap-2 rounded-2xl border bg-surface p-3 text-center",
                   worn ? "border-accent ring-2 ring-accent/30" : "border-border",
                   !open && "cursor-not-allowed",
                   open && !editable && "cursor-default",
@@ -117,12 +117,32 @@ export function Collectibles({
               >
                 <span
                   className={cx(
-                    "grid min-h-16 w-full place-items-center",
-                    !open && "opacity-40 grayscale",
+                    "relative grid min-h-20 w-full place-items-center",
+                    // Locked: the real colours, softened, so you can see what you're earning.
+                    !open && "opacity-60 saturate-[0.55]",
                   )}
                 >
                   <Sample cosmetic={cosmetic} name={name} />
                 </span>
+                {!open && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-2 right-2 grid size-6 place-items-center rounded-full border border-border bg-surface-muted text-fg-muted"
+                  >
+                    <svg
+                      viewBox="0 0 24 24"
+                      className="size-3.5"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <rect x="5" y="11" width="14" height="10" rx="2" />
+                      <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+                    </svg>
+                  </span>
+                )}
                 <span className={cx("text-sm font-semibold", !open && "text-fg-muted")}>
                   {cosmetic.name}
                 </span>
@@ -141,7 +161,7 @@ export function Collectibles({
                       ? editable
                         ? "Tap to wear"
                         : "Unlocked"
-                      : `🔒 ${requirement(cosmetic)}`}
+                      : requirement(cosmetic)}
                 </span>
               </button>
             </li>

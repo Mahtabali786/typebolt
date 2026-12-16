@@ -59,7 +59,7 @@ function ClimbHigher({
       href={signedIn ? (board === "speed" ? "/" : "/race") : "/login?next=/leaderboards"}
       className="lb-promo flex items-center gap-3 px-4 py-2.5 hover:brightness-105 sm:ms-auto"
     >
-      <Icon name="bolt" className="size-6 text-(--gold-2)" filled />
+      <Icon name="bolt" className="size-6 text-accent" filled />
       <span className="flex flex-col">
         <span className="text-sm font-bold">Climb higher</span>
         <span className="text-xs text-fg-muted">{line}</span>
@@ -102,7 +102,7 @@ export function LeaderboardView() {
       <div
         role="tablist"
         aria-label="Leaderboards"
-        className="lb-card flex [scrollbar-width:thin] gap-1 overflow-x-auto p-1.5"
+        className="lb-card lb-tabs flex gap-1 overflow-x-auto p-1.5"
       >
         {TABS.map((item) => (
           <button
@@ -117,7 +117,7 @@ export function LeaderboardView() {
           >
             <Icon
               name={item.icon}
-              className="size-4.5 text-(--gold-2)"
+              className="size-4.5 text-accent"
               filled={item.icon !== "laurel"}
             />
             {item.label}
@@ -153,7 +153,7 @@ export function LeaderboardView() {
             <Alert tone="error">{errorMessage(board.error)}</Alert>
           ) : entries.length === 0 ? (
             <div className="lb-card px-6 py-14 text-center">
-              <Icon name="trophy" className="mx-auto size-10 text-(--gold-2)" />
+              <Icon name="trophy" className="mx-auto size-10 text-accent" />
               <p className="mt-2 font-semibold">Nobody here yet</p>
               <p className="mt-1 text-sm text-fg-muted">
                 {filters.scope === "friends"

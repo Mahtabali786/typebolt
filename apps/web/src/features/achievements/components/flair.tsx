@@ -11,7 +11,7 @@ import { Avatar } from "@/components/ui/avatar";
 import { cx } from "@/lib/cx";
 
 import { RARITY_TONE, inkOf } from "../lib/palette";
-import { Glyph } from "./glyph";
+import { BannerArt, FrameRing, Medallion, ringWidth } from "./cosmetic-art";
 import { RewardArt } from "./reward-art";
 
 /** Ranks get rarer as they climb: Beginner is common, Grandmaster mythic. */
@@ -31,25 +31,11 @@ export function RankInsignia({ level, size = 88 }: { level: number; size?: numbe
   );
 }
 
-/** An emblem avatar: a symbol on a disc in its rarity colours. */
+/** An emblem avatar: its symbol on a medallion minted in its rarity's metal and colours. */
 export function EmblemAvatar({ id, size }: { id: string; size: number }) {
   const cosmetic = cosmeticById("avatar", id);
   if (!cosmetic?.glyph) return null;
-  const tone = RARITY_TONE[cosmetic.rarity];
-  return (
-    <span
-      className="inline-grid shrink-0 place-items-center rounded-full"
-      style={{
-        width: size,
-        height: size,
-        background: `radial-gradient(circle at 35% 30%, ${tone.light}, ${tone.base} 55%, ${tone.dark})`,
-      }}
-    >
-      <svg viewBox="0 0 24 24" width={size * 0.55} height={size * 0.55} aria-hidden="true">
-        <Glyph glyph={cosmetic.glyph} color="#fff" />
-      </svg>
-    </span>
-  );
+  return <Medallion glyph={cosmetic.glyph} rarity={cosmetic.rarity} size={size} />;
 }
 
 /** A profile picture (photo, emblem or initials) inside the chosen frame. */
@@ -67,32 +53,28 @@ export function FramedAvatar({
   const inner = showcase.avatar ? (
     <EmblemAvatar id={showcase.avatar} size={size} />
   ) : (
-    <Avatar name={name} url={url} size="lg" />
+    // The photo or initials fill the circle exactly, initials scaled to it.
+    <span
+      className="grid size-full place-items-center [&>*]:size-full! [&>*]:text-[length:0.38em]!"
+      style={{ fontSize: size }}
+    >
+      <Avatar name={name} url={url} size="lg" />
+    </span>
   );
-  const frame = showcase.frame && showcase.frame !== "plain" ? showcase.frame : null;
+  const frame = showcase.frame ?? "plain";
+  const ring = ringWidth(size);
   return (
     <span
-      className={cx("rw-frame relative inline-grid shrink-0 place-items-center rounded-full")}
-      data-frame={frame ?? undefined}
-      style={{ width: size + 12, height: size + 12 }}
+      className="rw-frame relative inline-grid shrink-0 place-items-center rounded-full"
+      style={{ width: size + ring * 2, height: size + ring * 2 }}
     >
-      <span className="grid size-full place-items-center overflow-hidden rounded-full p-1.5">
-        <span
-          className="grid place-items-center overflow-hidden rounded-full"
-          style={{ width: size, height: size }}
-        >
-          {inner}
-        </span>
+      <span
+        className="grid place-items-center overflow-hidden rounded-full"
+        style={{ width: size, height: size }}
+      >
+        {inner}
       </span>
-      {frame === "crown" && (
-        <svg
-          viewBox="0 0 24 24"
-          className="absolute -top-3 left-1/2 w-7 -translate-x-1/2 drop-shadow"
-          aria-hidden="true"
-        >
-          <Glyph glyph="crown" color="#f6c445" />
-        </svg>
-      )}
+      <FrameRing frame={frame} size={size} />
     </span>
   );
 }
@@ -120,14 +102,20 @@ export function TitlePlate({ id, className }: { id: string | null; className?: s
   );
 }
 
-/** A banner backdrop behind profile and gallery headers. */
+/**
+ * A banner: its scene behind profile and gallery headers. With content on top, a scrim in
+ * the surface colour fades in from the start side so the name and text stay readable;
+ * `preview` shows the scene alone (the collectibles grid).
+ */
 export function Banner({
   id,
   className,
+  preview = false,
   children,
 }: {
   id: string | null;
   className?: string;
+  preview?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -136,8 +124,14 @@ export function Banner({
         "rw-banner relative overflow-hidden rounded-2xl border border-border",
         className,
       )}
-      data-banner={id ?? "dawn"}
     >
+      <BannerArt id={id} />
+      {!preview && (
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-linear-to-r from-surface/90 via-surface/70 to-surface/15"
+        />
+      )}
       <div className="relative">{children}</div>
     </div>
   );

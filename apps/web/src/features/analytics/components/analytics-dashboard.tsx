@@ -249,10 +249,13 @@ export function AnalyticsDashboard() {
           <Ready query={overview}>{(data) => <CharactersCard overview={data} />}</Ready>
         </div>
 
-        <div className="grid gap-4 xl:grid-cols-[minmax(0,2.3fr)_minmax(0,1fr)_minmax(0,1fr)]">
-          <Ready query={keys} height="h-56">
-            {(data) => <KeyboardCard keys={data} />}
-          </Ready>
+        {/* The keyboard gets a row of its own, so its keys are big enough to read. */}
+        <div className="grid gap-4 md:grid-cols-2">
+          <div className="min-w-0 md:col-span-2">
+            <Ready query={keys} height="h-56">
+              {(data) => <KeyboardCard keys={data} />}
+            </Ready>
+          </div>
           <Ready query={keys}>{(data) => <MistypedKeysCard keys={data} />}</Ready>
           <Ready query={keys}>{(data) => <SlowKeysCard keys={data} />}</Ready>
         </div>

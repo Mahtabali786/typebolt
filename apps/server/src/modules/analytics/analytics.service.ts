@@ -1,4 +1,5 @@
 import {
+  ANALYTICS_RECENT_TESTS,
   describeSetup,
   testSetupSchema,
   type AnalyticsErrors,
@@ -104,11 +105,12 @@ export async function getOverview(
         };
 
   const timeZone = await analyticsRepository.timeZone(userId);
-  const [period, previous, timeline, bands] = await Promise.all([
+  const [period, previous, timeline, bands, recent] = await Promise.all([
     analyticsRepository.period(current),
     previousWindow ? analyticsRepository.period(previousWindow) : Promise.resolve(null),
     analyticsRepository.timeline(current, bucket, timeZone),
     analyticsRepository.consistencyBands(current),
+    analyticsRepository.recentTests(current, ANALYTICS_RECENT_TESTS),
   ]);
 
   const tests = new Map(bands.map((band) => [band.band, band.tests]));
@@ -126,6 +128,14 @@ export async function getOverview(
       averageRawWpm: Number(point.avg_raw.toFixed(1)),
       averageAccuracy: Number(point.avg_accuracy.toFixed(2)),
       averageConsistency: Number(point.avg_consistency.toFixed(1)),
+    })),
+    tests: recent.reverse().map((test) => ({
+      at: test.at.toISOString(),
+      wpm: Number(test.wpm.toFixed(1)),
+      rawWpm: Number(test.raw_wpm.toFixed(1)),
+      accuracy: Number(test.accuracy.toFixed(2)),
+      consistency: Number(test.consistency.toFixed(1)),
+      seconds: Math.round(test.duration_ms / 1000),
     })),
     characters: {
       correct: Number(period.correct ?? 0),

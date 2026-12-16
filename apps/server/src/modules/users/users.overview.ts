@@ -29,6 +29,25 @@ const round1 = (value: number) => Math.round(value * 10) / 10;
 const maybeRound1 = (value: number | null | undefined) =>
   value === null || value === undefined ? null : round1(value);
 
+/** A stored run's per-second WPM, thinned to at most `max` evenly spaced points. */
+export function sampleWpm(samples: unknown, max = 30): number[] {
+  if (!Array.isArray(samples)) return [];
+  const wpm = samples.flatMap((sample: unknown) =>
+    typeof sample === "object" &&
+    sample !== null &&
+    "wpm" in sample &&
+    typeof sample.wpm === "number" &&
+    Number.isFinite(sample.wpm)
+      ? [round1(sample.wpm)]
+      : [],
+  );
+  if (wpm.length <= max) return wpm;
+  return Array.from(
+    { length: max },
+    (_, index) => wpm[Math.round((index * (wpm.length - 1)) / (max - 1))] ?? 0,
+  );
+}
+
 export async function profileOverview(
   username: string,
   viewer: AuthContext | undefined,
@@ -36,7 +55,7 @@ export async function profileOverview(
 ): Promise<ProfileOverview> {
   const user = await findVisibleUser(username, viewer);
   const season = await findActiveSeason(now);
-  const [relationship, [tests], [races], streakDays, rating, bests, achievements, shared] =
+  const [relationship, [tests], [races], streakDays, rating, bests, achievements, shared, recent] =
     await Promise.all([
       viewer ? relationshipBetween(viewer.userId, user.id) : Promise.resolve("none" as const),
       usersRepository.testStats(user.id),
@@ -46,6 +65,7 @@ export async function profileOverview(
       getPersonalBests(user.id),
       usersRepository.unlockedAchievements(user.id),
       usersRepository.sharedResults(user.id, 6),
+      usersRepository.recentWpm(user.id, 20),
     ]);
 
   return {
@@ -58,6 +78,7 @@ export async function profileOverview(
       races: races?.races ?? 0,
       wins: races?.wins ?? 0,
       streakDays,
+      recentWpm: recent.reverse().map(round1),
     },
     rating:
       season && rating && rating.gamesPlayed > 0
@@ -99,6 +120,7 @@ export async function profileOverview(
               wpm: round1(result.wpm),
               accuracy: round1(result.accuracy),
               sharedAt: result.sharedAt.toISOString(),
+              samples: sampleWpm(result.speedSamples),
             },
           ]
         : [],

@@ -67,6 +67,8 @@ export const profileOverviewSchema = z.object({
     races: z.number().int(),
     wins: z.number().int(),
     streakDays: z.number().int(),
+    /** WPM of the latest verified tests (up to 20), oldest first: the profile's trend line. */
+    recentWpm: z.array(z.number()).default([]),
   }),
   rating: z
     .object({
@@ -91,7 +93,14 @@ export const profileOverviewSchema = z.object({
   showcase: showcaseSchema.default(EMPTY_SHOWCASE),
   /** Results the owner published as shareable cards. */
   sharedResults: z.array(
-    z.object({ attemptId: z.uuid(), wpm: z.number(), accuracy: z.number(), sharedAt: isoDateTime }),
+    z.object({
+      attemptId: z.uuid(),
+      wpm: z.number(),
+      accuracy: z.number(),
+      sharedAt: isoDateTime,
+      /** The run's speed through the test (WPM, up to 30 points): the card's trend line. */
+      samples: z.array(z.number()).default([]),
+    }),
   ),
 });
 export type ProfileOverview = z.infer<typeof profileOverviewSchema>;

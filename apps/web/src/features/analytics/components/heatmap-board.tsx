@@ -29,11 +29,14 @@ function colourOf(
   if (!stat || stat.presses < MIN_PRESSES) return {};
   if (metric === "mistakes") {
     const band = bandOf(stat.accuracy);
-    return { background: tint(band.mix), color: band.mix >= 70 ? "#fff" : undefined };
+    return {
+      background: tint(band.mix),
+      color: band.mix >= 70 ? "var(--tl-accent-fg)" : undefined,
+    };
   }
   if (intensity === undefined) return {};
   const mix = Math.round(12 + intensity * 80);
-  return { background: tint(mix), color: mix >= 62 ? "#fff" : undefined };
+  return { background: tint(mix), color: mix >= 62 ? "var(--tl-accent-fg)" : undefined };
 }
 
 interface Cap {
@@ -90,7 +93,7 @@ export function HeatmapBoard({
   onSelect: (id: string) => void;
 }) {
   return (
-    <div className="flex flex-col gap-1 rounded-xl bg-[color-mix(in_srgb,var(--tl-surface-muted)_45%,transparent)] p-2">
+    <div className="an-board mx-auto flex w-full max-w-[56rem] flex-col gap-1 rounded-xl bg-[color-mix(in_srgb,var(--tl-surface-muted)_45%,transparent)] p-2 sm:gap-1.5 sm:p-3">
       {rowsFor(layout).map((row, rowIndex) => (
         <div key={rowIndex} className="flex gap-1">
           {row.map((cap, index) => {

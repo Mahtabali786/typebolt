@@ -165,40 +165,22 @@
   }
 }
 
-/* --- Frames ----------------------------------------------------------------------------- */
+/* --- Frames and banners ----------------------------------------------------------------- */
 
-.rw-frame {
-  background: var(--tl-border);
+/* Frames and banners are drawn in SVG (cosmetic-art.tsx); these are their gentle motions. */
+.rw-frame-hue {
+  animation: rw-hue 8s linear infinite;
 }
-.rw-frame[data-frame="bronze"] {
-  background: conic-gradient(#7a4219, #f3b98a, #c27a3e, #7a4219, #f3b98a, #7a4219);
+.rw-frame-flicker {
+  transform-box: view-box;
+  transform-origin: center;
+  animation: rw-flicker 1.8s ease-in-out infinite;
 }
-.rw-frame[data-frame="silver"] {
-  background: conic-gradient(#6c7480, #f7f9fb, #b9c0ca, #6c7480, #f7f9fb, #6c7480);
+.rw-frame-pulse {
+  animation: rw-pulse 4s ease-in-out infinite;
 }
-.rw-frame[data-frame="gold"] {
-  background: conic-gradient(#9a6a0a, #fff1b8, #f0bd3c, #9a6a0a, #fff1b8, #9a6a0a);
-  box-shadow: 0 0 18px -4px #f5c84a;
-}
-.rw-frame[data-frame="platinum"] {
-  background: conic-gradient(#3f8590, #eafffd, #9adbd8, #3f8590, #eafffd, #3f8590);
-  box-shadow: 0 0 22px -4px #9fe3e0;
-}
-.rw-frame[data-frame="prism"],
-.rw-frame[data-frame="crown"] {
-  background: conic-gradient(#ff4f9a, #f2a33a, #f6e05e, #3fb27f, #3d8bfd, #a45cf0, #ff4f9a);
-  box-shadow: 0 0 26px -4px #ff5fa8;
-  animation: rw-hue 6s linear infinite;
-}
-.rw-frame[data-frame="ember"] {
-  background: conic-gradient(#8f1a00, #ff7a1a, #ffd166, #ff3d00, #8f1a00, #ff7a1a, #8f1a00);
-  box-shadow: 0 0 24px -4px #ff7a1a;
-  animation: rw-flicker 2.4s ease-in-out infinite;
-}
-.rw-frame[data-frame="aurora"] {
-  background: conic-gradient(#3fb27f, #41d1c6, #3d8bfd, #a45cf0, #41d1c6, #3fb27f);
-  box-shadow: 0 0 24px -4px #41d1c6;
-  animation: rw-hue 9s linear infinite;
+.rw-banner-drift {
+  animation: rw-drift 12s ease-in-out infinite alternate;
 }
 @keyframes rw-hue {
   to {
@@ -207,121 +189,18 @@
 }
 @keyframes rw-flicker {
   50% {
-    box-shadow: 0 0 34px -2px #ff9a3c;
+    opacity: 0.7;
+    transform: scale(1.03);
   }
 }
-
-/* --- Banners ---------------------------------------------------------------------------- */
-
-.rw-banner {
-  background: var(--tl-surface);
-}
-.rw-banner::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  opacity: 0.9;
-  pointer-events: none;
-}
-.rw-banner[data-banner="dawn"]::before {
-  background:
-    radial-gradient(
-      60% 120% at 0% 0%,
-      color-mix(in srgb, var(--tl-accent) 20%, transparent),
-      transparent 70%
-    ),
-    radial-gradient(
-      50% 120% at 100% 100%,
-      color-mix(in srgb, #ff9bd2 18%, transparent),
-      transparent 70%
-    );
-}
-.rw-banner[data-banner="circuit"]::before {
-  background:
-    linear-gradient(
-        90deg,
-        color-mix(in srgb, var(--tl-accent) 12%, transparent) 1px,
-        transparent 1px
-      )
-      0 0 / 22px 22px,
-    linear-gradient(color-mix(in srgb, var(--tl-accent) 12%, transparent) 1px, transparent 1px) 0
-      0 / 22px 22px,
-    radial-gradient(
-      70% 120% at 100% 0%,
-      color-mix(in srgb, #3fb27f 22%, transparent),
-      transparent 70%
-    );
-}
-.rw-banner[data-banner="tide"]::before {
-  background:
-    radial-gradient(
-      120% 60% at 50% 120%,
-      color-mix(in srgb, #3d8bfd 30%, transparent),
-      transparent 70%
-    ),
-    repeating-radial-gradient(
-      circle at 50% 140%,
-      transparent 0 18px,
-      color-mix(in srgb, #41d1c6 10%, transparent) 18px 20px
-    );
-}
-.rw-banner[data-banner="ember"]::before {
-  background:
-    radial-gradient(
-      80% 140% at 10% 120%,
-      color-mix(in srgb, #ff7a1a 34%, transparent),
-      transparent 65%
-    ),
-    radial-gradient(
-      60% 120% at 90% 130%,
-      color-mix(in srgb, #ff3d00 26%, transparent),
-      transparent 70%
-    );
-}
-.rw-banner[data-banner="nebula"]::before {
-  background:
-    radial-gradient(
-      40% 80% at 20% 30%,
-      color-mix(in srgb, #a45cf0 32%, transparent),
-      transparent 70%
-    ),
-    radial-gradient(
-      40% 90% at 80% 70%,
-      color-mix(in srgb, #3d8bfd 28%, transparent),
-      transparent 70%
-    ),
-    radial-gradient(1px 1px at 30% 60%, #fff 50%, transparent 51%) 0 0 / 60px 60px,
-    radial-gradient(1px 1px at 70% 20%, #fff 50%, transparent 51%) 0 0 / 90px 90px;
-}
-.rw-banner[data-banner="aurora"]::before {
-  background: linear-gradient(
-    115deg,
-    transparent 10%,
-    color-mix(in srgb, #3fb27f 30%, transparent) 30%,
-    transparent 45%,
-    color-mix(in srgb, #41d1c6 28%, transparent) 60%,
-    transparent 75%,
-    color-mix(in srgb, #a45cf0 26%, transparent) 90%
-  );
-  background-size: 200% 100%;
-  animation: rw-drift 14s ease-in-out infinite alternate;
-}
-.rw-banner[data-banner="gilded"]::before {
-  background:
-    radial-gradient(
-      70% 140% at 50% -20%,
-      color-mix(in srgb, #f5c84a 40%, transparent),
-      transparent 70%
-    ),
-    repeating-linear-gradient(
-      135deg,
-      color-mix(in srgb, #f5c84a 10%, transparent) 0 2px,
-      transparent 2px 14px
-    );
+@keyframes rw-pulse {
+  50% {
+    opacity: 0.55;
+  }
 }
 @keyframes rw-drift {
   to {
-    background-position: 100% 0;
+    transform: translateX(-12px);
   }
 }
 
@@ -430,8 +309,10 @@
   .rw-xp > span::after,
   .rw-particle,
   .rw-ring,
-  .rw-frame,
-  .rw-banner::before,
+  .rw-frame-hue,
+  .rw-frame-flicker,
+  .rw-frame-pulse,
+  .rw-banner-drift,
   .rw-new {
     animation: none !important;
   }

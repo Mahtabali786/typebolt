@@ -66,6 +66,15 @@ function output(): Chain | undefined {
   return chain;
 }
 
+/**
+ * Opens the audio output ahead of time. Creating the context opens the sound device, which
+ * blocks the page for a few hundred milliseconds on some machines: done while the page is
+ * idle, the first keystroke only resumes it (which doesn't block) instead of paying that.
+ */
+export function warmAudio(): void {
+  output();
+}
+
 /** Browsers start audio suspended until a gesture: call from a key or click handler. */
 export function unlockAudio(): void {
   const current = output();
@@ -177,6 +186,24 @@ export function preloadSounds(settings: SoundSettings): void {
   }
   if (settings.incorrect !== "key") load(settings.incorrect, settings.keyboard, "char");
   if (settings.correct !== "key") load(settings.correct, settings.keyboard, "char");
+  // The other keys (Shift for every capital, Tab, Esc…) one at a time while the page is
+  // idle: building a sound takes 15–25 ms, which on a keystroke is a dropped frame.
+  const rest = (["shift", "tab", "capslock", "escape", "arrows"] as const).filter(
+    (key) => settings.keys[key].on,
+  );
+  const next = () => {
+    const key = rest.shift();
+    if (!key) return;
+    load(settings.keys[key].sound, settings.keyboard, key);
+    whenIdle(next);
+  };
+  whenIdle(next);
+}
+
+function whenIdle(run: () => void): void {
+  if (typeof window.requestIdleCallback === "function")
+    window.requestIdleCallback(run, { timeout: 3000 });
+  else window.setTimeout(run, 200);
 }
 
 function start(buffer: AudioBuffer, volume: number, rate: number, current: Chain): void {

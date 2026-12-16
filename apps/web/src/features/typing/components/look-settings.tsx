@@ -151,21 +151,25 @@ function themeAccentHex(theme: TypingDisplay["theme"]): string {
 
 // --- Theme -----------------------------------------------------------------------------------
 
-/** The gallery: the site's own look first, then the themes by light and dark. */
+/** The plain themes, shown together at the top of the gallery. */
+const SIMPLE_THEMES: TypingTheme[] = ["light", "dark", "simple"];
+
+/** The gallery: the site's own look and the plain themes first, then the rest by light and dark. */
 const THEME_GROUPS: { label: string; themes: TypingTheme[] }[] = [
   { label: "Site", themes: ["app"] },
+  { label: "Simple", themes: SIMPLE_THEMES },
   {
     label: "Light",
     themes: TYPING_THEMES.filter(
       (theme): theme is Exclude<TypingTheme, "app"> =>
-        theme !== "app" && TYPING_THEME_SCHEME[theme] === "light",
+        theme !== "app" && !SIMPLE_THEMES.includes(theme) && TYPING_THEME_SCHEME[theme] === "light",
     ),
   },
   {
     label: "Dark",
     themes: TYPING_THEMES.filter(
       (theme): theme is Exclude<TypingTheme, "app"> =>
-        theme !== "app" && TYPING_THEME_SCHEME[theme] === "dark",
+        theme !== "app" && !SIMPLE_THEMES.includes(theme) && TYPING_THEME_SCHEME[theme] === "dark",
     ),
   },
 ];

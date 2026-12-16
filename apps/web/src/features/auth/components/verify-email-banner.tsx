@@ -72,7 +72,7 @@ export function VerifyEmailBanner() {
         phase === "leaving" && "opacity-0",
       )}
     >
-      <p className="mx-auto flex max-w-page flex-wrap items-center gap-x-2 gap-y-1 px-4 py-2 text-sm sm:px-6 lg:px-8">
+      <p className="mx-auto flex max-w-page flex-wrap items-center gap-x-2 gap-y-1 page-x py-2 text-sm">
         Confirm your email to secure your account and enable password resets.
         <ResendVerificationButtonInline />
         <button

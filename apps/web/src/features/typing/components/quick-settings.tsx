@@ -255,7 +255,9 @@ export const QuickSettings = memo(function QuickSettings({
         if (event.target === dialog.current) onClose(); // click on the backdrop
       }}
       aria-labelledby="quick-settings-title"
-      className="m-auto w-[min(44rem,calc(100vw-1.5rem))] rounded-3xl border-0 bg-surface p-0 text-fg shadow-2xl ring-1 ring-border backdrop:bg-black/40 backdrop:backdrop-blur-[2px]"
+      // A plain dim behind it, no blur: blurring the whole page while the panel animates in
+      // re-renders every frame of it and made opening Settings stutter.
+      className="m-auto w-[min(44rem,calc(100vw-1.5rem))] rounded-3xl border-0 bg-surface p-0 text-fg shadow-2xl ring-1 ring-border backdrop:bg-black/50"
     >
       <div className="flex max-h-[85vh] flex-col overflow-x-hidden!">
         <div className="px-6 pt-5">

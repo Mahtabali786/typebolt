@@ -7,7 +7,6 @@ import {
   handShift,
   posedTip,
   PRESS_SCALE,
-  TIP_REACH,
   touchPoint,
   type BoardMeasure,
 } from "./hand-geometry";
@@ -37,13 +36,13 @@ describe("hands on the keyboard", () => {
   it("rests each fingertip on its home key and each thumb on the space bar", () => {
     for (const finger of [...left.fingers, ...right.fingers]) {
       const key = board.home[finger.finger as keyof typeof board.home];
-      expect(finger.tip.x).toBeCloseTo(key.x);
-      // The fingertip's pad is on the key: the end of the finger just above its centre.
-      expect(key.y - finger.tip.y).toBeCloseTo(TIP_REACH * U);
+      // The traced hand keeps its own shape, so each tip is on its key, not at its centre.
+      expect(Math.abs(finger.tip.x - key.x)).toBeLessThan(U * 0.3);
+      expect(Math.abs(finger.tip.y - key.y)).toBeLessThan(U * 0.45);
       // Knuckles sit below the tips.
       expect(finger.base.y).toBeGreaterThan(finger.tip.y + U);
     }
-    expect(Math.abs(left.thumb.tip.y - board.space.y)).toBeLessThan(U * 0.3);
+    expect(Math.abs(left.thumb.tip.y - board.space.y)).toBeLessThan(U * 0.5);
     expect(left.thumb.tip.x).toBeLessThan(board.space.x);
     expect(right.thumb.tip.x).toBeGreaterThan(board.space.x);
   });
@@ -117,10 +116,16 @@ describe("hands on the keyboard", () => {
   });
 
   it("draws closed finger outlines and a closed palm", () => {
-    const { fill, creases, nail } = fingerOutline(left.fingers[0] ?? left.thumb);
-    expect(fill.endsWith("Z")).toBe(true);
-    expect(creases).toHaveLength(2);
-    expect(nail.startsWith("M")).toBe(true);
+    expect(fingerOutline(left.fingers[0] ?? left.thumb)).toMatch(/^M .* Z$/);
     expect(left.palm).toMatch(/^M .* Z$/);
+  });
+
+  it("keeps the reference's shape: the fingers fan out, the thumb sticks out sideways", () => {
+    const angles = left.fingers.map((finger) => finger.angle);
+    // Little finger leans out most, the index least (left hand: out is negative).
+    expect(angles).toEqual([...angles].sort((a, b) => a - b));
+    expect((angles[3] ?? 0) - (angles[0] ?? 0)).toBeGreaterThan(30);
+    expect(left.thumb.angle).toBeGreaterThan(50);
+    expect(right.thumb.angle).toBeLessThan(-50);
   });
 });

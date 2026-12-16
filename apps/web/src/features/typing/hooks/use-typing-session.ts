@@ -65,10 +65,46 @@ export function useLiveSnapshot(session: TypingSession) {
 }
 
 /**
+ * The live snapshot (clock ticks included), rendered just after the frame that shows each
+ * keystroke: the stats and progress bar never delay a letter reaching the screen.
+ */
+export function useDeferredLiveSnapshot(session: TypingSession): EngineSnapshot {
+  const [state, setState] = useState(() => ({ session, snapshot: session.getSnapshot() }));
+  useEffect(() => {
+    let frame = 0;
+    let timer = 0;
+    const flush = () => {
+      frame = 0;
+      timer = 0;
+      setState({ session, snapshot: session.getSnapshot() });
+    };
+    const unsubscribe = session.subscribe(() => {
+      // A status change (start, finish) shows at once; anything else after the next paint.
+      if (session.getSnapshot().status !== state.snapshot.status) {
+        cancelAnimationFrame(frame);
+        clearTimeout(timer);
+        flush();
+        return;
+      }
+      frame ||= requestAnimationFrame(() => {
+        timer = window.setTimeout(flush, 0);
+      });
+    });
+    return () => {
+      unsubscribe();
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
+  }, [session, state.snapshot.status]);
+  return state.session === session ? state.snapshot : session.getSnapshot();
+}
+
+/**
  * The text snapshot, rendered off the keystroke's critical path. A keystroke that `fast`
- * can show by itself (a letter in the current word: a colour and the caret, set on the
- * DOM directly) is painted at once, and React renders the same state just after that
- * frame. Anything else (a space, a new word, an extra letter) renders at once as usual.
+ * can show by itself (letters of the current word, or a space on to the next word on the
+ * same line: colours and the caret, set on the DOM directly) is painted at once, and React
+ * renders the same state just after that frame. Anything else (a new line, an extra
+ * letter, backspace into the last word) renders at once as usual.
  * Without `fast`, every update waits for the next frame (the keyboard guide).
  */
 export function useDeferredText(

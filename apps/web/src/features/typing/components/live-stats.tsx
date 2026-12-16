@@ -86,10 +86,10 @@ function Card({
     <div
       role="group"
       aria-label={title}
-      className="relative min-w-0 flex-1 rounded-2xl bg-surface px-4 py-2 shadow-sm ring-1 ring-border/50"
+      className="relative min-w-0 flex-1 rounded-2xl bg-surface px-4 py-2 shadow-sm ring-1 ring-border/50 short:py-1"
     >
-      <div className="sm:text text-xl font-semibold tabular-nums">{children}</div>
-      <div className="mt-0.5 flex items-center gap-1 text-xs text-fg-muted">
+      <div className="sm:text text-xl font-semibold tabular-nums short:text-lg">{children}</div>
+      <div className="mt-0.5 flex items-center gap-1 text-xs text-fg-muted short:mt-0">
         {icon}
         {label}
       </div>

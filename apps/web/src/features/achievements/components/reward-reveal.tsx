@@ -80,9 +80,12 @@ function Burst({ colors, count = 36 }: { colors: readonly string[]; count?: numb
 export function EarnedRewards({
   achievements,
   progression,
+  hideLevel = false,
 }: {
   achievements: readonly Earned[];
   progression: XpGain | null;
+  /** The XP and level are shown elsewhere (the result's level panel): achievements only. */
+  hideLevel?: boolean;
 }) {
   const refresh = useRefreshProgression();
   const before = progression ? levelInfo(progression.total - progression.gained) : null;
@@ -103,15 +106,16 @@ export function EarnedRewards({
   }, [earnedSomething, refresh]);
 
   if (!progression && achievements.length === 0) return null;
+  if (hideLevel && rewards.length === 0 && !(show && worthy)) return null;
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        {progression && (
+        {progression && !hideLevel && (
           <span className="rw-chip inline-flex items-center gap-1.5 rounded-full bg-accent-soft px-2.5 py-1 font-semibold text-accent">
             +{progression.gained} XP
           </span>
         )}
-        {after && (
+        {after && !hideLevel && (
           <Link
             href="/achievements"
             className="rw-chip inline-flex min-w-40 items-center gap-2 text-xs text-fg-muted hover:text-fg"

@@ -92,14 +92,17 @@ function SoundSection({
   const setDevice = useTestPreferencesStore((state) => state.setDevice);
   return (
     <SettingsSection title="Sound">
-      <SoundSettingsPanel
-        enabled={enabled}
-        onEnabled={onEnabled}
-        sound={sound}
-        update={(patch) => {
-          setDevice({ sound: patch });
-        }}
-      />
+      {/* The panel is shared with the quick-settings drawer, which pads it itself. */}
+      <div className="px-5 pb-5">
+        <SoundSettingsPanel
+          enabled={enabled}
+          onEnabled={onEnabled}
+          sound={sound}
+          update={(patch) => {
+            setDevice({ sound: patch });
+          }}
+        />
+      </div>
     </SettingsSection>
   );
 }

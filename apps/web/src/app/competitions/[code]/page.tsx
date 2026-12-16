@@ -14,7 +14,7 @@ export default async function CompetitionPage({ params }: PageProps<"/competitio
   return (
     <>
       <SiteHeader />
-      <main className="mx-auto w-full max-w-page px-4 pt-4 pb-24 sm:px-6 lg:px-8">
+      <main className="mx-auto w-full max-w-page page-x pt-8 pb-24">
         <ContestView code={code.toLowerCase()} />
       </main>
     </>

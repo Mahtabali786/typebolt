@@ -1,16 +1,20 @@
 import { FINGERS, type Finger } from "@typinglab/shared";
 
 /**
- * Hands that rest on the on-screen keyboard, drawn like a pencil sketch of real hands: one
- * joined silhouette per hand (palm, thumb and four fingers), resting with each fingertip on
- * its home key and the thumbs on the space bar.
+ * Hands that rest on the on-screen keyboard, drawn as flat silhouettes traced from a
+ * reference drawing of two open hands: slender fingers spread from close-set knuckles, a
+ * thumb stretched out sideways with a curved web of skin, and a rounded palm ending in a
+ * flat base.
  *
- * Every measure is in pixels of the keyboard as drawn (`u` is one key's width), so the hands
- * fit the board at any size. Each finger is drawn upright in its own frame, from its knuckle
- * (origin) to its tip (0, -length); its root carries on below the knuckle, inside the palm,
- * so the finger stays joined to the hand when it turns. A reach turns and stretches it
- * about the knuckle until the tip lands on the key, while the hand slides a little toward
- * it, as a real hand does.
+ * The outline is kept in the reference's own pixels (`TEMPLATE`, the left hand; the right
+ * hand is its mirror image). For a board it is placed by one similarity transform (turn,
+ * scale and move, no distortion) that best fits its fingertips onto the home keys and its
+ * thumb onto the space bar, so the shape stays exactly the reference's at every size.
+ *
+ * Each finger is a part of its own, drawn upright in its own frame from its knuckle
+ * (origin) to its tip (0, -length); its root carries on below the knuckle, inside the
+ * palm, so it stays joined to the hand when it turns. A reach turns and stretches it about
+ * the knuckle until the tip lands on the key, while the hand slides a little toward it.
  */
 
 export interface Point {
@@ -27,8 +31,10 @@ export interface FingerShape {
   /** Degrees from straight up (clockwise positive). */
   angle: number;
   length: number;
-  /** Width at the knuckle; the tip is narrower. */
+  /** Width at the knuckle. */
   width: number;
+  /** Width near the tip (the fingertip is a round end this wide). */
+  tipWidth: number;
   /** How far the finger carries on inside the palm, below the knuckle. */
   root: number;
 }
@@ -37,16 +43,14 @@ export interface HandShape {
   side: "left" | "right";
   fingers: FingerShape[];
   thumb: FingerShape;
-  /** The palm and wrist outline, as SVG path data. */
+  /** The palm outline (with the web of the thumb), as SVG path data. */
   palm: string;
-  /** Faint lines in the palm (the back of the hand's tendons), as SVG path data. */
-  lines: string[];
 }
 
 export interface BoardMeasure {
   /** One key's width. */
   u: number;
-  /** Height of the drawing (the wrists run past the bottom). */
+  /** Height of the drawing (the palms run toward the bottom). */
   height: number;
   /** Centres of the eight home keys. */
   home: Readonly<Record<Exclude<Finger, "thumb">, Point>>;
@@ -54,46 +58,89 @@ export interface BoardMeasure {
   space: Point;
 }
 
+interface TemplatePart {
+  tip: Point;
+  base: Point;
+  /** Widths at the knuckle and near the tip, in reference pixels. */
+  width: number;
+  tipWidth: number;
+}
+
 /**
- * Per finger, pinky to index: width at the knuckle, length, and how far the knuckle sits
- * toward the middle of the hand (fingers fan out from a narrower palm).
+ * The reference's left hand, measured from the drawing (pixels): each finger's tip and
+ * knuckle on its centre line with its widths, little finger to index, then the thumb, and
+ * the palm outline. The palm runs under each finger's knuckle and through the notch between
+ * two fingers, so the fingers drawn over it join it without a seam.
  */
-const BUILD: readonly { width: number; length: number; inward: number }[] = [
-  { width: 0.64, length: 2.1, inward: 0.4 },
-  { width: 0.72, length: 2.55, inward: 0.18 },
-  { width: 0.76, length: 2.75, inward: 0.02 },
-  { width: 0.76, length: 2.55, inward: -0.1 },
-];
+const TEMPLATE: { fingers: TemplatePart[]; thumb: TemplatePart; palm: Point[] } = {
+  fingers: [
+    { tip: { x: 102, y: 151 }, base: { x: 158, y: 222 }, width: 27, tipWidth: 20 },
+    { tip: { x: 139, y: 92 }, base: { x: 193, y: 200 }, width: 30, tipWidth: 24 },
+    { tip: { x: 206, y: 57 }, base: { x: 230, y: 192 }, width: 34, tipWidth: 25 },
+    { tip: { x: 283, y: 62 }, base: { x: 273, y: 188 }, width: 33, tipWidth: 24 },
+  ],
+  thumb: { tip: { x: 391, y: 216 }, base: { x: 297, y: 264 }, width: 34, tipWidth: 27 },
+  palm: [
+    { x: 141, y: 224 },
+    { x: 147, y: 234 },
+    { x: 154, y: 245 },
+    { x: 159, y: 257 },
+    { x: 163, y: 270 },
+    { x: 167, y: 284 },
+    { x: 171, y: 298 },
+    { x: 175, y: 312 },
+    { x: 180, y: 326 },
+    { x: 186, y: 339 },
+    { x: 196, y: 351 },
+    { x: 210, y: 360 },
+    { x: 245, y: 364 },
+    { x: 280, y: 360 },
+    { x: 295, y: 351 },
+    { x: 307, y: 340 },
+    { x: 316, y: 328 },
+    { x: 323, y: 316 },
+    { x: 330, y: 304 },
+    { x: 336, y: 292 },
+    { x: 342, y: 280 },
+    { x: 349, y: 268 },
+    { x: 356, y: 258 },
+    { x: 326, y: 252 },
+    { x: 315, y: 247 },
+    { x: 306, y: 241 },
+    { x: 300, y: 232 },
+    { x: 297, y: 222 },
+    { x: 295, y: 210 },
+    { x: 292, y: 198 },
+    { x: 274, y: 194 },
+    { x: 250, y: 184 },
+    { x: 230, y: 198 },
+    { x: 206, y: 190 },
+    { x: 192, y: 206 },
+    { x: 171, y: 213 },
+    { x: 157, y: 228 },
+  ],
+};
+
+/** Where the thumb rests: on the space bar, this far (in keys) to its hand's side. */
+const THUMB_ON_SPACE = 0.6;
+/**
+ * After placing the traced hand, each resting fingertip moves this share of the way to the
+ * centre of its key (the knuckles stay): mostly sideways, so every finger sits clearly on
+ * its key, and a little up or down, so the fingers keep the reference's lengths.
+ */
+const SETTLE = { x: 0.6, y: 0.25 };
+/** Below the knuckle, a finger carries on inside the palm this far (in keys). */
+const ROOT = 0.6;
 
 /**
  * The fingertip's pad covers the key: the end of the finger sits this far above the key's
- * centre (in keys), so the pad, not the very edge, is on the key.
+ * centre (in keys) when it reaches for a key.
  */
 export const TIP_REACH = 0.3;
-/** Below the knuckle, the finger carries on inside the palm this far (in keys). */
-const ROOT = 0.75;
 
 const angleOf = (from: Point, to: Point) =>
   (Math.atan2(to.x - from.x, from.y - to.y) * 180) / Math.PI;
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
-
-function fingerShape(
-  finger: Finger,
-  tip: Point,
-  base: Point,
-  width: number,
-  root: number,
-): FingerShape {
-  return {
-    finger,
-    base,
-    tip,
-    angle: angleOf(base, tip),
-    length: distance(base, tip),
-    width,
-    root,
-  };
-}
 
 const f = (value: number) => value.toFixed(1);
 const p = (point: Point) => `${f(point.x)} ${f(point.y)}`;
@@ -118,58 +165,97 @@ export function smoothClosed(points: readonly Point[], tension = 1): string {
   return `${parts.join(" ")} Z`;
 }
 
+/** A turn, scale and move: maps the reference's pixels onto the board. */
+interface Placement {
+  cos: number;
+  sin: number;
+  scale: number;
+  from: Point;
+  to: Point;
+}
+
+/**
+ * The placement that best maps `source` points onto `target` points (least squares, same
+ * shape: Procrustes without reflection).
+ */
+function fit(source: readonly Point[], target: readonly Point[]): Placement {
+  const mean = (points: readonly Point[]) => ({
+    x: points.reduce((sum, point) => sum + point.x, 0) / points.length,
+    y: points.reduce((sum, point) => sum + point.y, 0) / points.length,
+  });
+  const from = mean(source);
+  const to = mean(target);
+  let a = 0;
+  let b = 0;
+  let norm = 0;
+  source.forEach((point, index) => {
+    const goal = target[index] ?? to;
+    const x = point.x - from.x;
+    const y = point.y - from.y;
+    const X = goal.x - to.x;
+    const Y = goal.y - to.y;
+    a += x * X + y * Y;
+    b += x * Y - y * X;
+    norm += x * x + y * y;
+  });
+  const turn = Math.atan2(b, a);
+  return {
+    cos: Math.cos(turn),
+    sin: Math.sin(turn),
+    scale: norm === 0 ? 1 : Math.hypot(a, b) / norm,
+    from,
+    to,
+  };
+}
+
+function place(placement: Placement, point: Point): Point {
+  const x = point.x - placement.from.x;
+  const y = point.y - placement.from.y;
+  return {
+    x: placement.to.x + placement.scale * (x * placement.cos - y * placement.sin),
+    y: placement.to.y + placement.scale * (x * placement.sin + y * placement.cos),
+  };
+}
+
 function hand(side: "left" | "right", measure: BoardMeasure): HandShape {
-  const { u, home, space, height } = measure;
+  const { u, home, space } = measure;
   const dir = side === "left" ? 1 : -1; // toward the middle of the keyboard
   const order = side === "left" ? FINGERS.slice(0, 4) : FINGERS.slice(4).reverse(); // pinky → index
-  const fingers = order.map((finger, index) => {
-    const build = BUILD[index] ?? { width: 0.8, length: 2.4, inward: 0 };
-    const tip = touchPoint(home[finger], u);
-    const base = { x: tip.x + dir * build.inward * u, y: tip.y + build.length * u };
-    return fingerShape(finger, tip, base, build.width * u, ROOT * u);
-  });
-  const [pinky, ring, middle, index] = fingers;
-  if (!pinky || !ring || !middle || !index) throw new Error("A hand has four fingers");
+  // The right hand is the left one mirrored.
+  const mirror = (point: Point): Point => (side === "left" ? point : { x: -point.x, y: point.y });
 
-  // The thumb lies on the space bar, toward this hand's side, coming out of the palm low on
-  // its inner edge.
-  const thumbTip = { x: space.x - dir * 1.0 * u, y: space.y - 0.1 * u };
-  const thumbBase = { x: index.base.x - dir * 0.35 * u, y: index.base.y + 1.75 * u };
-  const thumb = fingerShape("thumb", thumbTip, thumbBase, 0.86 * u, 1.0 * u);
+  const thumbRest = { x: space.x - dir * THUMB_ON_SPACE * u, y: space.y };
+  const placement = fit(
+    [...TEMPLATE.fingers.map((part) => mirror(part.tip)), mirror(TEMPLATE.thumb.tip)],
+    [...order.map((finger) => home[finger]), thumbRest],
+  );
+  const at = (point: Point) => place(placement, mirror(point));
 
-  // The palm: over the knuckles (where the fingers join it, leaving webbing between them),
-  // down the outer edge to the wrist, back up the inner edge past the thumb.
-  const knuckleLine = (shape: FingerShape, lift: number) => ({
-    x: shape.base.x,
-    y: shape.base.y - lift * u,
-  });
-  const bottom = height + 0.8 * u;
-  const centre = (pinky.base.x + index.base.x) / 2;
-  const outline: Point[] = [
-    { x: pinky.base.x - dir * pinky.width * 0.62, y: pinky.base.y + 0.05 * u },
-    knuckleLine(pinky, 0.3),
-    knuckleLine(ring, 0.36),
-    knuckleLine(middle, 0.38),
-    knuckleLine(index, 0.32),
-    { x: index.base.x + dir * index.width * 0.6, y: index.base.y + 0.1 * u },
-    { x: index.base.x + dir * 0.62 * u, y: index.base.y + 0.95 * u },
-    { x: centre + dir * 1.05 * u, y: index.base.y + 2.1 * u },
-    { x: centre + dir * 0.95 * u, y: bottom },
-    { x: centre - dir * 1.25 * u, y: bottom },
-    { x: pinky.base.x - dir * 0.42 * u, y: middle.base.y + 1.6 * u },
-    { x: pinky.base.x - dir * 0.48 * u, y: pinky.base.y + 0.9 * u },
-  ];
-  const palm = smoothClosed(outline, 0.9);
+  const part = (finger: Finger, template: TemplatePart, rest: Point): FingerShape => {
+    const placed = at(template.tip);
+    const tip = {
+      x: placed.x + (rest.x - placed.x) * SETTLE.x,
+      y: placed.y + (rest.y - placed.y) * SETTLE.y,
+    };
+    const base = at(template.base);
+    return {
+      finger,
+      base,
+      tip,
+      angle: angleOf(base, tip),
+      length: distance(base, tip),
+      width: template.width * placement.scale,
+      tipWidth: template.tipWidth * placement.scale,
+      root: ROOT * u,
+    };
+  };
+  const fingers = order.map((finger, index) =>
+    part(finger, TEMPLATE.fingers[index] ?? TEMPLATE.thumb, home[finger]),
+  );
+  const thumb = part("thumb", TEMPLATE.thumb, thumbRest);
+  const palm = smoothClosed(TEMPLATE.palm.map(at), 0.7);
 
-  // Faint tendons from each knuckle toward the wrist, as on the back of a hand.
-  const wrist = { x: centre - dir * 0.1 * u, y: middle.base.y + 2.6 * u };
-  const lines = [ring, middle, index].map((shape) => {
-    const start = { x: shape.base.x, y: shape.base.y + 0.35 * u };
-    const end = { x: (shape.base.x + wrist.x * 2) / 3, y: wrist.y };
-    return `M ${p(start)} Q ${p({ x: (start.x + end.x) / 2, y: start.y + 0.5 * u })} ${p(end)}`;
-  });
-
-  return { side, fingers, thumb, palm, lines };
+  return { side, fingers, thumb, palm };
 }
 
 /** Both hands for a board. */
@@ -223,43 +309,70 @@ export function posedTip(shape: FingerShape, pose: FingerPose, shift: Point): Po
 }
 
 /**
- * A finger drawn upright, knuckle at (0, 0) and tip at (0, -length): a little narrower
- * toward a rounded tip, slightly fuller at the joints, and carrying on below the knuckle
- * into the palm. Also its joint creases and the line of the nail, as short sketch strokes.
+ * A finger as in the reference: straight sides narrowing a little from the knuckle to a
+ * round tip, upright with the knuckle at (0, 0) and the end of the tip at (0, -length),
+ * carrying on below the knuckle into the palm.
  */
-export function fingerOutline(shape: FingerShape): {
-  fill: string;
-  creases: string[];
-  nail: string;
-} {
-  const half = shape.width / 2;
+export function fingerOutline(shape: FingerShape): string {
+  const base = shape.width / 2;
+  const tip = shape.tipWidth / 2;
   const L = shape.length;
-  const tipHalf = half * 0.8;
-  const tipTop = -L + tipHalf;
-  const root = shape.root;
-  const side = (s: 1 | -1) => ({
-    joint1: { x: s * half * 0.98, y: -L * 0.36 },
-    joint2: { x: s * half * 0.9, y: -L * 0.66 },
-  });
-  const left = side(-1);
-  const right = side(1);
-  const fill = [
-    `M ${f(-half * 1.06)} ${f(root)}`,
-    `L ${f(-half)} 0`,
-    `C ${f(-half * 1.02)} ${f(-L * 0.14)} ${f(left.joint1.x * 1.02)} ${f(left.joint1.y * 0.8)} ${p(left.joint1)}`,
-    `C ${f(left.joint1.x * 0.97)} ${f(-L * 0.5)} ${f(left.joint2.x * 1.03)} ${f(-L * 0.56)} ${p(left.joint2)}`,
-    `C ${f(left.joint2.x * 0.97)} ${f(-L * 0.78)} ${f(-tipHalf)} ${f(tipTop + half * 0.3)} ${f(-tipHalf)} ${f(tipTop)}`,
-    `A ${f(tipHalf)} ${f(tipHalf * 1.05)} 0 0 1 ${f(tipHalf)} ${f(tipTop)}`,
-    `C ${f(tipHalf)} ${f(tipTop + half * 0.3)} ${f(right.joint2.x * 0.97)} ${f(-L * 0.78)} ${p(right.joint2)}`,
-    `C ${f(right.joint2.x * 1.03)} ${f(-L * 0.56)} ${f(right.joint1.x * 0.97)} ${f(-L * 0.5)} ${p(right.joint1)}`,
-    `C ${f(right.joint1.x * 1.02)} ${f(right.joint1.y * 0.8)} ${f(half * 1.02)} ${f(-L * 0.14)} ${f(half)} 0`,
-    `L ${f(half * 1.06)} ${f(root)}`,
+  return [
+    `M ${f(-base)} ${f(shape.root)}`,
+    `L ${f(-base)} 0`,
+    `L ${f(-tip)} ${f(-L + tip)}`,
+    `A ${f(tip)} ${f(tip)} 0 0 1 ${f(tip)} ${f(-L + tip)}`,
+    `L ${f(base)} 0`,
+    `L ${f(base)} ${f(shape.root)}`,
     "Z",
   ].join(" ");
+}
+
+/** A finger's surface details, upright in its own frame (see `fingerOutline`). */
+export interface FingerDetails {
+  /** The nail plate near the tip. */
+  nail: string;
+  /** The pale free edge at the end of the nail. */
+  nailEdge: string;
+  /** A short glossy streak along the nail. */
+  nailShine: string;
+  /** The joint lines: two on a finger, one on the thumb. */
+  creases: string[];
+}
+
+/**
+ * The nail and joint lines of a finger, sized from its widths so they fit every finger
+ * and the thumb: the nail covers most of the fingertip's width, from a rounded base down
+ * to the round end; the creases sit at the joints, a third and two thirds of the way up.
+ */
+export function fingerDetails(shape: FingerShape): FingerDetails {
+  const thumb = shape.finger === "thumb";
+  const L = shape.length;
+  const r = shape.tipWidth / 2;
+  const half = r * (thumb ? 0.62 : 0.66);
+  const end = -L + r * 0.22;
+  const base = end + r * (thumb ? 1.75 : 1.9);
+  const nail = [
+    `M ${f(-half)} ${f(base)}`,
+    `C ${f(-half)} ${f(base + half * 0.45)} ${f(half)} ${f(base + half * 0.45)} ${f(half)} ${f(base)}`,
+    `L ${f(half * 0.98)} ${f(end + half * 0.75)}`,
+    `C ${f(half * 0.9)} ${f(end - half * 0.05)} ${f(-half * 0.9)} ${f(end - half * 0.05)} ${f(-half * 0.98)} ${f(end + half * 0.75)}`,
+    "Z",
+  ].join(" ");
+  const edgeY = end + half * 0.55;
+  const nailEdge = [
+    `M ${f(-half * 0.96)} ${f(edgeY + half * 0.2)}`,
+    `C ${f(-half * 0.9)} ${f(end - half * 0.05)} ${f(half * 0.9)} ${f(end - half * 0.05)} ${f(half * 0.96)} ${f(edgeY + half * 0.2)}`,
+    `Q 0 ${f(edgeY - half * 0.15)} ${f(-half * 0.96)} ${f(edgeY + half * 0.2)}`,
+    "Z",
+  ].join(" ");
+  const shineX = -half * 0.45;
+  const nailShine = `M ${f(shineX)} ${f(base - half * 0.2)} L ${f(shineX * 0.9)} ${f(edgeY + half * 0.35)}`;
   const crease = (y: number, w: number) =>
-    `M ${f(-w * 0.45)} ${f(y)} Q 0 ${f(y + w * 0.12)} ${f(w * 0.45)} ${f(y)}`;
-  const creases = [crease(-L * 0.36, half), crease(-L * 0.66, half * 0.9)];
-  const nailTop = tipTop - tipHalf * 0.55;
-  const nail = `M ${f(-tipHalf * 0.55)} ${f(tipTop + tipHalf * 0.9)} C ${f(-tipHalf * 0.6)} ${f(nailTop)} ${f(tipHalf * 0.6)} ${f(nailTop)} ${f(tipHalf * 0.55)} ${f(tipTop + tipHalf * 0.9)}`;
-  return { fill, creases, nail };
+    `M ${f(-w)} ${f(y)} Q 0 ${f(y + w * 0.22)} ${f(w)} ${f(y)}`;
+  const middle = (shape.width + shape.tipWidth) / 4;
+  const creases = thumb
+    ? [crease(-L * 0.48, middle * 0.55)]
+    : [crease(-L * 0.36, middle * 0.6), crease(-L * 0.67, middle * 0.52)];
+  return { nail, nailEdge, nailShine, creases };
 }

@@ -161,8 +161,8 @@ export const TestToolbar = memo(function TestToolbar({
   const isPresetCount = (WORD_COUNT_OPTIONS as readonly number[]).includes(setup.wordCount);
 
   return (
-    <div className="flex flex-col items-center gap-2">
-      <div className="flex flex-wrap items-center justify-center gap-2">
+    <div className="flex flex-col items-center gap-2 short:gap-1.5">
+      <div className="flex flex-wrap items-center justify-center gap-2 short:gap-1.5">
         <Group label="Mode">
           {TEST_SETUP_MODES.map((mode) => (
             <Option

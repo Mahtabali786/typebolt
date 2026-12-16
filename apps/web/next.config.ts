@@ -62,7 +62,12 @@ const nextConfig: NextConfig = {
   // Proxying keeps REST calls same-origin, so auth cookies stay first-party and no CORS is needed.
   // The typing test moved to /typing-test (an indexable landing page).
   redirects: () =>
-    Promise.resolve([{ source: "/test", destination: "/typing-test", permanent: true }]),
+    Promise.resolve([
+      { source: "/test", destination: "/typing-test", permanent: true },
+      // The exam simulator was retired: old links land on the academy.
+      { source: "/exams", destination: "/academy", permanent: true },
+      { source: "/exams/:path*", destination: "/academy", permanent: true },
+    ]),
   rewrites: () => Promise.resolve([{ source: "/api/:path*", destination: `${apiUrl}/api/:path*` }]),
   headers: () =>
     Promise.resolve([

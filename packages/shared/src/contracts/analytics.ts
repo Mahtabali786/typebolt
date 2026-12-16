@@ -55,6 +55,20 @@ export const timelinePointSchema = z.object({
 });
 export type TimelinePoint = z.infer<typeof timelinePointSchema>;
 
+/** One finished test, for charts that show every run rather than a day's average. */
+export const testPointSchema = z.object({
+  at: z.iso.datetime({ offset: true }),
+  wpm: z.number(),
+  rawWpm: z.number(),
+  accuracy: z.number(),
+  consistency: z.number(),
+  seconds: z.number().nonnegative(),
+});
+export type TestPoint = z.infer<typeof testPointSchema>;
+
+/** How many of the period's latest tests the overview lists, oldest first. */
+export const ANALYTICS_RECENT_TESTS = 60;
+
 export const analyticsOverviewSchema = z.object({
   range: z.enum(ANALYTICS_RANGES),
   mode: z.enum(TEST_SETUP_MODES).nullable(),
@@ -65,6 +79,8 @@ export const analyticsOverviewSchema = z.object({
   wpmPerWeek: z.number().nullable(),
   bucket: z.enum(["day", "week"]),
   timeline: z.array(timelinePointSchema),
+  /** The period's latest tests (up to ANALYTICS_RECENT_TESTS), oldest first. */
+  tests: z.array(testPointSchema),
   characters: z.object({
     correct: z.number().int(),
     incorrect: z.number().int(),

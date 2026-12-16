@@ -27,7 +27,8 @@ function Pills({ label, children }: { label: string; children: ReactNode }) {
     <div
       role="group"
       aria-label={label}
-      className="lb-card flex items-center gap-1 rounded-full p-1"
+      // Never wider than the screen: on a phone the pills scroll inside their own rounded box.
+      className="lb-card flex max-w-full [scrollbar-width:none] items-center gap-1 overflow-x-auto rounded-full p-1"
     >
       {children}
     </div>

@@ -141,10 +141,10 @@ function YourPosition({ me, total }: { me: BoardEntry | null; total: number }) {
         <div className="relative shrink-0">
           <Icon
             name="crown"
-            className="absolute -top-3 left-1/2 size-6 -translate-x-1/2 text-(--gold-2)"
+            className="absolute -top-3 left-1/2 size-6 -translate-x-1/2 text-accent"
             filled
           />
-          <div className="rounded-full bg-linear-to-br from-(--gold-1) via-(--gold-2) to-(--gold-3) p-[3px]">
+          <div className="rounded-full bg-linear-to-br from-(--lb-hi-1) via-(--lb-hi-2) to-(--lb-hi-3) p-[3px]">
             <div className="rounded-full bg-surface p-0.5">
               <Avatar name={user.displayName} url={user.avatarUrl} size="lg" />
             </div>
@@ -201,11 +201,7 @@ function YourPosition({ me, total }: { me: BoardEntry | null; total: number }) {
           { icon: "bolt" as const, label: "Best", value: best > 0 ? best.toFixed(1) : "–" },
         ].map((stat) => (
           <div key={stat.label} className="flex flex-col items-center gap-0.5 px-1">
-            <Icon
-              name={stat.icon}
-              className="size-5 text-(--gold-2)"
-              filled={stat.icon !== "globe"}
-            />
+            <Icon name={stat.icon} className="size-5 text-accent" filled={stat.icon !== "globe"} />
             <dt className="text-[11px] text-fg-muted">{stat.label}</dt>
             <dd className="text-sm font-bold tabular-nums">{stat.value}</dd>
           </div>
@@ -226,13 +222,16 @@ export function Hero({
   total: number;
 }) {
   return (
-    <section className="lb-stage grid gap-8 p-6 sm:p-8 lg:grid-cols-[minmax(0,1fr)_auto] xl:grid-cols-[minmax(0,1fr)_auto_20rem] xl:items-center">
-      <div className="flex flex-col items-start gap-4">
+    // Title and podium side by side from large screens, your position on its own row below
+    // (the page is too narrow for three columns without the title running into the podium).
+    <section className="lb-stage grid gap-8 p-6 sm:p-8 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
+      <div className="flex min-w-0 flex-col items-start gap-4">
         <span className="lb-badge">
-          <Icon name="crown" className="size-4 text-(--gold-2)" filled />
+          <Icon name="crown" className="size-4 text-accent" filled />
           Competitive Arena
         </span>
-        <h1 className="text-5xl font-black tracking-tight italic sm:text-6xl">
+        {/* Scales with the screen so the title always fits its column. */}
+        <h1 className="text-[clamp(2.25rem,4.4vw,3.75rem)] leading-tight font-black tracking-tight italic">
           <span className="lb-title">Leaderboard</span>
         </h1>
         <div>
@@ -251,7 +250,7 @@ export function Hero({
         </Link>
       </div>
       <Podium top={top} />
-      <div className="lg:col-span-2 xl:col-span-1">
+      <div className="lg:col-span-2">
         <YourPosition me={me} total={total} />
       </div>
     </section>

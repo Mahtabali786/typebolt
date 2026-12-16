@@ -9,7 +9,6 @@ import {
 } from "@typinglab/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { Button } from "@/components/ui/button";
 import { useTypingInput } from "@/features/typing/hooks/use-typing-input";
 import { useTypingPreferences } from "@/features/typing/hooks/use-typing-preferences";
 import { useTypingSession } from "@/features/typing/hooks/use-typing-session";
@@ -145,10 +144,8 @@ function GuidedStep({
   return (
     <div className="flex flex-col items-center gap-6">
       <div
-        className={cx(
-          "relative w-full cursor-text rounded-2xl border border-border bg-surface px-4 py-6 text-center sm:py-8",
-          finished && "ac-step-done border-success/50",
-        )}
+        className={cx("ac-type-panel", finished && "ac-step-done")}
+        data-done={finished ? "" : undefined}
         onClick={() => {
           input.current?.focus();
         }}
@@ -241,20 +238,18 @@ export function GuidedPractice({
           {steps.length}
           {clean > 0 && <span className="ms-2 text-success">· {clean} without a slip</span>}
         </p>
-        <div className="flex items-center gap-1" aria-hidden="true">
+        <div className="flex items-center gap-1.5" aria-hidden="true">
           {steps.map((item, at) => (
             <span
               key={`${item}-${String(at)}`}
-              className={cx(
-                "h-1.5 w-4 rounded-full sm:w-6",
-                at < index ? "bg-success" : at === index ? "bg-accent" : "bg-surface-muted",
-              )}
+              className="ac-dot"
+              data-state={at < index ? "done" : at === index ? "current" : "todo"}
             />
           ))}
         </div>
-        <Button variant="ghost" className="h-8 px-2.5 text-xs" onClick={onComplete}>
+        <button type="button" className="ac-skip" onClick={onComplete}>
           Skip to practice →
-        </Button>
+        </button>
       </div>
       <GuidedStep key={`${String(index)}:${step}`} text={step} onDone={advance} />
       <p className="sr-only" aria-live="polite">

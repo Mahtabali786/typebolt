@@ -65,6 +65,19 @@ export const usersRepository = {
         AND a.status = 'COMPLETED' AND a.integrity_status = 'VERIFIED'`;
   },
 
+  /** WPM of the latest verified, completed tests, newest first. */
+  async recentWpm(userId: string, take: number): Promise<number[]> {
+    const rows = await prisma.$queryRaw<{ wpm: number }[]>`
+      SELECT r.wpm
+      FROM typing_attempts a
+      JOIN typing_results r ON r.attempt_id = a.id
+      WHERE a.user_id = ${userId}::uuid AND a.context = 'TEST'
+        AND a.status = 'COMPLETED' AND a.integrity_status = 'VERIFIED'
+      ORDER BY a.completed_at DESC
+      LIMIT ${take}`;
+    return rows.map((row) => row.wpm);
+  },
+
   /** Completed races and wins, counted as on the race leaderboard. */
   raceStats(userId: string) {
     return prisma.$queryRaw<{ races: number; wins: number }[]>`
@@ -101,7 +114,7 @@ export const usersRepository = {
       where: { attempt: { userId }, sharedAt: { not: null } },
       orderBy: { sharedAt: "desc" },
       take,
-      select: { attemptId: true, sharedAt: true, wpm: true, accuracy: true },
+      select: { attemptId: true, sharedAt: true, wpm: true, accuracy: true, speedSamples: true },
     });
   },
 

@@ -10,11 +10,11 @@ export const metadata: Metadata = { title: "Lesson" };
 
 export default async function LessonPage({ params }: PageProps<"/academy/[course]/[lesson]">) {
   const { course, lesson } = await params;
-  if (RETIRED_COURSE_SLUGS.includes(course)) permanentRedirect(`/academy/${COURSE_SLUG}`);
+  if (RETIRED_COURSE_SLUGS.includes(course)) permanentRedirect("/academy");
   return (
     <>
       <SiteHeader />
-      <main className="mx-auto w-full max-w-page px-4 pt-8 pb-24 sm:px-6 lg:px-8">
+      <main className="mx-auto w-full max-w-page page-x pt-10 pb-24">
         {course === COURSE_SLUG ? (
           <CourseLessonView slug={lesson} />
         ) : (

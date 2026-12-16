@@ -241,3 +241,30 @@ describe("snapshot", () => {
     expect(live.accuracy).toBe(100);
   });
 });
+
+describe("snapshots", () => {
+  it("reuse unchanged words and rebuild only the ones typing changed", () => {
+    const engine = words("one two three four");
+    typeKeys(engine, keysOf("on"));
+    const first = engine.snapshot(1000);
+    const again = engine.snapshot(1100);
+    // Nothing typed between them: every word is the same object.
+    again.words.forEach((word, index) => {
+      expect(word).toBe(first.words[index]);
+    });
+
+    typeKeys(engine, keysOf("e "), 200);
+    const next = engine.snapshot(1300);
+    expect(next.words[0]).not.toBe(first.words[0]); // typed and committed
+    expect(next.words[0]?.committed).toBe(true);
+    expect(next.words[2]).toBe(first.words[2]); // untouched
+    expect(next.words[3]).toBe(first.words[3]);
+  });
+
+  it("keep live accuracy in step with the keystrokes", () => {
+    const engine = words("cat dog");
+    typeKeys(engine, ["c", "x", BS, "a", "t"]);
+    expect(engine.snapshot(1000).live.accuracy).toBe(75);
+    expect(engine.snapshot(1000).live.errors).toBe(1);
+  });
+});

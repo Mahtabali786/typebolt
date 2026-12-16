@@ -41,7 +41,12 @@ export function UserMenu() {
 function SignInLinks({ className }: { className?: string }) {
   return (
     <div className={`flex items-center gap-1 ${className ?? ""}`}>
-      <ButtonLink href="/login" variant="ghost" className="h-8! rounded-md! px-3!">
+      {/* Under 400px only "Get started" fits; the sign-up page links to sign in. */}
+      <ButtonLink
+        href="/login"
+        variant="ghost"
+        className="hidden! h-8! rounded-md! px-3! min-[400px]:inline-flex!"
+      >
         Sign in
       </ButtonLink>
       <ButtonLink href="/signup" className="h-8! rounded-md! px-3!">

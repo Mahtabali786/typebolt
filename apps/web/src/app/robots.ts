@@ -21,7 +21,6 @@ export default function robots(): MetadataRoute.Robots {
         "/race",
         "/friends",
         "/achievements",
-        "/exams/results",
       ],
     },
     sitemap: absoluteUrl("/sitemap.xml"),

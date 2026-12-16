@@ -171,7 +171,8 @@ function keepUnchanged(previous: readonly WordView[], next: WordView[]): WordVie
   let changed = previous.length !== next.length;
   const words = next.map((word, index) => {
     const old = previous[index];
-    if (old && sameWord(old, word)) return old;
+    // The engine hands back the same object for a word typing didn't touch.
+    if (old === word || (old && sameWord(old, word))) return old;
     changed = true;
     return word;
   });

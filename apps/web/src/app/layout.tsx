@@ -12,6 +12,8 @@ import { themeInitScript } from "@/providers/theme-sync";
 import "./globals.css";
 import "./appearance.css";
 import "./academy.css";
+import "./academy-journey.css";
+import "./practice.css";
 import "./rewards.css";
 import "./analytics.css";
 import "./leaderboards.css";

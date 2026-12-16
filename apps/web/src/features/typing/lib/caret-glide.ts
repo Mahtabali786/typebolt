@@ -5,8 +5,21 @@ export interface GlideBox {
   height: number;
 }
 
-/** How long the caret takes to reach a new character, in ms. */
-export const CARET_GLIDE_MS = 100;
+/** How long the caret takes to reach a new character when typing slowly, in ms. */
+export const CARET_GLIDE_MS = 90;
+/** The shortest glide: still a slide, not a jump. */
+const MIN_GLIDE_MS = 28;
+/** Keys further apart than this are "slow": the full glide. */
+const RHYTHM_WINDOW_MS = 220;
+
+/**
+ * The glide for a key that came `gap` ms after the last one: just under the gap, so the caret
+ * reaches each letter before the next key lands and never trails fast typing.
+ */
+export function glideFor(gap: number, longest = CARET_GLIDE_MS): number {
+  if (!Number.isFinite(gap) || gap >= RHYTHM_WINDOW_MS) return longest;
+  return Math.max(MIN_GLIDE_MS, Math.min(longest, gap * 0.75));
+}
 
 /**
  * Moves the caret to each new character in a straight line at an even speed, over a fixed
@@ -18,12 +31,17 @@ export const CARET_GLIDE_MS = 100;
  * The transition runs on the compositor, like the fastest typing sites' carets: nothing runs
  * on the page between keystrokes, so the browser can draw each keystroke in the very next
  * frame (a script animating every frame held each one back by a frame or two).
+ *
+ * The glide follows the typing rhythm: at speed it is shorter than the time between keys,
+ * so the caret is on the letter by the time the next one is typed instead of lagging behind.
  */
 export class CaretGlide {
   private target: GlideBox = { x: 0, y: 0, width: 0, height: 0 };
   private gliding = "";
   /** The size last written: a size that didn't change isn't written (no layout for it). */
   private written = { width: -1, height: -1 };
+  /** When the last glide started: the gap to the next one is the typing rhythm. */
+  private lastGlide = -Infinity;
 
   constructor(private readonly element: HTMLElement) {}
 
@@ -38,9 +56,14 @@ export class CaretGlide {
     this.written = { width: -1, height: -1 };
   }
 
-  /** Glide to a box over `durationMs` (default: the standard glide). */
-  to(box: GlideBox, durationMs = CARET_GLIDE_MS): void {
-    const transition = `transform ${String(Math.max(1, Math.round(durationMs)))}ms linear`;
+  /** Glide to a box, over `durationMs` or (by default) a time matched to the typing rhythm. */
+  to(box: GlideBox, durationMs?: number): void {
+    const now = performance.now();
+    const ms = durationMs ?? glideFor(now - this.lastGlide);
+    this.lastGlide = now;
+    // Whole milliseconds in steps of 4: the transition string changes only when the rhythm
+    // does, not on every key.
+    const transition = `transform ${String(Math.max(1, Math.round(ms / 4) * 4))}ms linear`;
     if (this.gliding !== transition) {
       this.element.style.transition = transition;
       this.gliding = transition;
@@ -50,6 +73,7 @@ export class CaretGlide {
 
   /** Place at a box at once (a new line, a relayout, the first placement). */
   jump(box: GlideBox): void {
+    this.lastGlide = -Infinity;
     this.halt();
     this.write(box);
     // Settle the jump before any glide starts from it.

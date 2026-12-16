@@ -1,10 +1,9 @@
 import { COURSE_SLUG, RETIRED_COURSE_SLUGS, courseSummarySchema } from "@typinglab/shared";
 import type { Metadata } from "next";
-import { permanentRedirect } from "next/navigation";
+import { permanentRedirect, redirect } from "next/navigation";
 
 import { SiteHeader } from "@/components/site-header";
 import { CourseOutline } from "@/features/academy/components/course-outline";
-import { CourseMap } from "@/features/academy/course/components/course-map";
 import { catalogueMetadata } from "@/features/seo/metadata";
 import { fetchCatalogue } from "@/lib/server-api-cached";
 
@@ -19,13 +18,16 @@ export async function generateMetadata({
 
 export default async function CoursePage({ params }: PageProps<"/academy/[course]">) {
   const { course } = await params;
-  // The old level courses became the touch-typing course.
-  if (RETIRED_COURSE_SLUGS.includes(course)) permanentRedirect(`/academy/${COURSE_SLUG}`);
+  // The old level courses became the touch-typing course, whose path is the academy home.
+  if (RETIRED_COURSE_SLUGS.includes(course)) permanentRedirect("/academy");
+  if (course === COURSE_SLUG) redirect("/academy");
   return (
     <>
       <SiteHeader />
-      <main className="mx-auto w-full max-w-page px-4 pt-8 pb-24 sm:px-6 lg:px-8">
-        {course === COURSE_SLUG ? <CourseMap /> : <CourseOutline slug={course} />}
+      <main className="mx-auto w-full max-w-page page-x pt-10 pb-24">
+        <div className="mx-auto w-full max-w-content">
+          <CourseOutline slug={course} />
+        </div>
       </main>
     </>
   );

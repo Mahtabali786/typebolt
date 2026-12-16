@@ -43,7 +43,7 @@ function RankMark({ rank }: { rank: number }) {
 }
 
 export function Change({ value }: { value: number | null }) {
-  if (value === null) return <span className="text-xs font-semibold text-(--gold-3)">new</span>;
+  if (value === null) return <span className="text-xs font-semibold text-accent">new</span>;
   if (value === 0) return <span className="text-fg-muted">–</span>;
   return (
     <span
@@ -73,7 +73,7 @@ export function Trend({ values }: { values: readonly number[] }) {
   return (
     <svg
       viewBox="0 0 80 24"
-      className={cx("h-6 w-20", rising ? "text-(--gold-2)" : "text-accent")}
+      className={cx("h-6 w-20", rising ? "text-accent" : "text-accent")}
       role="img"
       aria-label={`Recent speeds ${values.map((value) => value.toFixed(0)).join(", ")}`}
     >

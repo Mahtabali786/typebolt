@@ -24,6 +24,7 @@ import {
   MIN_PRESSES,
   type HeatMetric,
 } from "../lib/heatmap";
+import { chartPoints, sparkValues } from "../lib/points";
 import { Donut, LineChart, Sparkline } from "./charts";
 import { ACCURACY_BANDS, HeatmapBoard } from "./heatmap-board";
 import { Icon, type IconName } from "./icons";
@@ -217,27 +218,31 @@ export function DnaCard({
         </div>
         <DnaEmblem />
       </div>
-      <dl className="grid grid-cols-2 gap-4 lg:grid-cols-4 2xl:border-x 2xl:border-border 2xl:px-5">
-        {figures.map((figure, index) => (
-          <div
-            key={figure.unit + String(index)}
-            className={cx(
-              "flex min-w-0 flex-col",
-              index > 0 && "lg:border-s lg:border-border lg:ps-4",
-            )}
-          >
-            <dd className="text-2xl font-bold tracking-tight tabular-nums xl:text-3xl">
-              {figure.value}
-            </dd>
-            <dt className="text-sm font-medium">
-              {figure.unit}
-              {figure.label && (
-                <span className="block text-xs font-normal text-fg-muted">{figure.label}</span>
-              )}
-            </dt>
-          </div>
-        ))}
-      </dl>
+      {/*
+        The figures wrap onto two rows when their column is narrow instead of running into one
+        another. Every figure has a divider on its left; the wrapper clips the ones that start
+        a row (the list is shifted left under its edge).
+      */}
+      <div className="min-w-0 overflow-hidden 2xl:border-x 2xl:border-border 2xl:px-5">
+        <dl className="-ms-4 grid grid-cols-[repeat(auto-fit,minmax(7.5rem,1fr))] gap-y-4">
+          {figures.map((figure, index) => (
+            <div
+              key={figure.unit + String(index)}
+              className="flex min-w-0 flex-col border-s border-border ps-4"
+            >
+              <dd className="text-2xl font-bold tracking-tight whitespace-nowrap tabular-nums xl:text-[1.75rem]">
+                {figure.value}
+              </dd>
+              <dt className="text-sm font-medium">
+                {figure.unit}
+                {figure.label && (
+                  <span className="block text-xs font-normal text-fg-muted">{figure.label}</span>
+                )}
+              </dt>
+            </div>
+          ))}
+        </dl>
+      </div>
       <div className="flex flex-col gap-1">
         <p className="flex items-center gap-2 text-2xl font-bold text-(--an) tabular-nums">
           <Icon name="trend" className="size-5" />
@@ -245,7 +250,15 @@ export function DnaCard({
         </p>
         <p className="text-sm font-medium">WPM / week</p>
         <Sparkline
-          values={overview?.timeline.map((point) => point.averageWpm) ?? []}
+          values={
+            overview
+              ? sparkValues(
+                  overview,
+                  (test) => test.wpm,
+                  (point) => point.averageWpm,
+                )
+              : []
+          }
           className="h-16 w-full"
         />
         {trend === null && (
@@ -278,7 +291,14 @@ function diff(current: number | null, previous: number | null | undefined) {
 }
 
 export function KpiCards({ overview }: { overview: AnalyticsOverview }) {
-  const { current, previous, timeline } = overview;
+  const { current, previous } = overview;
+  const wpm = sparkValues(
+    overview,
+    (test) => test.wpm,
+    (point) => point.averageWpm,
+  );
+  // Best speed so far after each test: a staircase that steps up with every new best.
+  const best = wpm.reduce<number[]>((acc, value) => [...acc, Math.max(acc.at(-1) ?? 0, value)], []);
   const p: Partial<PeriodStats> = previous ?? {};
   const cards: {
     icon: IconName;
@@ -294,14 +314,18 @@ export function KpiCards({ overview }: { overview: AnalyticsOverview }) {
       unit: "WPM",
       label: "Average speed",
       delta: <Delta value={diff(current.averageWpm, p.averageWpm)} />,
-      series: timeline.map((point) => point.averageWpm),
+      series: wpm,
     },
     {
       icon: "target",
       value: `${fixed(current.averageAccuracy, 1)}%`,
       label: "Accuracy",
       delta: <Delta value={diff(current.averageAccuracy, p.averageAccuracy)} unit="%" />,
-      series: timeline.map((point) => point.averageAccuracy),
+      series: sparkValues(
+        overview,
+        (test) => test.accuracy,
+        (point) => point.averageAccuracy,
+      ),
     },
     {
       icon: "trophy",
@@ -309,7 +333,7 @@ export function KpiCards({ overview }: { overview: AnalyticsOverview }) {
       unit: "WPM",
       label: "Best speed",
       delta: <Delta value={diff(current.bestWpm, p.bestWpm)} />,
-      series: timeline.map((point) => point.averageWpm),
+      series: best,
     },
     {
       icon: "clock",
@@ -321,30 +345,43 @@ export function KpiCards({ overview }: { overview: AnalyticsOverview }) {
           format={duration}
         />
       ),
-      series: timeline.map((point) => point.tests),
+      // Minutes typed, adding up test by test.
+      series: sparkValues(
+        overview,
+        (test) => test.seconds,
+        (point) => point.tests,
+      ).reduce<number[]>((acc, value) => [...acc, (acc.at(-1) ?? 0) + value], []),
     },
     {
       icon: "bars",
       value: `${fixed(current.averageConsistency, 1)}%`,
       label: "Consistency",
       delta: <Delta value={diff(current.averageConsistency, p.averageConsistency)} unit="%" />,
-      series: timeline.map((point) => point.averageConsistency),
+      series: sparkValues(
+        overview,
+        (test) => test.consistency,
+        (point) => point.averageConsistency,
+      ),
     },
   ];
   return (
     <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
       {cards.map((card) => (
-        <div key={card.label} className="an-card flex items-center gap-3 p-3.5">
-          <Icon name={card.icon} className="size-6 shrink-0 text-(--an)" />
-          <div className="flex min-w-0 flex-col">
-            <p className="text-xl font-bold tracking-tight whitespace-nowrap tabular-nums">
+        // Stacked: label, the figure and its change, then the trend across the full width,
+        // so the numbers never have to squeeze in beside the chart.
+        <div key={card.label} className="an-card flex min-w-0 flex-col gap-2 p-4">
+          <p className="flex items-center gap-2 text-xs font-medium text-fg-muted">
+            <Icon name={card.icon} className="size-4 shrink-0 text-(--an)" />
+            <span className="truncate">{card.label}</span>
+          </p>
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            <p className="text-2xl font-bold tracking-tight whitespace-nowrap tabular-nums">
               {card.value}
               {card.unit && <span className="ms-1 text-xs font-semibold">{card.unit}</span>}
             </p>
             {card.delta}
-            <p className="text-[11px] leading-tight text-fg-muted">{card.label}</p>
           </div>
-          <Sparkline values={card.series} className="ms-auto h-9 w-16 shrink-0" />
+          <Sparkline values={card.series} className="mt-auto h-10 w-full" />
         </div>
       ))}
     </div>
@@ -367,7 +404,8 @@ function Legend({ items }: { items: readonly { label: string; color: string }[] 
 }
 
 export function SpeedChart({ overview }: { overview: AnalyticsOverview }) {
-  const labels = overview.timeline.map((point) => bucketLabel(overview, point.date));
+  const { points } = chartPoints(overview, (date) => bucketLabel(overview, date));
+  const labels = points.map((point) => point.label);
   return (
     <Card
       title="WPM vs Raw WPM"
@@ -392,12 +430,12 @@ export function SpeedChart({ overview }: { overview: AnalyticsOverview }) {
             {
               label: "Raw WPM",
               color: "var(--an-2)",
-              values: overview.timeline.map((point) => point.averageRawWpm),
+              values: points.map((point) => point.rawWpm),
             },
             {
               label: "WPM",
               color: "var(--an)",
-              values: overview.timeline.map((point) => point.averageWpm),
+              values: points.map((point) => point.wpm),
               area: true,
             },
           ]}
@@ -408,7 +446,8 @@ export function SpeedChart({ overview }: { overview: AnalyticsOverview }) {
 }
 
 export function AccuracyChart({ overview }: { overview: AnalyticsOverview }) {
-  const labels = overview.timeline.map((point) => bucketLabel(overview, point.date));
+  const { points } = chartPoints(overview, (date) => bucketLabel(overview, date));
+  const labels = points.map((point) => point.label);
   return (
     <Card
       title="Accuracy Over Time"
@@ -427,7 +466,7 @@ export function AccuracyChart({ overview }: { overview: AnalyticsOverview }) {
             {
               label: "Accuracy",
               color: "var(--an)",
-              values: overview.timeline.map((point) => point.averageAccuracy),
+              values: points.map((point) => point.accuracy),
               area: true,
             },
           ]}
@@ -535,7 +574,7 @@ export function KeyboardCard({ keys }: { keys: AnalyticsKeys }) {
   const totalErrors = [...stats.values()].reduce((sum, stat) => sum + stat.errors, 0);
 
   return (
-    <section className="an-card grid min-w-0 gap-4 p-4 md:grid-cols-[minmax(0,1fr)_13rem] xl:grid-cols-1 2xl:grid-cols-[minmax(0,1fr)_12rem]">
+    <section className="an-card grid min-w-0 gap-5 p-5 lg:grid-cols-[minmax(0,1fr)_16rem]">
       <div className="flex min-w-0 flex-col gap-3">
         <header className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="flex items-center gap-2 text-sm font-bold">
@@ -568,10 +607,7 @@ export function KeyboardCard({ keys }: { keys: AnalyticsKeys }) {
           onSelect={setPicked}
         />
       </div>
-      <div
-        className="flex flex-col gap-3 md:border-s md:border-border md:ps-4 xl:border-s-0 xl:ps-0 2xl:border-s 2xl:ps-4"
-        aria-live="polite"
-      >
+      <div className="flex flex-col gap-3 lg:border-s lg:border-border lg:ps-5" aria-live="polite">
         <h3 className="text-sm font-bold">Key Details</h3>
         {detail ? (
           <div className="flex items-start gap-3">

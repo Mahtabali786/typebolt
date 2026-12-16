@@ -10,8 +10,10 @@ export default async function RaceResultPage({ params }: PageProps<"/race/result
   return (
     <>
       <SiteHeader />
-      <main className="mx-auto w-full max-w-page px-4 pt-8 pb-24 sm:px-6 lg:px-8">
-        <RaceResultView competitionId={id} />
+      <main className="mx-auto w-full max-w-page page-x pt-10 pb-24">
+        <div className="mx-auto w-full max-w-content">
+          <RaceResultView competitionId={id} />
+        </div>
       </main>
     </>
   );

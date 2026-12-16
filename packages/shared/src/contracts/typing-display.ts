@@ -23,6 +23,10 @@ export const TYPING_THEMES = [
   "mono",
   "night",
   "contrast",
+  // Simple: plain light and dark, and a soft low-glare one
+  "light",
+  "dark",
+  "simple",
   // Professional: light
   "paper",
   "slate",
@@ -588,14 +592,14 @@ export type TypingDisplay = {
 
 /**
  * Defaults: a quiet, minimal test in the style of the fastest typing sites. A dark neutral
- * Carbon theme with the Mesh backdrop, Roboto Mono at 32 px with 1.6 line spacing, four lines, a smooth line caret, the
+ * Carbon theme with the Mesh backdrop, Roboto Mono at 28 px with 1.6 line spacing, four lines, a smooth line caret, the
  * four live stats, letters that simply change colour (no animations or effects), no keyboard.
  */
 export const DEFAULT_TYPING_DISPLAY: TypingDisplay = {
   theme: "carbon",
   accent: null,
   font: "roboto-mono",
-  fontSize: 32,
+  fontSize: 28,
   lineHeight: 1.6,
   fontWeight: 400,
   letterSpacing: 0,

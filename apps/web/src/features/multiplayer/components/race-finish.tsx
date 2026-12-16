@@ -301,6 +301,13 @@ export function RaceFinish({ room, me, title, actions, error }: RaceFinishProps)
                 {room.source.attribution && <> · {room.source.attribution}</>}
               </span>
             )}
+            {/* While others still race, this line holds the highlights' place, so they
+                replace it when the race ends instead of pushing the page down. */}
+            {live && mine?.result && (
+              <p className="mt-2 flex min-h-6 items-center text-xs text-fg-subtle">
+                Highlights appear when everyone&apos;s through…
+              </p>
+            )}
             {moments.length > 0 && (
               <ul aria-label="Race highlights" className="mt-2 flex flex-wrap gap-1.5">
                 {moments.map((moment, index) => (

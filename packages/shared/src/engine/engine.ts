@@ -24,6 +24,15 @@ import type {
   WordView,
 } from "./types.js";
 
+/** A word's view and the inputs it was built from (see TypingEngine.views). */
+interface CachedView {
+  typed: readonly string[];
+  committed: boolean;
+  inProgress: boolean;
+  finishedHere: boolean;
+  view: WordView;
+}
+
 interface WordState {
   target: string[];
   separator: " " | "\n";
@@ -133,6 +142,14 @@ export class TypingEngine {
   private lastAt = Number.NEGATIVE_INFINITY;
   private backspaces = 0;
   private readonly keystrokes: Keystroke[] = [];
+  /** Keystrokes marked correct so far: kept as they happen, so a snapshot never rescans. */
+  private correctKeystrokes = 0;
+  /**
+   * Each word's last view and what it was built from. A snapshot (every keystroke and ten
+   * times a second on the clock) rebuilds only the words whose typing or status changed and
+   * hands back the same objects for the rest: no per-snapshot garbage for the whole text.
+   */
+  private readonly views: (CachedView | undefined)[] = [];
   private readonly progress: ProgressPoint[] = [];
   private readonly keyStats = new Map<string, KeyStat>();
   private readonly bigramStats = new Map<string, KeyStat>();
@@ -291,8 +308,9 @@ export class TypingEngine {
   snapshot(now: number): EngineSnapshot {
     const elapsedMs = this.elapsedMs(now);
     const counts = this.counts();
-    const correctKeystrokes = this.keystrokes.filter((stroke) => stroke.correct).length;
-    const committed = this.words.filter((word) => word.committed).length;
+    const correctKeystrokes = this.correctKeystrokes;
+    let committed = 0;
+    for (const word of this.words) if (word.committed) committed++;
 
     return {
       status: this.state,
@@ -534,6 +552,7 @@ export class TypingEngine {
     const t = this.activeElapsed(at);
     const previous = this.keystrokes.at(-1);
     this.keystrokes.push({ t, correct });
+    if (correct) this.correctKeystrokes++;
     const latency = previous ? t - previous.t : 0;
     if (expected === undefined) {
       this.previousExpected = null; // extra characters have no expected key
@@ -598,6 +617,29 @@ export class TypingEngine {
 
   private wordView(word: WordState, index: number): WordView {
     const inProgress = index === this.current && !word.committed;
+    const finishedHere = index === this.current && this.state === "finished";
+    // typedChars is replaced (never edited in place) whenever the word's typing changes.
+    const cached = this.views[index];
+    if (
+      cached?.typed === word.typedChars &&
+      cached.committed === word.committed &&
+      cached.inProgress === inProgress &&
+      cached.finishedHere === finishedHere
+    ) {
+      return cached.view;
+    }
+    const view = this.buildWordView(word, index, inProgress);
+    this.views[index] = {
+      typed: word.typedChars,
+      committed: word.committed,
+      inProgress,
+      finishedHere,
+      view,
+    };
+    return view;
+  }
+
+  private buildWordView(word: WordState, index: number, inProgress: boolean): WordView {
     const pendingIndex = inProgress && hasPendingLast(word) ? word.typedChars.length - 1 : -1;
     const chars: CharView[] = word.target.map((char, position) => {
       const typed = word.typedChars[position];

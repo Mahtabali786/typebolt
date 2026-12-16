@@ -47,10 +47,16 @@ function demoKeys(lesson: CourseLesson): string[] {
 function PhaseBar({ phase, onSelect }: { phase: Phase; onSelect: (phase: Phase) => void }) {
   const at = PHASES.findIndex((item) => item.id === phase);
   return (
-    <ol className="flex items-center gap-1 overflow-x-auto text-xs sm:gap-2 sm:text-sm">
+    <ol className="ac-phases">
       {PHASES.map((item, index) => (
-        <li key={item.id} className="flex items-center gap-1 sm:gap-2">
-          {index > 0 && <span className="h-px w-3 bg-border sm:w-6" aria-hidden="true" />}
+        <li key={item.id} className="flex items-center">
+          {index > 0 && (
+            <span
+              className="ac-phase-line"
+              data-done={index <= at ? "" : undefined}
+              aria-hidden="true"
+            />
+          )}
           <button
             type="button"
             onClick={() => {
@@ -58,17 +64,25 @@ function PhaseBar({ phase, onSelect }: { phase: Phase; onSelect: (phase: Phase) 
             }}
             disabled={index > at}
             aria-current={index === at ? "step" : undefined}
-            className={cx(
-              "flex items-center gap-1.5 rounded-full px-2.5 py-1 whitespace-nowrap transition-colors",
-              index === at
-                ? "bg-accent text-accent-fg"
-                : index < at
-                  ? "bg-accent-soft text-accent hover:bg-accent-soft/70"
-                  : "text-fg-subtle",
-            )}
+            className="ac-phase"
+            data-state={index === at ? "current" : index < at ? "done" : "todo"}
           >
-            <span className="tabular-nums" aria-hidden="true">
-              {index < at ? "✓" : index + 1}
+            <span aria-hidden="true">
+              {index < at ? (
+                <svg
+                  viewBox="0 0 24 24"
+                  className="size-3.5"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="m5 12.5 4.5 4.5L19 7.5" />
+                </svg>
+              ) : (
+                index + 1
+              )}
             </span>
             {item.label}
           </button>
@@ -109,12 +123,8 @@ function Demo({ keys }: { keys: readonly string[] }) {
                 setPaused(true);
               }}
               aria-pressed={at === index}
-              className={cx(
-                "min-w-10 rounded-lg border px-3 py-1.5 text-lg font-semibold uppercase transition-colors",
-                at === index
-                  ? "border-accent bg-accent text-accent-fg"
-                  : "border-border bg-surface hover:border-accent/50",
-              )}
+              className="ac-chip"
+              data-on={at === index ? "" : undefined}
             >
               {keyLabel(key)}
             </button>
@@ -134,28 +144,30 @@ function LessonHeader({ lesson }: { lesson: CourseLesson }) {
   return (
     <header className="flex flex-col gap-2">
       <nav className="flex flex-wrap items-center justify-between gap-2 text-sm text-fg-muted">
-        <Link href={`/academy/${COURSE_SLUG}`} className="hover:text-fg">
-          ← Level {lesson.level}: {level?.title}
+        <Link href="/academy" className="flex items-center gap-1.5 hover:text-fg">
+          <span aria-hidden="true">←</span> Level {lesson.level}: {level?.title}
         </Link>
-        <span className="flex gap-3">
+        <span className="flex gap-2">
           {previous && (
-            <Link href={`/academy/${COURSE_SLUG}/${previous.slug}`} className="hover:text-fg">
+            <Link href={`/academy/${COURSE_SLUG}/${previous.slug}`} className="ac-nav-button">
               ‹ Previous
             </Link>
           )}
           {next && (
-            <Link href={`/academy/${COURSE_SLUG}/${next.slug}`} className="hover:text-fg">
+            <Link href={`/academy/${COURSE_SLUG}/${next.slug}`} className="ac-nav-button">
               Next ›
             </Link>
           )}
         </span>
       </nav>
-      <p className="text-xs font-medium tracking-wide text-accent uppercase">
+      <p className="ac-badge self-start">
         Lesson {lesson.level}.{(level?.lessons.indexOf(lesson) ?? 0) + 1}
         {lesson.checkpoint && " · checkpoint"}
       </p>
-      <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{lesson.title}</h1>
-      <p className="text-fg-muted">{lesson.summary}</p>
+      <h1 className="text-3xl font-bold tracking-tight sm:text-[2.6rem] sm:leading-tight">
+        {lesson.title}
+      </h1>
+      <p className="text-lg text-fg-muted">{lesson.summary}</p>
     </header>
   );
 }
@@ -211,8 +223,8 @@ export function CourseLessonView({ slug }: { slug: string }) {
     return (
       <div className="flex flex-col gap-3">
         <p className="text-error">This lesson doesn&apos;t exist.</p>
-        <Link href={`/academy/${COURSE_SLUG}`} className="text-accent hover:underline">
-          Back to the course
+        <Link href="/academy" className="text-accent hover:underline">
+          Back to the academy
         </Link>
       </div>
     );
@@ -314,15 +326,12 @@ export function CourseLessonView({ slug }: { slug: string }) {
       )}
 
       {phase === "intro" && (
-        <section className="grid items-center gap-8 lg:grid-cols-[minmax(0,20rem)_1fr]">
-          <div className="flex flex-col gap-4">
-            <ul className="flex flex-col gap-3">
+        <section className="grid items-start gap-8 xl:grid-cols-[17rem_minmax(0,1fr)]">
+          <div className="ac-card flex flex-col gap-5 p-5">
+            <ul className="flex flex-col gap-4">
               {lesson.intro.map((point) => (
                 <li key={point} className="flex gap-3 leading-relaxed">
-                  <span
-                    className="mt-2 size-1.5 shrink-0 rounded-full bg-accent"
-                    aria-hidden="true"
-                  />
+                  <span className="ac-bullet" aria-hidden="true" />
                   {point}
                 </li>
               ))}
@@ -331,53 +340,53 @@ export function CourseLessonView({ slug }: { slug: string }) {
               <p className="flex flex-wrap items-center gap-2 text-sm text-fg-muted">
                 New keys:
                 {keys.map((key) => (
-                  <kbd
-                    key={key}
-                    className="rounded-md border border-border bg-surface px-2 py-0.5 font-semibold text-fg uppercase"
-                  >
+                  <kbd key={key} className="ac-kbd">
                     {keyLabel(key)}
                   </kbd>
                 ))}
               </p>
             )}
-            <div className="flex flex-wrap gap-3">
-              <Button
+            <div className="flex flex-col items-start gap-3">
+              <button
+                type="button"
+                className="ac-cta"
                 onClick={() => {
                   setPhase("demo");
                 }}
               >
                 Show me →
-              </Button>
-              {completed && (
-                <Button
-                  variant="secondary"
-                  onClick={() => {
-                    setPhase("practice");
-                  }}
-                >
-                  Go to practice
-                </Button>
-              )}
+              </button>
+              <button
+                type="button"
+                className="ac-ghost"
+                onClick={() => {
+                  setPhase("practice");
+                }}
+              >
+                Go to practice
+              </button>
             </div>
           </div>
-          <KeyboardHands char={keys[0] ?? null} caption={false} />
+          <KeyboardHands char={keys[0] ?? null} caption={false} className="xl:pt-6" />
         </section>
       )}
 
       {phase === "demo" && (
         <section className="flex flex-col gap-5">
-          <p className="text-center text-fg-muted">
+          <p className="text-center text-lg">
             Watch the lit finger travel from its home key to the key and back.
           </p>
           <Demo keys={keys} />
           <div className="flex justify-center">
-            <Button
+            <button
+              type="button"
+              className="ac-cta"
               onClick={() => {
                 setPhase("guided");
               }}
             >
               Try it yourself →
-            </Button>
+            </button>
           </div>
         </section>
       )}
@@ -501,8 +510,8 @@ export function CourseLessonView({ slug }: { slug: string }) {
               >
                 Back to practice
               </Button>
-              <ButtonLink href={`/academy/${COURSE_SLUG}`} variant="ghost">
-                Course map
+              <ButtonLink href="/academy" variant="ghost">
+                Learning path
               </ButtonLink>
             </div>
           </div>

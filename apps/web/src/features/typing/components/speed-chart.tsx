@@ -9,12 +9,10 @@ import { smoothedAt, smoothSeries } from "@/components/charts/smooth-series";
 
 /** Smoothing per line, in seconds (see `smoothedAt`). */
 const SIGMA = { wpm: 0.8, raw: 1.6 } as const;
-import { cx } from "@/lib/cx";
 
-const HEIGHT = 280;
-/** Bottom margin holds the error strip (just under the axis) and the time labels. */
-const MARGIN = { top: 34, right: 44, bottom: 46, left: 40 };
-const ERROR_STRIP_OFFSET = 12;
+const HEIGHT = 270;
+/** Errors sit on the axis as small crosses; the bottom margin holds the time labels. */
+const MARGIN = { top: 30, right: 44, bottom: 40, left: 40 };
 /** Time ticks: the first step that gives at most six labels. */
 const TIME_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
 
@@ -24,7 +22,14 @@ const TIME_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
  * test's average as a dashed line, and error markers. Includes a crosshair tooltip (mouse and
  * arrow keys) and a table view.
  */
-export function SpeedChart({ history }: { history: SpeedSample[] }) {
+export function SpeedChart({
+  history,
+  title = "Performance timeline",
+}: {
+  history: SpeedSample[];
+  /** The heading over the chart, beside the Graph / Table switch. */
+  title?: string;
+}) {
   const container = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(640);
   const [active, setActive] = useState<number | null>(null);
@@ -104,28 +109,6 @@ export function SpeedChart({ history }: { history: SpeedSample[] }) {
     x(history[0]?.second ?? 0),
   )},${String(baseline)}Z`;
 
-  // The average's badge (46×18) goes where it is farthest from both lines, just above or
-  // below the average line, so the lines (which now start at the axis) never run under it.
-  const averageBadge = (() => {
-    let best = { x: MARGIN.left + 6, y: y(average) + 10, room: -Infinity };
-    const lineYs = (left: number, right: number) =>
-      history
-        .filter((sample) => x(sample.second) >= left - 6 && x(sample.second) <= right + 6)
-        .flatMap((sample) => [y(at("wpm", sample.second)), y(at("raw", sample.second))]);
-    for (let left = MARGIN.left + 6; left <= width - MARGIN.right - 52; left += 12) {
-      const ys = lineYs(left, left + 46);
-      for (const top of [y(average) + 8, y(average) - 26]) {
-        if (top < MARGIN.top || top + 18 > baseline) continue;
-        const room = Math.min(
-          ...ys.map((lineY) => Math.max(top - lineY, lineY - (top + 18), -1)),
-          99,
-        );
-        if (room > best.room) best = { x: left, y: top, room };
-      }
-    }
-    return best;
-  })();
-
   const pick = (clientX: number, rect: DOMRect) => {
     const second = firstSecond + ((clientX - rect.left - MARGIN.left) / plotWidth) * span;
     let best = 0;
@@ -150,29 +133,38 @@ export function SpeedChart({ history }: { history: SpeedSample[] }) {
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-4 text-xs text-fg-muted" aria-hidden={asTable}>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-0.5 w-4 rounded-full bg-accent" /> wpm
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-0.5 w-4 rounded-full bg-chart-raw opacity-60" /> raw
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="size-2 rounded-full bg-error" /> errors
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-4 border-t-[1.5px] border-dashed border-fg-muted" /> average
-          </span>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <h3 className="sr-only">{title}</h3>
+        {asTable ? (
+          <span className="text-xs font-medium text-fg-muted">{title}</span>
+        ) : (
+          <div
+            className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-fg-muted"
+            aria-hidden="true"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-4 border-t-2 border-accent" /> wpm
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-4 border-t-2 border-chart-raw" /> raw
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="size-1.5 rounded-full bg-error" /> errors
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-4 border-t-[1.5px] border-dashed border-fg-subtle" /> average
+            </span>
+          </div>
+        )}
         <button
           type="button"
-          className="text-xs font-medium text-fg-muted underline underline-offset-4 hover:text-fg"
+          aria-pressed={asTable}
           onClick={() => {
-            setAsTable((value) => !value);
+            setAsTable(!asTable);
           }}
+          className="text-xs font-medium text-fg-muted underline underline-offset-4 hover:text-accent"
         >
-          {asTable ? "View as chart" : "View as table"}
+          {asTable ? "View as graph" : "View as table"}
         </button>
       </div>
 
@@ -259,7 +251,7 @@ export function SpeedChart({ history }: { history: SpeedSample[] }) {
                     x1={x(second)}
                     x2={x(second)}
                     y1={baseline}
-                    y2={baseline + 5}
+                    y2={baseline + 3}
                     className="stroke-border"
                     strokeWidth={1}
                   />
@@ -273,17 +265,30 @@ export function SpeedChart({ history }: { history: SpeedSample[] }) {
                   </text>
                 </g>
               ))}
+              {/* The test's start and end, at the axis ends. */}
+              {[
+                { second: firstSecond, anchor: "start" as const },
+                { second: lastSecond, anchor: "end" as const },
+              ].map(({ second, anchor }) => (
+                <text
+                  key={anchor}
+                  x={x(second)}
+                  y={HEIGHT - 8}
+                  textAnchor={anchor}
+                  className="fill-fg-subtle text-[11px] tabular-nums"
+                >
+                  {Math.round(second)}s
+                </text>
+              ))}
 
               <path d={area} fill={`url(#${gradient})`} />
               <path
-                data-series=""
                 d={path("raw")}
-                pathLength={1}
                 fill="none"
                 strokeWidth={1.5}
                 strokeLinejoin="round"
                 strokeLinecap="round"
-                className="tl-draw stroke-chart-raw opacity-60"
+                className="stroke-chart-raw opacity-80"
               />
               <path
                 data-series=""
@@ -306,26 +311,27 @@ export function SpeedChart({ history }: { history: SpeedSample[] }) {
                 strokeWidth={1.5}
                 className="stroke-fg-muted"
               />
-              <g transform={`translate(${String(averageBadge.x)} ${String(averageBadge.y)})`}>
-                <rect width={46} height={18} rx={5} className="fill-fg-muted" />
+              <g transform={`translate(${String(MARGIN.left + 6)} ${String(y(average) - 24)})`}>
+                <title>Average {Math.round(average)} wpm</title>
+                <rect width={44} height={20} rx={5} className="fill-fg-muted" />
                 <text
-                  x={23}
-                  y={9}
+                  x={22}
+                  y={10}
                   dy="0.34em"
                   textAnchor="middle"
-                  className="fill-bg text-[11px] font-semibold tabular-nums"
+                  className="fill-surface text-[11px] font-semibold tabular-nums"
                 >
-                  Ø {Math.round(average)}
+                  ø {Math.round(average)}
                 </text>
               </g>
 
               {/* The peak, labelled above its point. */}
               <g
                 transform={`translate(${String(
-                  Math.min(width - MARGIN.right - 38, Math.max(MARGIN.left + 38, x(peak.second))),
+                  Math.min(width - MARGIN.right - 32, Math.max(MARGIN.left + 32, x(peak.second))),
                 )} ${String(y(at("wpm", peak.second)) - 22)})`}
               >
-                <rect x={-36} y={-10} width={72} height={20} rx={10} className="fill-accent" />
+                <rect x={-30} y={-10} width={60} height={20} rx={6} className="fill-accent" />
                 <text
                   y={0}
                   dy="0.34em"
@@ -357,11 +363,14 @@ export function SpeedChart({ history }: { history: SpeedSample[] }) {
                   <circle
                     key={sample.second}
                     cx={x(sample.second)}
-                    cy={baseline + ERROR_STRIP_OFFSET}
-                    r={3.5}
-                    strokeWidth={1.5}
-                    className="fill-error stroke-surface"
-                  />
+                    cy={baseline + 9}
+                    r={Math.min(4, 2.5 + (sample.errors - 1) * 0.5)}
+                    className="fill-error"
+                  >
+                    <title>
+                      {sample.errors} {sample.errors === 1 ? "error" : "errors"} at {sample.second}s
+                    </title>
+                  </circle>
                 ) : null,
               )}
 
@@ -415,24 +424,25 @@ export function SpeedChart({ history }: { history: SpeedSample[] }) {
             </svg>
             {current && (
               <div
-                className={cx(
-                  "pointer-events-none absolute top-2 w-36 rounded-lg border border-border bg-surface px-3 py-2 text-xs shadow-lg",
-                )}
-                style={{ left: Math.min(width - 150, Math.max(0, x(current.second) + 12)) }}
+                // Moved with a transform, not `left`: following the pointer never shifts layout.
+                className="pointer-events-none absolute top-2 left-0 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs shadow-lg will-change-transform"
+                style={{
+                  transform: `translate3d(${String(Math.min(width - 110, Math.max(0, x(current.second) + 12)))}px, 0, 0)`,
+                }}
                 role="status"
               >
-                <p className="mb-1 text-fg-muted">Second {current.second}</p>
-                <p className="flex justify-between">
-                  <span className="text-fg-muted">wpm</span>
-                  <span className="font-semibold tabular-nums">{Math.round(current.wpm)}</span>
+                <p className="mb-0.5 font-semibold tabular-nums">{current.second}s</p>
+                <p className="flex items-center gap-1.5 tabular-nums">
+                  <span className="size-1.5 rounded-full bg-accent" />
+                  {Math.round(current.wpm)} WPM
                 </p>
-                <p className="flex justify-between">
-                  <span className="text-fg-muted">raw</span>
-                  <span className="font-semibold tabular-nums">{Math.round(current.raw)}</span>
+                <p className="flex items-center gap-1.5 text-fg-muted tabular-nums">
+                  <span className="size-1.5 rounded-full bg-chart-raw" />
+                  {Math.round(current.raw)} Raw
                 </p>
-                <p className="flex justify-between">
-                  <span className="text-fg-muted">errors</span>
-                  <span className="font-semibold tabular-nums">{current.errors}</span>
+                <p className="flex items-center gap-1.5 text-fg-muted tabular-nums">
+                  <span className="size-1.5 rounded-full bg-error" />
+                  {current.errors} {current.errors === 1 ? "Error" : "Errors"}
                 </p>
               </div>
             )}

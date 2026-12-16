@@ -29,7 +29,7 @@ function Panel({
       <header className="flex items-center justify-between gap-2">
         <h2 className="flex items-center gap-1.5 text-base font-bold">
           {title}
-          {icon && <Icon name={icon} className="size-4 text-(--gold-2)" filled />}
+          {icon && <Icon name={icon} className="size-4 text-accent" filled />}
         </h2>
         {href && (
           <Link
@@ -62,7 +62,7 @@ export function RisingStars({ risers }: { risers: readonly SpeedEntry[] | null }
                 href={`/u/${entry.username}`}
                 className="flex flex-col items-center gap-1 rounded-xl p-1 text-center hover:bg-surface-muted/60"
               >
-                <span className="relative rounded-full bg-linear-to-br from-accent to-(--gold-2) p-[3px]">
+                <span className="relative rounded-full bg-linear-to-br from-(--lb-hi-1) to-(--lb-hi-3) p-[3px]">
                   <span className="block rounded-full bg-surface p-0.5">
                     <Avatar name={entry.displayName} url={entry.avatarUrl} size="md" />
                   </span>
@@ -107,7 +107,7 @@ export function YourAchievements() {
                 {def ? (
                   <RewardArt art={def} group={def.group} size={48} />
                 ) : (
-                  <Icon name="trophy" className="size-10 text-(--gold-2)" />
+                  <Icon name="trophy" className="size-10 text-accent" />
                 )}
                 <span className="sr-only">{item.name}</span>
               </li>
@@ -147,7 +147,7 @@ export function UpcomingChallenge() {
   const live = data.status === "IN_PROGRESS";
   return (
     <section className="lb-promo flex items-center gap-3 p-4">
-      <Icon name="trophy" className="size-10 shrink-0 text-(--gold-2)" filled />
+      <Icon name="trophy" className="size-10 shrink-0 text-accent" filled />
       <div className="min-w-0 flex-1">
         <p className="flex items-center gap-1.5 text-xs font-semibold text-fg-muted">
           <Icon name="calendar" className="size-3.5" />

@@ -115,7 +115,10 @@ function StandingRow({ row, mine, now }: { row: ContestStanding; mine: boolean; 
 
 function Standings({ contest, now }: { contest: ContestDetail; now: number }) {
   const you = contest.you;
-  const listed = you !== null && contest.standings.some((row) => row.rank === you.rank);
+  // Matched by player, not rank: with ties a rank can belong to someone else, and your row
+  // would then show twice (in the table and again after it).
+  const listed =
+    you !== null && contest.standings.some((row) => row.player.username === you.player.username);
   if (contest.standings.length === 0) {
     return (
       <p className="border-y border-border py-6 text-sm text-fg-muted">

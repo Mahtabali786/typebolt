@@ -10,7 +10,7 @@ export default function AnalyticsPage() {
   return (
     <>
       <SiteHeader />
-      <main className="mx-auto w-full max-w-[96rem] px-4 pt-6 pb-24 sm:px-6 lg:px-8">
+      <main className="mx-auto w-full max-w-page page-x pt-10 pb-24">
         <RequireAuth>
           <AnalyticsDashboard />
         </RequireAuth>

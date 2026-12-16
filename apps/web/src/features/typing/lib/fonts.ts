@@ -69,7 +69,7 @@ import "@fontsource/monaspace-xenon/latin-600.css";
 import "@fontsource/monaspace-xenon/latin-700.css";
 
 /*
- * Fonts for the typing text (Settings → Typing → Font). Not preloaded: each is a CSS
+ * Fonts for the typing text (Settings → Typing → Font). Only the default is preloaded: each is a CSS
  * variable whose file the browser downloads only when that font is actually shown.
  * JetBrains Mono and Inter are the site's own fonts (root layout); Georgia and the serif use
  * the system's, with nothing to download. Static fonts load the weights the weight slider
@@ -78,7 +78,9 @@ import "@fontsource/monaspace-xenon/latin-700.css";
  */
 
 const fira = Fira_Code({ subsets: ["latin"], variable: "--font-fira-code", preload: false });
-const roboto = Roboto_Mono({ subsets: ["latin"], variable: "--font-roboto-mono", preload: false });
+// The default font is preloaded: the test is the home page, and text drawn in a fallback
+// first would jump (a layout shift) when the real font arrived.
+const roboto = Roboto_Mono({ subsets: ["latin"], variable: "--font-roboto-mono", preload: true });
 const plex = IBM_Plex_Mono({
   subsets: ["latin"],
   weight: ["300", "400", "500", "600", "700"],
