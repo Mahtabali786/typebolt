@@ -31,15 +31,18 @@ export function glideAt(state: GlideState, time: number): { x: number; v: number
   return { x, v: (slope - state.pull * (distance + slope * elapsed)) * fade };
 }
 
-/** The softest and firmest pull, per ms. */
-const PULL_MIN = 0.017;
-const PULL_MAX = 0.032;
-/** Pull × time between keys: low enough that the caret is still moving when the next key lands. */
-const FLOW = 3.2;
+/**
+ * The pull, per ms. One steady pull for ordinary typing, whose gaps between keys vary by half
+ * from one to the next: a pull that follows them makes the caret lurch.
+ */
+const PULL = 0.028;
+const PULL_MAX = 0.045;
+/** Pull × time between keys that keeps up with very fast typing (from about 115 wpm). */
+const KEEP_UP = 2.9;
 
-/** The spring for a typing rhythm (average ms between keys): slower typing, softer glide. */
+/** The spring for a typing rhythm (average ms between keys). */
 export function pullFor(intervalMs: number): number {
-  return Math.min(PULL_MAX, Math.max(PULL_MIN, FLOW / Math.max(1, intervalMs)));
+  return Math.min(PULL_MAX, Math.max(PULL, KEEP_UP / Math.max(1, intervalMs)));
 }
 
 /** The rhythm assumed until the player shows theirs (about 80 wpm). */
@@ -47,14 +50,15 @@ const START_INTERVAL_MS = 150;
 /** A longer gap than this is a pause, not the typing rhythm. */
 const PAUSE_MS = 600;
 /** Time between the points the path is drawn through. */
-const STEP_MS = 10;
-const FRAME_MS = 17;
+const STEP_MS = 8;
+/** The longest a frame lasts: browsers saving battery draw 30 a second. */
+const FRAME_MS = 34;
 
 /**
  * Moves the caret along the line as one flowing motion. Each keystroke only moves the target:
  * the caret carries on from where it is, at the speed it has, so it never stops and starts
- * between letters or at a space. The glide softens for slower typing, so it is still moving
- * when the next key lands, and firms up for fast typing, so it never falls behind.
+ * between letters or at a space. Only sustained very fast typing firms the glide up, so the
+ * caret never falls far behind.
  *
  * The path is worked out once per keystroke and handed to the browser as an animation of the
  * transform, which the compositor runs: nothing runs on the page between keystrokes, so the
@@ -97,7 +101,7 @@ export class CaretGlide {
     const now = performance.now();
     const gap = now - this.lastKey;
     this.lastKey = now;
-    if (gap < PAUSE_MS) this.interval += (gap - this.interval) * 0.25;
+    if (gap < PAUSE_MS) this.interval += (gap - this.interval) * 0.1;
 
     // On the animations' own clock, so the new path starts exactly where the old one is. It
     // can lag behind when nothing has been drawn for a while.
@@ -122,7 +126,12 @@ export class CaretGlide {
     const previous = this.animation;
     // Its resting place is the target: when the animation ends nothing changes.
     this.write(box);
-    this.animation = this.element.animate(frames, { duration: steps * STEP_MS });
+    this.animation = this.element.animate(frames, {
+      duration: steps * STEP_MS,
+      // A frame drawn for a time just before the start shows the path's first point; without
+      // this it would show the resting place: a jump ahead and back.
+      fill: "backwards",
+    });
     this.animation.startTime = at;
     previous?.cancel();
     this.state = state;

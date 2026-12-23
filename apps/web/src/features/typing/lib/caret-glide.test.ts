@@ -27,16 +27,22 @@ describe("the caret's glide", () => {
     for (const interval of [100, 140, 180]) {
       const { speeds } = type(interval);
       const even = CHAR / interval;
-      expect(Math.min(...speeds)).toBeGreaterThan(even * 0.2);
+      expect(Math.min(...speeds)).toBeGreaterThan(even * 0.15);
       expect(Math.max(...speeds)).toBeLessThan(even * 2);
     }
   });
 
-  it("stays within a character or so of the text, on average", () => {
+  it("stays within a character of the text, on average", () => {
     for (const interval of [80, 120, 200, 300]) {
       const { behind } = type(interval);
       expect(behind.reduce((sum, value) => sum + value, 0) / behind.length).toBeLessThan(CHAR);
     }
+  });
+
+  it("pulls evenly across ordinary rhythms, and firms up only for very fast typing", () => {
+    expect(pullFor(250)).toBe(pullFor(110));
+    expect(pullFor(80)).toBeGreaterThan(pullFor(110));
+    expect(pullFor(1)).toBeLessThan(0.05);
   });
 
   it("carries its place and speed over when the target moves, and arrives", () => {
