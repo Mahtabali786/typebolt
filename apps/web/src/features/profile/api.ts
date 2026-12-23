@@ -48,7 +48,7 @@ export function useUpdateProfile() {
 }
 
 export function useUploadAvatar() {
-  return useAccountMutation((file: File) =>
+  return useAccountMutation((file: Blob) =>
     apiRequest("/users/me/avatar", currentUserSchema, { method: "PUT", body: file }),
   );
 }

@@ -15,8 +15,6 @@ const GROUPS: readonly {
   title: string;
   icon: IconName;
   links: readonly FooterLink[];
-  /** Drawn as pills rather than a plain list. */
-  pills?: true;
 }[] = [
   {
     title: "Typing tests",
@@ -58,7 +56,6 @@ const GROUPS: readonly {
   {
     title: "Learn",
     icon: "book",
-    pills: true,
     links: [
       "/guides/good-typing-speed",
       "/guides/how-to-type-faster",
@@ -80,7 +77,7 @@ const SITE_LINKS = [
 const NETWORK_LABEL = { discord: "Discord", x: "X", youtube: "YouTube", github: "GitHub" } as const;
 
 const SOCIAL_CLASS =
-  "flex size-10 items-center justify-center rounded-full border border-border bg-surface text-fg-muted";
+  "flex size-9 items-center justify-center rounded-full border border-border bg-surface text-fg-muted";
 
 /**
  * The public pages' footer: the brand, the main pages one click from every other, and
@@ -90,13 +87,13 @@ const SOCIAL_CLASS =
 export function SiteFooter() {
   return (
     <footer className="tt-chrome border-t border-border">
-      <div className="mx-auto grid w-full max-w-page gap-x-12 gap-y-10 page-x py-12 lg:grid-cols-[14rem_minmax(0,1fr)]">
+      <div className="mx-auto grid w-full max-w-page gap-x-12 gap-y-10 page-x py-10 lg:grid-cols-[14rem_minmax(0,1fr)]">
         <div className="flex flex-col items-start gap-2 lg:border-e lg:border-border lg:pe-8">
           <Link href="/" prefetch={false} aria-label={`${SITE_NAME} home`}>
-            <BrandLockup className="text-3xl" />
+            <BrandLockup className="text-2xl" />
           </Link>
-          <p className="text-sm text-fg-muted">Type. Improve. Compete.</p>
-          <ul className="mt-5 flex gap-2">
+          <p className="text-[13px] text-fg-muted">Type. Improve. Compete.</p>
+          <ul className="mt-4 flex gap-2">
             {SOCIAL_LINKS.map(({ network, href }) => (
               <li key={network}>
                 {href ? (
@@ -106,7 +103,7 @@ export function SiteFooter() {
                     aria-label={`${SITE_NAME} on ${NETWORK_LABEL[network]}`}
                     className={cx(SOCIAL_CLASS, "hover:border-accent hover:text-accent")}
                   >
-                    <Icon name={network} />
+                    <Icon name={network} className="size-4" />
                   </a>
                 ) : (
                   <span
@@ -115,7 +112,7 @@ export function SiteFooter() {
                     title={`${NETWORK_LABEL[network]}: coming soon`}
                     className={SOCIAL_CLASS}
                   >
-                    <Icon name={network} />
+                    <Icon name={network} className="size-4" />
                   </span>
                 )}
               </li>
@@ -129,16 +126,11 @@ export function SiteFooter() {
         >
           {GROUPS.map((group) => (
             <div key={group.title}>
-              <p className="flex items-center gap-2.5 text-sm font-semibold">
-                <Icon name={group.icon} className="size-5 shrink-0 text-accent" />
+              <p className="flex items-center gap-2 text-[13px] font-semibold">
+                <Icon name={group.icon} className="size-4 shrink-0 text-accent" />
                 {group.title}
               </p>
-              <ul
-                className={cx(
-                  "mt-4 flex flex-col text-sm text-fg-muted",
-                  group.pills ? "items-start gap-2" : "gap-1",
-                )}
-              >
+              <ul className="mt-3 flex flex-col text-[13px] text-fg-muted">
                 {group.links.map((link) => {
                   const { href, label } =
                     typeof link === "string"
@@ -149,11 +141,7 @@ export function SiteFooter() {
                       <Link
                         href={href}
                         prefetch={false}
-                        className={
-                          group.pills
-                            ? "inline-block rounded-2xl border border-border bg-surface px-3 py-1 hover:border-accent hover:text-fg"
-                            : "inline-block py-1 hover:text-fg"
-                        }
+                        className="inline-block py-1 leading-5 transition-colors hover:text-fg"
                       >
                         {label}
                       </Link>
@@ -167,17 +155,21 @@ export function SiteFooter() {
       </div>
 
       <div className="border-t border-border">
-        <div className="mx-auto flex w-full max-w-page flex-wrap items-center justify-between gap-x-8 gap-y-4 page-x py-5 text-sm text-fg-muted">
+        <div className="mx-auto flex w-full max-w-page flex-wrap items-center justify-between gap-x-8 gap-y-4 page-x py-4 text-xs text-fg-muted">
           <p>
-            © {new Date().getFullYear()} <span className="text-accent">{SITE_NAME}</span>. All
-            rights reserved.
+            © {new Date().getFullYear()} <span className="font-semibold text-fg">{SITE_NAME}</span>.
+            All rights reserved.
           </p>
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
             <nav aria-label={`About ${SITE_NAME}`}>
-              <ul className="flex flex-wrap gap-x-6 gap-y-1">
+              <ul className="flex flex-wrap gap-x-5 gap-y-1">
                 {SITE_LINKS.map(({ href, label }) => (
                   <li key={href}>
-                    <Link href={href} prefetch={false} className="inline-block py-1 hover:text-fg">
+                    <Link
+                      href={href}
+                      prefetch={false}
+                      className="inline-block py-1 transition-colors hover:text-fg"
+                    >
                       {label}
                     </Link>
                   </li>

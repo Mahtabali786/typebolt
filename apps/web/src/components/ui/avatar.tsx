@@ -41,13 +41,14 @@ export function Avatar({
     return (
       // eslint-disable-next-line @next/next/no-img-element -- avatars are small, already-sized user uploads.
       <img
+        // Photos saved before the crop step can be tall: keep the top, where the face is.
         src={url}
         alt=""
         width={PIXELS[size]}
         height={PIXELS[size]}
         loading="lazy"
         decoding="async"
-        className={cx("shrink-0 rounded-full object-cover", SIZES[size])}
+        className={cx("shrink-0 rounded-full object-cover object-[50%_10%]", SIZES[size])}
       />
     );
   }
