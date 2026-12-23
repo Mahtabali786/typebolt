@@ -1,6 +1,12 @@
 "use client";
 
-import { levelInfo, type KeyboardLayout, type TypingResult } from "@typinglab/shared";
+import {
+  countsForRecords,
+  levelInfo,
+  wpmImpact,
+  type KeyboardLayout,
+  type TypingResult,
+} from "@typinglab/shared";
 import { gsap } from "gsap";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -8,6 +14,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { cx } from "@/lib/cx";
+import { shortTime } from "@/lib/clock";
+import { track } from "@/lib/track";
+import { CelebrationCanvas as FinishCelebration } from "@/features/multiplayer/components/finish-celebration";
+import { useAppearanceStore } from "@/stores/appearance-store";
 
 import type { SavingState } from "../hooks/use-result-saving";
 import type { CelebrationOptions } from "../lib/celebrations";
@@ -15,6 +25,7 @@ import { drillHrefForKey, keyBreakdown, type KeyDetail } from "../lib/insights";
 import type { MotionPreset } from "../lib/motion";
 import { CelebrationCanvas, type CelebrationHandle } from "./celebration-canvas";
 import { GridBoard } from "./grid-board";
+import { KeyImpactChart } from "./key-impact-chart";
 import { PracticeKeysCard } from "./practice-keys-card";
 import { SavedDetails, SavingNote, ShareButton } from "./result-status";
 import { SpeedChart } from "./speed-chart";
@@ -152,6 +163,9 @@ export interface ResultViewProps {
 }
 
 /** The result of one test: headline numbers, speed over time and where the errors were. */
+/** Results whose finish was celebrated: shown again (a remount), they don't play twice. */
+const finishCelebrated = new WeakSet<TypingResult>();
+
 export function ResultView({
   result,
   label,
@@ -230,11 +244,25 @@ export function ResultView({
   // A new personal record celebrates around its figure (once): speed, then accuracy. The
   // account's own record (once saved) counts as a new speed record too.
   const accountBest = saving.status === "saved" && saving.submission.personalBest.isNew;
+  // An empty or junk run is never celebrated, even as the first result of its kind.
+  const realRun = countsForRecords(result);
   const speedRecord =
-    records === undefined
+    realRun &&
+    (records === undefined
       ? particles && accountBest
-      : records !== null && (records.wpm || accountBest);
-  const accuracyRecord = records?.accuracy ?? false;
+      : records !== null && (records.wpm || accountBest));
+  const accuracyRecord = realRun && (records?.accuracy ?? false);
+
+  // The race winner's finish celebration over the whole screen, once per result: falling
+  // confetti and fireworks for every finished test. Not for an empty or junk run, in Focus
+  // mode, or with motion (or particles) off. Light mode doesn't stop it: it turns on by
+  // itself on battery to keep typing smooth, and this plays only once the typing is over.
+  const experience = useAppearanceStore((state) => state.appearance.mode);
+  const [fresh] = useState(() => !finishCelebrated.has(result));
+  useEffect(() => {
+    finishCelebrated.add(result);
+  }, [result]);
+  const confetti = fresh && motion !== null && particles && experience !== "focus" && realRun;
   useEffect(() => {
     if (!motion || celebrated.current || (!speedRecord && !accuracyRecord)) return;
     celebrated.current = true;
@@ -263,6 +291,8 @@ export function ResultView({
       );
     }
   }, [motion, speedRecord, accuracyRecord, celebration]);
+  // Not for a junk run: nearly everything in it was a mistake, on every key.
+  const impact = realRun ? wpmImpact(result.keyStats, result) : null;
   const breakdown = keyBreakdown(result.keyStats);
   // The share of all presses that were mistakes: what "over average" is measured against.
   const totals = Object.entries(result.keyStats)
@@ -280,6 +310,7 @@ export function ResultView({
   const share = async () => {
     const summary = `TypeBolt · ${String(Math.round(result.wpm))} wpm · ${result.accuracy.toFixed(1)}% accuracy · ${label}`;
     await navigator.clipboard.writeText(summary).catch(() => undefined);
+    track("result_shared", { via: "text" });
     setCopied(true);
     setTimeout(() => {
       setCopied(false);
@@ -315,6 +346,8 @@ export function ResultView({
         className="grid items-stretch gap-6 lg:grid-cols-[minmax(0,14rem)_minmax(0,1fr)] lg:gap-10"
       >
         <div className="relative flex flex-row flex-wrap items-end gap-x-10 gap-y-4 lg:flex-col lg:flex-nowrap lg:items-start lg:justify-between lg:gap-6 lg:py-10">
+          {/* The race winner's celebration: confetti and fireworks. */}
+          {confetti && <FinishCelebration place={1} enabled />}
           {/* Record celebrations stay around the figures. */}
           <CelebrationCanvas
             ref={stage}
@@ -327,6 +360,7 @@ export function ResultView({
             <div className="flex items-end gap-3">
               <p
                 ref={headline}
+                data-celebration-origin=""
                 className="text-7xl leading-[0.85] font-bold tracking-tight text-accent tabular-nums sm:text-8xl lg:text-[7.5rem]"
               >
                 {Math.round(result.wpm)}
@@ -385,7 +419,7 @@ export function ResultView({
         />
         <Stat
           label="Time"
-          value={`${(result.durationMs / 1000).toFixed(1)}s`}
+          value={shortTime(result.durationMs / 1000, { decimals: 1 })}
           detail={`${String(Math.round(result.cpm))} cpm`}
         />
       </div>
@@ -407,6 +441,11 @@ export function ResultView({
             <CopyIcon /> {copied ? "Copied" : "Copy result"}
           </Button>
         </div>
+        {submission !== null && !realRun && submission.integrity.status === "VERIFIED" && (
+          <p className="text-center text-sm text-fg-muted">
+            Saved, but not counted for records, XP or badges: too many mistakes.
+          </p>
+        )}
         {showBest && (
           <p className="text-center text-sm text-fg-muted">
             {submission.personalBest.isNew ? (
@@ -458,19 +497,29 @@ export function ResultView({
         data-enter
         className="grid items-start gap-8 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:gap-10"
       >
-        <div className="@container flex min-w-0 flex-col gap-4">
-          <h3 className="sr-only">Keyboard heatmap</h3>
-          <GridBoard
-            mode="HEAT"
-            layout={layout}
-            keyStats={result.keyStats}
-            // Keys sized from the column: the board is about 17.6 key units wide with its case.
-            className="[--u:min(2.05rem,calc(100cqw/17.6))]!"
-            onKeySelect={(char) => {
-              const href = drillHrefForKey(char);
-              if (href) router.push(href);
-            }}
-          />
+        <div className="flex min-w-0 flex-col gap-8">
+          <div className="@container flex min-w-0 flex-col gap-4">
+            <h3 className="sr-only">Keyboard heatmap</h3>
+            <GridBoard
+              mode="HEAT"
+              layout={layout}
+              keyStats={result.keyStats}
+              // Keys sized from the column: the board is about 17.6 key units wide with its case.
+              className="[--u:min(2.05rem,calc(100cqw/17.6))]!"
+              onKeySelect={(char) => {
+                const href = drillHrefForKey(char);
+                if (href) router.push(href);
+              }}
+            />
+          </div>
+          {impact && (
+            <section aria-labelledby="impact-heading" className="flex flex-col gap-4">
+              <h3 id="impact-heading" className="text-base font-semibold">
+                Speed lost per key
+              </h3>
+              <KeyImpactChart impact={impact} />
+            </section>
+          )}
         </div>
         <div className="flex min-w-0 flex-col gap-8">
           <KeyList
@@ -507,7 +556,7 @@ export function ResultView({
       <PracticeKeysCard
         keyStats={result.keyStats}
         signedIn={saving.status !== "guest"}
-        minutes={result.durationMs / 60000}
+        impact={impact}
       />
     </section>
   );

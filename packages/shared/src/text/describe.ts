@@ -45,6 +45,7 @@ export function describeSetup(setup: TestSetup): string {
     if (setup.numbers) parts.push("numbers");
     if (setup.capitalization) parts.push("capitals");
   }
+  if (setup.lowercase) parts.push("lowercase");
   if (setup.challenge !== "standard") parts.push(CHALLENGE_NAME[setup.challenge]);
   if (setup.stopOnError) parts.push("stop on error");
   return parts.join(" · ");

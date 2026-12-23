@@ -207,7 +207,38 @@ describe("per-key statistics", () => {
     engine.insert("b", 300);
     engine.insert("a", 420);
     const { keyStats } = engine.result();
-    expect(keyStats.a).toEqual({ presses: 2, errors: 0, totalLatencyMs: 120 });
-    expect(keyStats.b).toEqual({ presses: 2, errors: 1, totalLatencyMs: 150 + 150 });
+    expect(keyStats.a).toMatchObject({ presses: 2, errors: 0, totalLatencyMs: 120 });
+    expect(keyStats.b).toMatchObject({ presses: 2, errors: 1, totalLatencyMs: 150 + 100 });
+  });
+
+  it("times a retyped key from the correction, not from the mistake", () => {
+    const engine = new TypingEngine({ text: "abc", mode: "words" });
+    engine.insert("a", 0);
+    engine.insert("x", 100);
+    engine.deleteBackward(900); // noticing the mistake is not the time "b" takes
+    engine.insert("b", 1000);
+    engine.insert("c", 1100);
+    expect(engine.result().keyStats.b?.totalLatencyMs).toBe(100 + 100);
+  });
+
+  it("counts skipped characters and hesitations per key", () => {
+    const engine = new TypingEngine({ text: "abc abab", mode: "words" });
+    engine.insert("a", 0);
+    engine.insert("b", 100);
+    engine.insert(" ", 200); // where "c" was due: a wrong press of it, not also a skip
+    engine.insert("a", 300);
+    engine.insert(" ", 400); // a wrong "b", then "a" and "b" skipped
+    const { keyStats } = engine.result();
+    expect(keyStats.c).toMatchObject({ presses: 1, errors: 1 });
+    expect(keyStats.c?.missed).toBeUndefined();
+    expect(keyStats.b).toMatchObject({ presses: 2, errors: 1, missed: 1 });
+    expect(keyStats.a?.missed).toBe(1);
+
+    const slow = new TypingEngine({ text: "aaaaab", mode: "words" });
+    [0, 100, 200, 300, 400].forEach((at) => slow.insert("a", at));
+    slow.insert("b", 1400);
+    const stats = slow.result().keyStats;
+    expect(stats.b).toMatchObject({ hesitations: 1, timed: 1, cappedMs: 300 });
+    expect(stats.a?.hesitations).toBeUndefined();
   });
 });

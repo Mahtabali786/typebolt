@@ -14,7 +14,7 @@ export type VirtualKind = "bot" | "ghost";
 
 export interface VirtualRacer {
   kind: VirtualKind;
-  /** Shown under the name, e.g. "Bot · 64 wpm" or "Your best · 72 wpm". */
+  /** Shown on hover, e.g. "64 wpm" or "Your best · 72 wpm". */
   label: string;
   /** Typing speed the timeline is built for. */
   wpm: number;
@@ -85,7 +85,7 @@ export function botProfile(
       effect: "none",
       guest: false,
     },
-    racer: { kind: "bot", label: `Bot · ${String(wpm)} wpm`, wpm, accuracy, points: null },
+    racer: { kind: "bot", label: `${String(wpm)} wpm`, wpm, accuracy, points: null },
   };
 }
 
@@ -228,6 +228,11 @@ export class PaceTracker {
     return this.charsAt(this.clock());
   }
 
+  /** A virtual racer types every character right. */
+  correctChars(): number {
+    return this.typedChars();
+  }
+
   stats(): LiveStats {
     const now = this.clock();
     const chars = this.charsAt(now);
@@ -236,6 +241,8 @@ export class PaceTracker {
     const elapsed = Math.min(now, this.finishAt ?? this.endsAt) - this.startsAt;
     return {
       progress: length > 0 ? Math.min(1, chars / length) : 0,
+      // A virtual racer types every character right.
+      typed: length > 0 ? Math.min(1, chars / length) : 0,
       wpm: chars > 0 && elapsed > 0 ? Math.round(chars / 5 / (elapsed / 60_000)) : 0,
       accuracy: chars > 0 ? this.accuracy : 100,
       finished,
@@ -248,3 +255,9 @@ export class PaceTracker {
 export function virtualRandom(seed: number): () => number {
   return createSeededRandom(seed);
 }
+
+/**
+ * How many bots join a quiet Quick Join room: a random number in this range, picked afresh for
+ * every room (so sometimes 2, sometimes 4, sometimes 5), however many people are online.
+ */
+export const BOT_RANGE = [2, 5] as const;

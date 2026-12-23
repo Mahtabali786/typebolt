@@ -17,14 +17,14 @@ export const TYPING_THEME_INFO: Record<
     label: "Ocean",
     background: "#e8f2fa",
     card: "#ffffff",
-    accent: "#1f7fd1",
+    accent: "#1d79c7",
     text: "#0c2a43",
   },
   sunset: {
     label: "Sunset",
     background: "#fdf0e6",
     card: "#fffaf5",
-    accent: "#d9541e",
+    accent: "#c54c1b",
     text: "#4a1b0c",
   },
   forest: {

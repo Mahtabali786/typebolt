@@ -150,7 +150,7 @@ model UserSettings {
   /// Layout identifier, e.g. "qwerty-us", "azerty-fr", "dvorak".
   keyboardLayout         String     @default("qwerty-us") @map("keyboard_layout")
   boardMode              BoardMode  @default(GUIDE) @map("board_mode")
-  soundOnKeypress        Boolean    @default(true) @map("sound_on_keypress")
+  soundOnKeypress        Boolean    @default(false) @map("sound_on_keypress")
   /// Look and motion of the typing test (theme, font, text layout, motion, live stats).
   /// Always read through the shared `typingDisplaySchema`, which fills in defaults.
   display                Json       @default("{}")
@@ -165,7 +165,7 @@ model UserSettings {
 /// Non-typing preferences: appearance, locale, notifications, privacy. 1:1 with User.
 model UserPreferences {
   userId               String          @id @map("user_id") @db.Uuid
-  theme                ThemePreference @default(SYSTEM)
+  theme                ThemePreference @default(LIGHT)
   locale               String          @default("en")
   /// IANA zone (e.g. "Asia/Karachi"); defines "today" for streaks and daily goals.
   timeZone             String          @default("UTC") @map("time_zone")

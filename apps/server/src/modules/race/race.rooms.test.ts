@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import {
   buildTest,
   onlinePlayersSchema,
+  raceGhostSchema,
   sessionUserSchema,
   SOCKET_PATH,
   TypingEngine,
@@ -246,7 +247,7 @@ describe("bots and ghosts", () => {
     expect(new Set(bots.map((bot) => bot.username)).size).toBe(bots.length);
     for (const bot of bots) {
       expect(bot.virtual?.kind).toBe("bot");
-      expect(bot.virtual?.label).toMatch(/^Bot · \d+ wpm$/);
+      expect(bot.virtual?.label).toMatch(/^\d+ wpm$/);
       expect(bot.ready && bot.connected && !bot.isHost).toBe(true);
     }
     // The usual countdown starts at once, and people can still join during it.
@@ -259,13 +260,47 @@ describe("bots and ghosts", () => {
     );
     expect(moving.code).toBe(filled.code);
 
-    // With the only person gone, the bots don't race on their own.
+    // With the only person gone, the bots race on to the end for whoever is watching.
+    const watcher = user("bob").socket;
+    ok(await watcher.emitWithAck("room:watch", { code: filled.code }));
+    const over = next(watcher, "room:state", (room) => room.state === "FINISHED", 12_000);
     await socket.emitWithAck("room:leave", {});
+    const after = await next(watcher, "race:standings");
+    const best = (event: typeof after) =>
+      Math.max(...event.players.map((player) => player.progress));
+    await next(watcher, "race:standings", (event) => best(event) > best(after));
+    const final = await over;
+    expect(final.players.find((player) => !player.virtual)?.outcome).toBe("LEFT");
+    expect(final.players.filter((player) => player.virtual && player.result)).toHaveLength(4);
+    await watcher.emitWithAck("room:unwatch", { code: filled.code });
+    // Nobody's result came of it: the record is closed as cancelled.
+    const record = await prisma.competition.findUnique({
+      where: { id: filled.competitionId },
+      select: { status: true },
+    });
+    expect(record?.status).toBe("CANCELLED");
     const stored = await prisma.competitionParticipant.findMany({
       where: { competitionId: filled.competitionId },
       select: { userId: true },
     });
     expect(stored.length).toBe(1);
+  }, 25_000);
+
+  it("carries on for the others, bots included, when the host leaves mid-race", async () => {
+    const host = user("ann").socket;
+    const other = user("kim").socket;
+    const room = ok(await host.emitWithAck("room:quick", { language: "fr" }));
+    ok(await other.emitWithAck("room:join", { code: room.code }));
+    const started = await next(other, "room:state", (state) => state.state === "IN_PROGRESS");
+    expect(started.players.find((player) => player.isHost)?.username).toBe(user("ann").username);
+    const left = next(other, "room:state", (state) =>
+      state.players.some((player) => player.outcome === "LEFT"),
+    );
+    await host.emitWithAck("room:leave", {});
+    const after = await left;
+    expect(after.state).toBe("IN_PROGRESS");
+    expect(after.players.find((player) => player.isHost)?.username).toBe(user("kim").username);
+    await leaveAll();
   });
 
   it("starts a ghost race at once, closed to everyone else", async () => {
@@ -277,6 +312,131 @@ describe("bots and ghosts", () => {
     const intruder = await user("kim").socket.emitWithAck("room:join", { code: room.code });
     expect(intruder).toMatchObject({ ok: false });
     await leaveAll();
+  });
+});
+
+describe("another player's ghost", () => {
+  const testIds: string[] = [];
+  afterAll(async () => {
+    await prisma.typingAttempt.deleteMany({ where: { testId: { in: testIds } } });
+    await prisma.typingTest.deleteMany({ where: { id: { in: testIds } } });
+  });
+
+  /** A finished Icelandic run (a language no other test here races in). */
+  async function giveRun(name: Name, wpm: number, context: "TEST" | "COMPETITION") {
+    const { id } = await prisma.user.findUniqueOrThrow({
+      where: { username: user(name).username },
+    });
+    const at = new Date();
+    const test = await prisma.typingTest.create({
+      data: {
+        mode: "TIME",
+        languageCode: "is",
+        durationSeconds: 60,
+        content: "test",
+        configKey: `g_${run}`,
+      },
+    });
+    testIds.push(test.id);
+    await prisma.typingAttempt.create({
+      data: {
+        userId: id,
+        testId: test.id,
+        context,
+        status: "COMPLETED",
+        integrityStatus: "VERIFIED",
+        startedAt: at,
+        expiresAt: at,
+        completedAt: at,
+        result: {
+          create: {
+            wpm,
+            rawWpm: wpm,
+            accuracy: 97,
+            consistency: 80,
+            correctChars: wpm * 5,
+            incorrectChars: 0,
+            extraChars: 0,
+            missedChars: 0,
+            durationMs: 60_000,
+            speedSamples: [30, 60].map((second) => ({ second, wpm })),
+            keyStats: {},
+          },
+        },
+      },
+    });
+    return id;
+  }
+  const ghostsFor = async (name: Name) =>
+    z
+      .array(raceGhostSchema)
+      .parse(
+        (
+          (await (await user(name).http.get("/races/ghosts?language=is")).json()) as {
+            data: unknown;
+          }
+        ).data,
+      )
+      .map((ghost) => [ghost.username, ghost.wpm]);
+  const raceGhost = (name: Name, rival: Name) =>
+    user(name).socket.emitWithAck("room:ghost", {
+      language: "is",
+      username: user(rival).username,
+    });
+
+  it("races a chosen player's best run, a race before a faster test", async () => {
+    await giveRun("bob", 90, "TEST");
+    await giveRun("bob", 70, "COMPETITION");
+    await giveRun("kim", 80, "TEST"); // no races yet: their best test
+    expect(await ghostsFor("ann")).toEqual(
+      expect.arrayContaining([
+        [user("bob").username, 70],
+        [user("kim").username, 80],
+      ]),
+    );
+    expect((await ghostsFor("bob")).map(([username]) => username)).not.toContain(
+      user("bob").username,
+    );
+
+    const room = ok(await raceGhost("ann", "bob"));
+    expect(room.practice).toBe(true);
+    const virtual = room.players.filter((player) => player.virtual);
+    // Ann has no run of her own in Icelandic: only Bob's ghost, and no bots.
+    expect(virtual.map((player) => player.virtual?.kind)).toEqual(["ghost"]);
+    expect(virtual[0]?.virtual?.label).toContain("70 wpm");
+    await leaveAll();
+
+    const own = ok(await raceGhost("bob", "bob"));
+    expect(own.players.some((player) => player.username === "ghost_rival")).toBe(false);
+    await leaveAll();
+  });
+
+  it("explains a player with nothing to replay, and hides those who can't be seen", async () => {
+    expect(await raceGhost("ann", "host")).toMatchObject({
+      ok: false,
+      error: { code: "NOT_FOUND", message: expect.stringContaining("Icelandic") as string },
+    });
+    const { id } = await prisma.user.findUniqueOrThrow({
+      where: { username: user("kim").username },
+    });
+    await prisma.userProfile.update({ where: { userId: id }, data: { visibility: "PRIVATE" } });
+    expect(await raceGhost("ann", "kim")).toMatchObject({
+      ok: false,
+      error: { message: expect.stringContaining("No player") as string },
+    });
+    expect((await ghostsFor("ann")).map(([username]) => username)).not.toContain(
+      user("kim").username,
+    );
+    await prisma.userProfile.update({ where: { userId: id }, data: { visibility: "PUBLIC" } });
+
+    expect((await user("bob").http.post("/blocks", { username: user("ann").username })).ok).toBe(
+      true,
+    );
+    expect(await raceGhost("ann", "bob")).toMatchObject({ ok: false });
+    expect((await ghostsFor("ann")).map(([username]) => username)).not.toContain(
+      user("bob").username,
+    );
+    await user("bob").http.delete(`/blocks/${user("ann").username}`);
   });
 });
 
@@ -537,6 +697,45 @@ describe("watching, invites and party rules", () => {
     expect(last.state).toBe("IN_PROGRESS");
     await new Promise((resolve) => setTimeout(resolve, 500));
     expect(outs(sockets.race.roomState(room.code) ?? last)).toBe(2);
+    await leaveAll();
+  });
+
+  it("puts a sudden-death racer out on their first mistake, at once", async () => {
+    await leaveAll();
+    const room = ok(
+      await user("ann").socket.emitWithAck("room:create", {
+        startMode: "host",
+        settings: { wordCount: 10, mode: "sudden-death" },
+      }),
+    );
+    ok(await user("bob").socket.emitWithAck("room:join", { code: room.code }));
+    const assignment = next(user("bob").socket, "race:assignment");
+    const racing = next(user("ann").socket, "room:state", stateIs("IN_PROGRESS"));
+    ok(await user("ann").socket.emitWithAck("room:start", {}));
+    const test = await assignment;
+    await racing;
+    // Bob types two right keys, then a wrong one.
+    const engine = new TypingEngine(buildTest(test.setup, test.seed).engine);
+    const target = engine.snapshot(0).words[0]?.chars.map((char) => char.char) ?? [];
+    engine.insert(target[0] ?? "a", 1000);
+    engine.insert(target[1] ?? "b", 1120);
+    engine.insert(target[2] === "#" ? "%" : "#", 1240);
+    const bobOut = next(user("ann").socket, "room:state", (state) =>
+      state.players.some((player) => player.username === user("bob").username && player.out),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    ok(
+      await user("bob").socket.emitWithAck("race:progress", {
+        from: 0,
+        events: [...engine.events],
+      }),
+    );
+    const state = await bobOut;
+    // Ann races on: the race isn't over because Bob is out.
+    expect(state.state).toBe("IN_PROGRESS");
+    expect(state.players.find((player) => player.username === user("ann").username)?.out).toBe(
+      false,
+    );
     await leaveAll();
   });
 

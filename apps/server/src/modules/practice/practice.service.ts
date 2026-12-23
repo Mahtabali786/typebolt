@@ -3,8 +3,11 @@ import { createHash, randomInt } from "node:crypto";
 import {
   analyzePerformance,
   buildDrill,
+  buildKeyReport,
   DEFAULT_TEST_SETUP,
   graphemes,
+  isOrdinaryText,
+  languageCodeSchema,
   MAX_SEED,
   nextLevel,
   normalizeSetup,
@@ -13,12 +16,16 @@ import {
   testSetupSchema,
   type Exercise,
   type ExercisesQuery,
+  type KeyReport,
+  type LanguageCode,
   type PerformanceProfile,
   type PracticeMode,
   type PracticeProgress,
   type PracticeSession,
   type StartPracticeRequest,
 } from "@typinglab/shared";
+
+import { z } from "zod";
 
 import { analyticsRepository } from "../analytics/analytics.repository.js";
 import { aggregateMistakes, toKeyAnalytics } from "../analytics/analytics.compute.js";
@@ -38,6 +45,9 @@ const PROGRESS_WINDOW_DAYS = 90;
 /** Long drills (stamina) get more time to be submitted than the default grace period. */
 const DRILL_EXTRA_LIFETIME_MS = 15 * 60_000;
 const COMPARED_KEYS = 8;
+/** Results behind the key report: enough for a rare letter to be judged and compared. */
+const KEY_TESTS = 100;
+const KEY_DRILLS = 60;
 
 const round = (value: number | null, digits = 1) =>
   value === null ? null : Math.round(value * 10 ** digits) / 10 ** digits;
@@ -69,6 +79,83 @@ export async function getProfile(userId: string, now = new Date()): Promise<Perf
     substitutions: errors.substitutions,
     words: errors.words,
   });
+}
+
+const count = z.number().nonnegative();
+const storedKeyStats = z.record(
+  z.string(),
+  z.object({
+    presses: count,
+    errors: count,
+    totalLatencyMs: count,
+    missed: count.optional(),
+    hesitations: count.optional(),
+    timed: count.optional(),
+    cappedMs: count.optional(),
+    cappedSquaredMs: count.optional(),
+  }),
+);
+const setupKind = z.object({
+  mode: z.string(),
+  wordSet: z.string().default("common"),
+  challenge: z.string().default("standard"),
+});
+
+/**
+ * How each key is doing in the user's ordinary tests, and in the drills that worked on it.
+ * In the language of the latest test unless one is given: keys mean little across scripts.
+ */
+export async function getKeyReport(
+  userId: string,
+  requested?: LanguageCode,
+  now = new Date(),
+): Promise<KeyReport> {
+  const language =
+    requested ??
+    languageCodeSchema.catch("en").parse(await practiceRepository.latestLanguage(userId));
+  const since = new Date(now.getTime() - PROGRESS_WINDOW_DAYS * DAY_MS);
+  const [tests, drills] = await Promise.all([
+    practiceRepository.keyRuns(userId, "TEST", language, since, KEY_TESTS),
+    practiceRepository.keyRuns(userId, "PRACTICE", language, since, KEY_DRILLS),
+  ]);
+  const typed = (rows: typeof tests) =>
+    rows.flatMap((row) => {
+      const keys = storedKeyStats.safeParse(row.result?.keyStats);
+      return row.result && row.completedAt && keys.success
+        ? [
+            {
+              at: row.completedAt.toISOString(),
+              wpm: row.result.wpm,
+              accuracy: row.result.accuracy,
+              keys: keys.data,
+              exercise: row.exerciseAttempt,
+            },
+          ]
+        : [];
+    });
+  return buildKeyReport(
+    language,
+    typed(
+      tests.filter((row) => {
+        const setup = setupKind.safeParse(row.test.setup);
+        return setup.success && isOrdinaryText(setup.data);
+      }),
+    ),
+    typed(drills).flatMap(({ exercise, ...run }) => {
+      const mode = practiceModeFromSlug(exercise?.exercise.slug ?? null);
+      return exercise && mode
+        ? [
+            {
+              ...run,
+              mode,
+              level: exercise.difficultyLevel,
+              passed: exercise.passed === true,
+              focusKeys: exercise.focusKeys,
+            },
+          ]
+        : [];
+    }),
+  );
 }
 
 /** The same daily drill all day for a user, a different one each day. */
@@ -120,6 +207,7 @@ export async function startSession(
     language: request.language,
     profile,
     focusKeys: request.keys,
+    minutes: request.minutes,
   });
 
   const setup = normalizeSetup(

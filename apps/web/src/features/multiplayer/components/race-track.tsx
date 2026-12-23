@@ -289,7 +289,11 @@ function CompactMarker({
       style={{ "--p": clamp(player.progress) } as CSSProperties}
     >
       <span
-        className="relative block w-fit will-change-transform"
+        className={cx(
+          "relative block w-fit will-change-transform",
+          // A ghost is a see-through replay, here too.
+          player.virtual?.kind === "ghost" && "opacity-55 saturate-50",
+        )}
         style={{ transform: travel("2rem") }}
       >
         {/* A streak behind the racer, longer the faster they type. */}
@@ -402,6 +406,7 @@ function CompactTrack({
             <span key={player.username} className="flex items-center gap-1.5">
               <Avatar name={player.displayName} url={player.avatarUrl} size="2xs" />
               {ordinal(placeOf(player, players))} {player.displayName}{" "}
+              {player.virtual && <VirtualBadge virtual={player.virtual} />}
               <span className="font-semibold text-fg">{player.wpm}</span>
             </span>
           ))}

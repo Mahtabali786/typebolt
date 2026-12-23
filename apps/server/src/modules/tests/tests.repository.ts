@@ -3,7 +3,9 @@ import { randomUUID } from "node:crypto";
 import type { KeyStat } from "@typinglab/shared";
 
 import type { Prisma, TestMode, TestVariant } from "../../generated/prisma/client.js";
+import { Prisma as Sql } from "../../generated/prisma/client.js";
 import { prisma } from "../../services/database.js";
+import { GUEST_IMPORT_FLAG } from "./tests.integrity.js";
 
 type Db = Prisma.TransactionClient;
 
@@ -43,6 +45,8 @@ export interface IssueOptions {
   challengeId?: string;
   /** A typing competition; the standing is updated on submission. */
   contestId?: string;
+  /** A test typed before sign-up: its id from the browser and when it was typed. */
+  imported?: { id: string; startedAt: Date };
 }
 
 export interface CompletedAttempt {
@@ -95,6 +99,12 @@ export interface SavedAttempt {
   challengeXp: number;
   contest: ContestStandingAfter | null;
 }
+
+/**
+ * Leaves out tests moved from a visitor's browser (`a` is typing_attempts). IS NOT TRUE, because
+ * a row written without flags holds NULL, and must still count.
+ */
+export const NOT_IMPORTED = Sql.sql`(${GUEST_IMPORT_FLAG} = ANY(a.integrity_flags)) IS NOT TRUE`;
 
 /** Bulk-merges per-key/bigram statistics into the daily aggregate with a single statement. */
 async function upsertKeyPerformance(
@@ -219,11 +229,12 @@ export const testsRepository = {
   /** Creates the issued test and the user's in-progress attempt together. */
   async createIssuedTest(data: NewTest, options: IssueOptions = { context: "TEST" }) {
     const { userId, expiresAt, ...test } = data;
-    const { exercise, exam, challengeId, contestId } = options;
+    const { exercise, exam, challengeId, contestId, imported } = options;
     return prisma.typingAttempt.create({
       data: {
         user: { connect: { id: userId } },
         context: options.context,
+        ...imported,
         expiresAt,
         test: { create: { ...test, ...(options.passageId && { passageId: options.passageId }) } },
         ...(exam && {
@@ -292,6 +303,24 @@ export const testsRepository = {
         contestAttempt: { select: { contest: { select: { id: true, code: true, endsAt: true } } } },
       },
     });
+  },
+
+  findAttemptOwner(id: string) {
+    return prisma.typingAttempt.findUnique({
+      where: { id },
+      select: { userId: true, status: true },
+    });
+  },
+
+  countImported(userId: string) {
+    return prisma.typingAttempt.count({
+      where: { userId, integrityFlags: { has: GUEST_IMPORT_FLAG } },
+    });
+  },
+
+  async isGuest(userId: string): Promise<boolean> {
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { isGuest: true } });
+    return user?.isGuest ?? true;
   },
 
   markAbandoned(attemptId: string) {
@@ -374,7 +403,11 @@ export const testsRepository = {
   findOwnedResult(attemptId: string, userId: string) {
     return prisma.typingResult.findFirst({
       where: { attemptId, attempt: { userId, status: "COMPLETED" } },
-      select: { attemptId: true, sharedAt: true, attempt: { select: { integrityStatus: true } } },
+      select: {
+        attemptId: true,
+        sharedAt: true,
+        attempt: { select: { integrityStatus: true, integrityFlags: true } },
+      },
     });
   },
 

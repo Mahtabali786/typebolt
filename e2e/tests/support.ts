@@ -23,7 +23,7 @@ export function newAccount(label: string): TestAccount {
 }
 
 /** Signs up through the real form and waits until the session is established. */
-export async function signUp(page: Page, account: TestAccount, next = "/typing-test") {
+export async function signUp(page: Page, account: TestAccount, next = "/") {
   await page.goto(`/signup?next=${encodeURIComponent(next)}`);
   await page.getByLabel("Email").fill(account.email);
   await page.getByLabel("Username").fill(account.username);

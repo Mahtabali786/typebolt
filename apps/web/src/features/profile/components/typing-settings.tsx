@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  DEFAULT_TYPING_DISPLAY,
   LANGUAGES,
   TIME_PRESETS_SECONDS,
   type TestMode,
@@ -22,6 +23,7 @@ import {
 
 import { useSettings, useUpdateSettings } from "../api";
 import { AutoSavePage } from "./auto-save-page";
+import { ResetDefaults } from "./reset-defaults";
 import { SettingRow, SettingsSection } from "./settings-ui";
 import { MotionSection } from "@/features/typing/components/motion-settings";
 
@@ -142,6 +144,21 @@ export function TypingSettings() {
               <StatsSection value={settings} update={save} />
             </div>
           </SettingsSection>
+          <ResetDefaults
+            description="A 30-second time test, Roboto Mono at 28 px, a smooth caret and minimal motion: the smoothest, most readable setup. Your language is kept."
+            onReset={() => {
+              save({
+                defaultMode: "TIME",
+                defaultDurationSeconds: 30,
+                quickRestart: true,
+                stopOnError: false,
+                hideUiWhileTyping: true,
+                caretStyle: "BAR",
+                smoothCaret: true,
+                display: DEFAULT_TYPING_DISPLAY,
+              });
+            }}
+          />
         </>
       )}
     </AutoSavePage>

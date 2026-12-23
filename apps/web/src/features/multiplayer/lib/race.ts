@@ -111,7 +111,8 @@ export function racerCursors(
     .map((player) => ({
       key: player.username,
       label: player.displayName,
-      at: Math.min(textLength - 1, Math.round(player.progress * textLength)),
+      // Where they are typing, right or wrong (their place on the track is what they got right).
+      at: Math.min(textLength - 1, Math.round(player.typed * textLength)),
       color: playerColor(player.displayName),
       // Their own typing effect plays where their caret passes, the same on every screen.
       effect: player.effect,
@@ -149,6 +150,21 @@ export function formatDelta(delta: number): string {
  * Speed at each second of a race, from the server's trace of typed characters per second:
  * words per minute over the last few seconds (a short window smooths single keystrokes).
  */
+/**
+ * Raw speed for the chart: each second's own speed, then a light 1-2-1 smoothing that
+ * keeps its real rises and dips but not the one-second jitter (a key landing just before
+ * or after a second's edge would otherwise read as 0 wpm, then double).
+ */
+export function rawSpeedSeries(trace: readonly number[]): number[] {
+  const perSecond = speedSeries(trace, 1);
+  return perSecond.map((value, second) => {
+    if (second === 0) return 0;
+    const before = perSecond[second - 1] ?? value;
+    const after = perSecond[second + 1] ?? value;
+    return Math.round((before + 2 * value + after) / 4);
+  });
+}
+
 export function speedSeries(trace: readonly number[], windowSeconds = 3): number[] {
   return trace.map((chars, second) => {
     if (second === 0) return 0;

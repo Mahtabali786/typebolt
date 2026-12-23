@@ -1,6 +1,11 @@
 import { z } from "zod";
 
-import { CUSTOM_DURATION_LIMITS_SECONDS, LANGUAGE_CODES } from "../constants/typing.js";
+import {
+  CASED_SCRIPTS,
+  CUSTOM_DURATION_LIMITS_SECONDS,
+  LANGUAGE_CODES,
+  LANGUAGES,
+} from "../constants/typing.js";
 import { CODE_LANGUAGES } from "../content/passages.js";
 
 /**
@@ -40,7 +45,7 @@ export const testSetupSchema = z.object({
     .int()
     .min(CUSTOM_DURATION_LIMITS_SECONDS.min)
     .max(CUSTOM_DURATION_LIMITS_SECONDS.max)
-    .default(30),
+    .default(60),
   wordCount: z.number().int().min(WORD_COUNT_LIMITS.min).max(WORD_COUNT_LIMITS.max).default(25),
   paragraphLength: z.enum(PARAGRAPH_LENGTHS).default("medium"),
   codeLanguage: z.enum(CODE_LANGUAGES).default("typescript"),
@@ -56,8 +61,12 @@ export const testSetupSchema = z.object({
   punctuation: z.boolean().default(false),
   numbers: z.boolean().default(false),
   capitalization: z.boolean().default(false),
+  /** The whole text in small letters; the opposite of `capitalization`. */
+  lowercase: z.boolean().default(false),
   challenge: z.enum(CHALLENGES).default("standard"),
   stopOnError: z.boolean().default(false),
+  /** Each word must be typed right before the next (races): see `EngineConfig.correctWords`. */
+  correctWords: z.boolean().default(false),
 });
 export type TestSetup = z.infer<typeof testSetupSchema>;
 
@@ -89,7 +98,7 @@ export const MODE_RULES = {
 /** Why a setup option is unavailable, or null when it is allowed. */
 export function unavailableReason(
   setup: TestSetup,
-  option: Challenge | WordSet | "punctuation" | "numbers" | "capitalization",
+  option: Challenge | WordSet | "punctuation" | "numbers" | "capitalization" | "lowercase",
 ): string | null {
   const generated = setup.mode === "time" || setup.mode === "words";
   switch (option) {
@@ -102,6 +111,14 @@ export function unavailableReason(
       if (!generated) return "Only for time and word tests";
       if (setup.wordSet === "numpad") return "Not for the numeric keypad";
       if (setup.language !== "en") return "This script has no capital letters";
+      return null;
+    case "lowercase":
+      if (setup.mode === "code") return "Not for code, where capitals matter";
+      // Your own text can be in any script, whatever language is chosen for the other tests.
+      if (setup.mode === "custom") return null;
+      if (generated && setup.wordSet === "numpad") return "Not for the numeric keypad";
+      if (!CASED_SCRIPTS.has(LANGUAGES[setup.language].script))
+        return "This script has no capital letters";
       return null;
     case "long":
     case "alternating":
@@ -134,9 +151,10 @@ export function normalizeSetup(setup: TestSetup): TestSetup {
   const next = { ...setup };
   if (next.mode !== "custom") next.timeLimitSeconds = 0;
   if (unavailableReason(next, next.wordSet)) next.wordSet = "common";
-  for (const flag of ["punctuation", "numbers", "capitalization"] as const) {
+  for (const flag of ["punctuation", "numbers", "capitalization", "lowercase"] as const) {
     if (next[flag] && unavailableReason(next, flag)) next[flag] = false;
   }
+  if (next.lowercase) next.capitalization = false;
   if (unavailableReason(next, next.challenge)) next.challenge = "standard";
   return next;
 }

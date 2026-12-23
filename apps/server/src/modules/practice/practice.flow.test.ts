@@ -6,6 +6,7 @@ import {
   coachReportSchema,
   DEFAULT_TEST_SETUP,
   issuedTestSchema,
+  keyReportSchema,
   performanceProfileSchema,
   practiceProgressSchema,
   practiceSessionSchema,
@@ -111,6 +112,52 @@ afterAll(async () => {
 });
 
 describe("practice", () => {
+  it("reports each key from ordinary tests, and its drills beside them", async () => {
+    const read = async () => {
+      const response = await browser.get("/practice/keys");
+      expect(response.status).toBe(200);
+      return data(keyReportSchema).parse(await response.json()).data;
+    };
+    const before = await read();
+    const e = before.keys.find((key) => key.key === "e");
+    expect(before).toMatchObject({ language: "en", tests: 4 });
+    expect(e?.current.errors).toBeGreaterThan(0);
+    expect(e?.current.consistency).not.toBeNull();
+    expect(e?.drills).toBeNull();
+
+    const started = await browser.post("/practice/sessions", {
+      mode: "single-key",
+      keys: ["e"],
+      minutes: 1,
+    });
+    expect(started.status).toBe(201);
+    const session = data(practiceSessionSchema).parse(await started.json()).data;
+    expect(session.drill).toMatchObject({ mode: "single-key", focusKeys: ["e"] });
+    await backdate(session.attemptId);
+    const done = await submitDrill(session);
+    expect(done.integrity.status).toBe("VERIFIED");
+    // Typed perfectly at about 90 wpm, but on repeated keys: no trophy for that.
+    expect(done.achievements.map((item) => item.code)).not.toContain("CLEAN_SHEET");
+
+    const after = await read();
+    const drilled = after.keys.find((key) => key.key === "e");
+    expect(drilled?.current).toEqual(e?.current); // a drill never changes the rating
+    expect(drilled?.drills).toMatchObject({ sessions: 1, latest: { accuracy: 100 } });
+    expect(after.recentDrills[0]).toMatchObject({ mode: "single-key", keys: ["e"], passed: true });
+
+    const none = await browser.get("/practice/keys?language=ur");
+    expect(data(keyReportSchema).parse(await none.json()).data).toMatchObject({
+      tests: 0,
+      keys: [],
+      averageWpm: null,
+    });
+  });
+
+  it("needs an account for the key report", async () => {
+    const visitor = await new TestClient(server.baseUrl).prime();
+    expect((await visitor.get("/practice/keys")).status).toBe(401);
+  });
+
   it("profiles weaknesses from verified results", async () => {
     const response = await browser.get("/practice/profile");
     const profile = data(performanceProfileSchema).parse(await response.json()).data;
@@ -185,7 +232,7 @@ describe("practice", () => {
     await regularTest();
     const response = await browser.get("/practice/progress");
     const progress = data(practiceProgressSchema).parse(await response.json()).data;
-    expect(progress.sessions).toBe(4);
+    expect(progress.sessions).toBe(5);
     expect(progress.modes.find((mode) => mode.mode === "speed")).toMatchObject({
       sessions: 2,
       passed: 2,

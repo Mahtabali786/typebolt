@@ -43,6 +43,7 @@ const room = (patch: Partial<RoomState>): RoomState => ({
   reason: null,
   nextCode: null,
   preview: null,
+  text: null,
   ...patch,
 });
 
@@ -83,6 +84,7 @@ describe("race helpers", () => {
         username,
         displayName: username.toUpperCase(),
         progress,
+        typed: progress,
         outcome: null,
         rejected: false,
         finished: false,

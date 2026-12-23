@@ -1,9 +1,9 @@
 import { ButtonLink } from "@/components/ui/button";
 import { LandingPageView } from "@/features/seo/components/landing-page";
 import { TYPING_PRACTICE } from "@/features/seo/landing-pages";
-import { landingMetadata } from "@/features/seo/metadata";
+import { pageMetadata } from "@/features/seo/metadata";
 
-export const metadata = landingMetadata(TYPING_PRACTICE);
+export const metadata = pageMetadata(TYPING_PRACTICE);
 
 export default function TypingPracticePage() {
   return (

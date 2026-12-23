@@ -22,10 +22,16 @@ COPY packages/shared packages/shared
 COPY apps/web apps/web
 ARG NEXT_PUBLIC_SITE_URL
 ARG NEXT_PUBLIC_SOCKET_URL
+# Optional: a Google Analytics 4 measurement id. Empty: no analytics (docs/SEO.md).
+ARG NEXT_PUBLIC_GA_ID=""
+# The address on the contact page. Empty: the page says one is coming.
+ARG NEXT_PUBLIC_CONTACT_EMAIL=""
 # Where the Next.js server forwards /api/* (the API container on the compose network).
 ARG API_URL=http://server:4000
 ENV NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL \
     NEXT_PUBLIC_SOCKET_URL=$NEXT_PUBLIC_SOCKET_URL \
+    NEXT_PUBLIC_GA_ID=$NEXT_PUBLIC_GA_ID \
+    NEXT_PUBLIC_CONTACT_EMAIL=$NEXT_PUBLIC_CONTACT_EMAIL \
     API_URL=$API_URL \
     NEXT_OUTPUT=standalone
 RUN test -n "$NEXT_PUBLIC_SITE_URL" && test -n "$NEXT_PUBLIC_SOCKET_URL" \

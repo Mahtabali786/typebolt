@@ -3,13 +3,18 @@
 import {
   DEFAULT_TEST_SETUP,
   buildDrill,
+  buildKeyReport,
+  isOrdinaryText,
   nextLevel,
   normalizeSetup,
   testSetupSchema,
+  type KeyReport,
   type PerformanceProfile,
   type PracticeMode,
   type PracticeSession,
 } from "@typinglab/shared";
+
+import type { GuestTest } from "@/features/typing/lib/guest-history";
 
 import type { DrillChoice } from "../api";
 
@@ -34,7 +39,13 @@ const EMPTY_PROFILE: PerformanceProfile = {
   recommendedModes: [],
 };
 
-type Verdicts = Partial<Record<PracticeMode, { level: number; passed: boolean }[]>>;
+interface Verdict {
+  level: number;
+  passed: boolean;
+  at?: string;
+  keys?: string[];
+}
+type Verdicts = Partial<Record<PracticeMode, Verdict[]>>;
 
 function readVerdicts(): Verdicts {
   try {
@@ -53,34 +64,75 @@ export function guestLevel(mode: PracticeMode): number {
 }
 
 /** Records a visitor's verdict on a drill (this device only). */
-export function recordGuestVerdict(mode: PracticeMode, level: number, passed: boolean): void {
+export function recordGuestVerdict(
+  mode: PracticeMode,
+  level: number,
+  passed: boolean,
+  keys: readonly string[] = [],
+): void {
   try {
     const all = readVerdicts();
-    all[mode] = [{ level, passed }, ...(all[mode] ?? [])].slice(0, KEEP);
+    all[mode] = [
+      { level, passed, at: new Date().toISOString(), keys: [...keys] },
+      ...(all[mode] ?? []),
+    ].slice(0, KEEP);
     localStorage.setItem(LEVELS_KEY, JSON.stringify(all));
   } catch {
     // Storage off (private mode): levels just don't carry over.
   }
 }
 
+/**
+ * How each key does in the visitor's kept tests, in the language of the latest one: the same
+ * report the server makes for an account. Drills aren't kept, only whether they passed.
+ */
+export function guestKeyReport(tests: readonly GuestTest[]): KeyReport {
+  const language = tests.at(-1)?.setup.language ?? "en";
+  const runs = tests
+    .filter(({ setup }) => setup.language === language && isOrdinaryText(setup))
+    .map((test) => ({
+      at: test.finishedAt,
+      wpm: test.wpm,
+      accuracy: test.accuracy,
+      keys: test.keys,
+    }))
+    .reverse();
+  const recentDrills = Object.entries(readVerdicts())
+    .flatMap(([mode, verdicts]) =>
+      (Array.isArray(verdicts) ? verdicts : []).flatMap(({ at, keys, level, passed }) =>
+        at && keys ? [{ at, keys, level, passed, mode: mode as PracticeMode }] : [],
+      ),
+    )
+    .sort((a, b) => b.at.localeCompare(a.at));
+  return { ...buildKeyReport(language, runs, []), recentDrills };
+}
+
 /** A drill built in the browser, shaped like one the server issues. */
-export function guestDrill({ mode, keys }: DrillChoice): PracticeSession {
+export function guestDrill(
+  { mode, keys, minutes, language = "en" }: DrillChoice,
+  /** The visitor's average speed: how long a drill lasts, and its target. */
+  averageWpm: number | null = null,
+): PracticeSession {
   const seed = Math.floor(Math.random() * 2 ** 31);
   const level = guestLevel(mode);
   const drill = buildDrill({
     mode,
     level,
     seed,
-    language: "en",
-    profile: EMPTY_PROFILE,
+    language,
+    profile: {
+      ...EMPTY_PROFILE,
+      baseline: { ...EMPTY_PROFILE.baseline, wpm: averageWpm },
+    },
     focusKeys: keys,
+    minutes,
   });
   const setup = normalizeSetup(
     testSetupSchema.parse({
       ...DEFAULT_TEST_SETUP,
       mode: "custom",
       customText: drill.text,
-      language: "en",
+      language,
       stopOnError: drill.stopOnError,
     }),
   );

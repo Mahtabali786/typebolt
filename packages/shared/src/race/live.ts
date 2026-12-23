@@ -5,21 +5,37 @@ import type { EngineSnapshot } from "../engine/types.js";
  * keystrokes) and the client (which reports progress).
  */
 
-/** Characters typed so far: each passed word plus its separator, plus the current word. */
+/**
+ * Where the typist is in the text, in its characters: each passed word plus its separator,
+ * plus the current word up to the caret. Extra letters typed past a word's end don't count:
+ * they don't take anyone further through the text.
+ */
 export function typedCharCount(snapshot: Pick<EngineSnapshot, "words" | "cursor">): number {
-  let total = snapshot.cursor.char;
-  for (let index = 0; index < snapshot.cursor.word; index++) {
-    total += (snapshot.words[index]?.chars.length ?? 0) + 1;
-  }
+  const length = (index: number) =>
+    snapshot.words[index]?.chars.filter((char) => char.state !== "extra").length ?? 0;
+  let total = Math.min(snapshot.cursor.char, length(snapshot.cursor.word));
+  for (let index = 0; index < snapshot.cursor.word; index++) total += length(index) + 1;
   return total;
+}
+
+/**
+ * Reaching the end of the text counts as finishing only with at least this share of its
+ * characters typed right. Racing to the end on wrong words isn't a finish: such a run ranks
+ * by the text it got right, below everyone who finished.
+ */
+export const FINISH_MIN_CORRECT = 0.9;
+
+/** Whether a run that reached the end of a text of `textChars` characters counts as finished. */
+export function finishedFairly(correctChars: number, textChars: number): boolean {
+  return textChars > 0 && correctChars >= Math.ceil(textChars * FINISH_MIN_CORRECT);
 }
 
 export interface LiveEntry {
   key: string;
-  /** 0–1 share of the text typed. */
+  /** 0–1 share of the text typed right. */
   progress: number;
   wpm: number;
-  /** Server time the text was completed, or null. */
+  /** Server time the text was completed (with enough of it right), or null. */
   finishedAt: number | null;
 }
 

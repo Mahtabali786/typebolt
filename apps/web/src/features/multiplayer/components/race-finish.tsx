@@ -15,6 +15,7 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { useTypingPreferences } from "@/features/typing/hooks/use-typing-preferences";
 import { useMotion } from "@/features/typing/lib/motion";
 import { cx } from "@/lib/cx";
+import { shortTime } from "@/lib/clock";
 import { useAppearanceStore } from "@/stores/appearance-store";
 
 import { CelebrationCanvas, CountUp, countSeconds, PlaceBadge } from "./finish-celebration";
@@ -27,12 +28,31 @@ import {
   OUTCOME_LABELS,
   raceMoments,
   resultBadges,
+  rawSpeedSeries,
   speedSeries,
 } from "../lib/race";
 
-const seconds = (ms: number) => String(Math.round(ms / 1000));
+/** The other racers' lines on the speed chart (drawn light, behind your own). */
+// Distinct hues, none of them the accent (your own line) or the average's amber.
+const OTHER_COLORS = [
+  "#38bdf8",
+  "#c084fc",
+  "#f472b6",
+  "#34d399",
+  "#fb7185",
+  "#a3e635",
+  "#94a3b8",
+] as const;
 
-function Stat({ label, value, unit }: { label: string; value: ReactNode; unit?: string }) {
+function Stat({
+  label,
+  value,
+  unit,
+}: {
+  label: string;
+  value: ReactNode;
+  unit?: string | undefined;
+}) {
   return (
     <div className="flex flex-col gap-0.5 px-4 py-3">
       <span className="text-[10px] font-medium tracking-wide text-fg-muted uppercase">{label}</span>
@@ -186,7 +206,7 @@ interface RaceFinishProps {
   room: RoomState;
   me: string | undefined;
   title: string;
-  /** Race-again actions, the main one first (rematch, Quick Join, a new search, the lobby). */
+  /** Race-again actions, the main one first (the ghost again, Quick Join, a new search, the lobby). */
   actions: FinishAction[];
   error: ReactNode;
 }
@@ -247,11 +267,14 @@ export function RaceFinish({ room, me, title, actions, error }: RaceFinishProps)
   const moments = live ? [] : raceMoments(room.players, me, language);
   const words = room.preview ? room.preview.trim().split(/\s+/).length : room.settings.wordCount;
 
-  // The rival on the chart: the runner-up when the player won, otherwise the winner.
-  const rival = ranked.find(
-    (player) =>
-      player.username !== me && player.trace && player.place === (mine?.place === 1 ? 2 : 1),
-  );
+  // Everyone else on the chart, best placed first, each in their own light colour.
+  const others = ranked
+    .filter((player) => player.username !== me && player.trace)
+    .map((player, index) => ({
+      label: `${player.displayName} (${player.place ? ordinal(player.place) : "–"})`,
+      values: speedSeries(player.trace ?? []),
+      color: OTHER_COLORS[index % OTHER_COLORS.length] ?? "#94a3b8",
+    }));
   // The podium places' scores count up with their celebration (not with motion off).
   const counting = motion && fresh && mine?.result ? countSeconds(mine.place) : null;
   const guestSave = user?.isGuest === true && mine?.result !== undefined && mine.result !== null;
@@ -288,7 +311,11 @@ export function RaceFinish({ room, me, title, actions, error }: RaceFinishProps)
             data-celebrate=""
           >
             <span className="text-2xl font-bold tracking-tight">
-              {mine ? finishHeadline(mine.place, racers) : "Race over"}
+              {mine
+                ? mine.place === null && racing.length > 0
+                  ? "You're through: your place is decided when everyone finishes"
+                  : finishHeadline(mine.place, racers)
+                : "Race over"}
             </span>
             <span className="text-sm text-fg-muted">
               {title} · {language} · {racers} {racers === 1 ? "racer" : "racers"}
@@ -379,7 +406,11 @@ export function RaceFinish({ room, me, title, actions, error }: RaceFinishProps)
             }
             unit="%"
           />
-          <Stat label="Time" value={seconds(mine.result.durationMs)} unit="s" />
+          <Stat
+            label="Time"
+            value={shortTime(mine.result.durationMs / 1000, { unit: "" })}
+            unit={mine.result.durationMs < 59_500 ? "s" : undefined}
+          />
           <Stat label="Races" value={mine.races ?? "–"} />
           <Stat
             label={mine.rating ? "Rating" : "Words"}
@@ -448,16 +479,8 @@ export function RaceFinish({ room, me, title, actions, error }: RaceFinishProps)
         {mine?.trace && mine.result && (
           <SpeedChart
             mine={{ label: "You", values: speedSeries(mine.trace), color: "var(--tl-accent)" }}
-            raw={speedSeries(mine.trace, 1)}
-            rival={
-              rival?.trace
-                ? {
-                    label: `${rival.displayName} (${rival.place ? ordinal(rival.place) : "–"})`,
-                    values: speedSeries(rival.trace),
-                    color: "var(--tl-chart-raw)",
-                  }
-                : null
-            }
+            raw={rawSpeedSeries(mine.trace)}
+            others={others}
             average={Math.round(mine.result.wpm)}
           />
         )}
@@ -526,7 +549,15 @@ export function RaceFinish({ room, me, title, actions, error }: RaceFinishProps)
                     </td>
                     <td className="px-2 py-2.5 text-end tabular-nums">
                       {player.result ? (
-                        `${seconds(player.result.durationMs)} s`
+                        <>
+                          {shortTime(player.result.durationMs / 1000, { unit: " s" })}
+                          {/* Reached the end, but on too many wrong words to count as a finish. */}
+                          {player.finished && !player.result.completed && (
+                            <span className="block text-xs text-error/90 italic">
+                              too many wrong words to finish
+                            </span>
+                          )}
+                        </>
                       ) : racing.includes(player) ? (
                         <span className="text-fg-muted italic">
                           still racing · {Math.round(player.progress * 100)}%
@@ -579,11 +610,7 @@ export function RaceFinish({ room, me, title, actions, error }: RaceFinishProps)
                   ? "Ranked race: ratings change with every result."
                   : room.practice
                     ? "Ghost race: only your own result is saved. Beat your best and it becomes your next ghost."
-                    : room.players.some((player) => player.virtual)
-                      ? "Everyone is through. Bots aren't saved with the race; your place among people is."
-                      : room.visibility === "PUBLIC"
-                        ? "Everyone is through. Rematch opens a new room with the same settings; others can join too."
-                        : "Everyone is through. Rematch opens a new room with the same settings."}
+                    : "Everyone is through."}
           </span>
           {!live && (
             <Link

@@ -16,6 +16,7 @@ const STATUS: Record<OnlinePlayer["status"], string> = {
   lobby: "In the lobby",
 };
 
+/** One player as a small pill: avatar, name and a dot for what they're doing. */
 function Person({ player }: { player: OnlinePlayer }) {
   const label =
     player.language && player.status !== "lobby"
@@ -23,34 +24,38 @@ function Person({ player }: { player: OnlinePlayer }) {
       : STATUS[player.status];
   const body = (
     <>
-      <Avatar name={player.displayName} url={player.avatarUrl} size="sm" />
-      <span className="flex min-w-0 flex-col leading-tight">
-        <span className="flex min-w-0 items-center gap-1.5">
-          <span className="truncate text-sm font-medium">{player.displayName}</span>
-          {player.guest && <GuestBadge />}
-        </span>
-        <span
-          className={cx(
-            "truncate text-xs",
-            player.status === "racing" ? "text-success" : "text-fg-muted",
-          )}
-        >
-          {label}
-        </span>
-      </span>
+      <Avatar name={player.displayName} url={player.avatarUrl} size="2xs" />
+      <span className="max-w-[9rem] truncate text-xs font-medium">{player.displayName}</span>
+      {player.guest && <GuestBadge />}
+      <span
+        aria-hidden="true"
+        className={cx(
+          "size-1.5 shrink-0 rounded-full",
+          player.status === "racing"
+            ? "bg-success"
+            : player.status === "waiting"
+              ? "bg-warning"
+              : "bg-fg-subtle",
+        )}
+      />
+      <span className="sr-only">{label}</span>
     </>
   );
+  const pill =
+    "inline-flex max-w-full items-center gap-1.5 rounded-full border border-border bg-surface py-0.5 ps-0.5 pe-2.5";
   // Guests have no public profile.
-  return player.guest ? (
-    <li className="flex min-w-0 items-center gap-2.5 py-1.5">{body}</li>
-  ) : (
-    <li>
-      <Link
-        href={`/u/${player.username}`}
-        className="flex min-w-0 items-center gap-2.5 rounded-lg py-1.5 hover:bg-surface-muted"
-      >
-        {body}
-      </Link>
+  return (
+    <li title={`${player.displayName} · ${label}`}>
+      {player.guest ? (
+        <span className={pill}>{body}</span>
+      ) : (
+        <Link
+          href={`/u/${player.username}`}
+          className={cx(pill, "transition-colors hover:border-accent")}
+        >
+          {body}
+        </Link>
+      )}
     </li>
   );
 }
@@ -65,7 +70,7 @@ export function OnlinePlayers() {
   const { players, total } = online.data;
   return (
     <section aria-label="Players online" className="flex flex-col gap-2">
-      <ul className="grid grid-cols-1 gap-x-4 sm:grid-cols-2 lg:grid-cols-3">
+      <ul className="flex flex-wrap gap-1.5">
         {players.map((player) => (
           <Person key={player.username} player={player} />
         ))}

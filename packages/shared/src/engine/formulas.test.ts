@@ -4,6 +4,7 @@ import {
   accuracy,
   charactersPerMinute,
   consistency,
+  countsForRecords,
   mean,
   netWpm,
   rawWpm,
@@ -84,5 +85,15 @@ describe("consistency", () => {
   it("is 0 without samples or with zero mean", () => {
     expect(consistency([])).toBe(0);
     expect(consistency([0, 0])).toBe(0);
+  });
+});
+
+describe("countsForRecords", () => {
+  it("counts a real run and refuses a junk one", () => {
+    expect(countsForRecords({ wpm: 42, accuracy: 96 })).toBe(true);
+    expect(countsForRecords({ wpm: 1, accuracy: 50 })).toBe(true);
+    expect(countsForRecords({ wpm: 0, accuracy: 100 })).toBe(false);
+    expect(countsForRecords({ wpm: 0.9, accuracy: 90 })).toBe(false);
+    expect(countsForRecords({ wpm: 60, accuracy: 49.9 })).toBe(false);
   });
 });

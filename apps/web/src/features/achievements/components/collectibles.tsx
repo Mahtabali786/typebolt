@@ -150,11 +150,11 @@ export function Collectibles({
                   className="text-[11px] font-bold tracking-wider uppercase"
                   style={{ color: open ? inkOf(tone) : undefined }}
                 >
-                  <span className={cx(!open && "text-fg-subtle")}>
+                  <span className={cx(!open && "text-fg-muted")}>
                     {RARITY_LABEL[cosmetic.rarity]}
                   </span>
                 </span>
-                <span className="text-[11px] text-fg-subtle">
+                <span className="text-[11px] text-fg-muted">
                   {worn
                     ? "Wearing"
                     : open

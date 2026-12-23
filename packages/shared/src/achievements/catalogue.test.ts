@@ -51,6 +51,14 @@ describe("achievement rules", () => {
     );
   });
 
+  it("gives no speed or accuracy awards for a drill of repeated keys", () => {
+    const drill = facts({ wpm: 210, accuracy: 100, consistency: 95, correctChars: 400 });
+    const earned = codes(progressFromTest({ ...drill, repeatedKeys: true }));
+    for (const code of ["WPM_50", "CENTURY", "ACCURACY_95", "STEADY"])
+      expect(earned).not.toContain(code);
+    expect(earned).toContain("FIRST_TEST"); // the work still counts
+  });
+
   it("counts tests, raises streaks and marks personal bests", () => {
     const updates = progressFromTest(facts({ isPersonalBest: true, streakDays: 4 }));
     expect(updates).toEqual(

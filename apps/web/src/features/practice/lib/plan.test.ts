@@ -1,4 +1,4 @@
-import type { PracticeProgress, TimelinePoint } from "@typinglab/shared";
+import { planForKeys, type PracticeProgress, type TimelinePoint } from "@typinglab/shared";
 import { describe, expect, it } from "vitest";
 
 import { keysFromParam, listKeys, modePassRate, planDays, planSteps, speedSummary } from "./plan";
@@ -37,10 +37,16 @@ describe("practice plan helpers", () => {
   });
 
   it("plans drills for the keys, or the recommended modes", () => {
-    const steps = planSteps(["b", "r"], undefined);
-    expect(steps.map((step) => step.mode)).toEqual(["weak-keys", "accuracy"]);
-    expect(steps[0]?.title).toBe("B, R drills");
-    expect(planSteps([], undefined).map((step) => step.mode)).toEqual(["accuracy", "speed"]);
+    const steps = planSteps(planForKeys(["b", "r"], [], []), undefined, "en");
+    expect(steps[0]).toEqual({
+      mode: "key-combinations",
+      keys: ["b", "r"],
+      minutes: 2,
+      language: "en",
+      title: "Key combinations",
+    });
+    expect(steps).toHaveLength(3);
+    expect(planSteps(null, undefined).map((step) => step.mode)).toEqual(["accuracy", "speed"]);
   });
 
   it("works out each mode's pass rate", () => {

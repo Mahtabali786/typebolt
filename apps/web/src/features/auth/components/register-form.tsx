@@ -65,7 +65,17 @@ export function RegisterForm() {
               Sign in
             </Link>
           </p>
-          <p className="mt-3 text-xs">By continuing you agree to the Terms and Privacy Policy.</p>
+          <p className="mt-3 text-xs">
+            By continuing you agree to the{" "}
+            <Link href="/terms" className="underline underline-offset-2 hover:text-fg">
+              Terms of Service
+            </Link>{" "}
+            and{" "}
+            <Link href="/privacy" className="underline underline-offset-2 hover:text-fg">
+              Privacy Policy
+            </Link>
+            .
+          </p>
         </>
       }
     >

@@ -61,7 +61,7 @@ export function QuickJoinButton({
         <span className="flex items-center gap-2 text-sm font-semibold">
           {pending && <Spinner />} Quick Join
         </span>
-        <span className="text-[11px] opacity-85">{LANGUAGES[language].name}</span>
+        <span className="text-[11px] opacity-95">{LANGUAGES[language].name}</span>
       </button>
       <button
         type="button"

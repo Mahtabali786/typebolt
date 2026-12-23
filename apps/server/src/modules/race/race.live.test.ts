@@ -47,6 +47,26 @@ describe("LiveTracker", () => {
     expect(live.continuedBy(events)).toBe(true);
   });
 
+  it("moves a racer forward only on what they type right; wrong words to the end aren't a finish", () => {
+    const live = tracker();
+    // Same length as the text, every word wrong: the caret reaches the end, the racer doesn't.
+    const junk = typed("zzzzz zzzz zzzzz zzzzz");
+    const now = START + 10_000;
+    expect(live.accept(0, junk, now).ok).toBe(true);
+    const stats = live.stats();
+    expect(stats.finished).toBe(true); // typed to the end
+    expect(stats.typed).toBe(1);
+    expect(stats.progress).toBeLessThan(0.2);
+    expect(stats.finishedAt).toBeNull(); // not placed as a finisher
+  });
+
+  it("still counts a finish with a single wrong letter", () => {
+    const live = tracker();
+    const now = START + 10_000;
+    expect(live.accept(0, typed("alpha beta gamma deltx"), now).ok).toBe(true);
+    expect(live.stats()).toMatchObject({ finished: true, finishedAt: now });
+  });
+
   it("asks for a resend after a gap and accepts identical repeats", () => {
     const live = tracker();
     const events = typed();

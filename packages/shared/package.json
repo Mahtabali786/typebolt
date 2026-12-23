@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "description": "Contracts, validation schemas and constants shared by the TypingLab web app and server.",
+  "sideEffects": false,
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

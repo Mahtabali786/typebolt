@@ -5,6 +5,7 @@ import { gsap } from "gsap";
 import { memo, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 
 import { cx } from "@/lib/cx";
+import { clock } from "@/lib/clock";
 
 import { confetti } from "../lib/confetti";
 import type { MotionPreset } from "../lib/motion";
@@ -153,16 +154,21 @@ function LiveStatsView({ display, timer, wpm, accuracy, streak, motion }: LiveSt
 
   const timerLabel =
     timer.kind === "seconds"
-      ? `${String(timer.value)} seconds left`
+      ? `${timer.value < 60 ? `${String(timer.value)} seconds` : clock(timer.value)} left`
       : `${String(timer.done)} of ${String(timer.total)} words done`;
 
   return (
     <div className="flex max-w-[345px]! flex-wrap gap-2 sm:flex-nowrap">
       {display.showTimer && (
-        <Card label={timer.kind === "seconds" ? "seconds" : "words"} title={timerLabel}>
+        <Card
+          label={timer.kind === "words" ? "words" : timer.value < 60 ? "seconds" : "time"}
+          title={timerLabel}
+        >
           <span className="text-accent" aria-hidden="true">
             {timer.kind === "seconds"
-              ? timer.value
+              ? timer.value < 60
+                ? timer.value
+                : clock(timer.value)
               : `${String(timer.done)}/${String(timer.total)}`}
           </span>
           <span className="sr-only">{timerLabel}</span>

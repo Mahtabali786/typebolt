@@ -88,7 +88,7 @@ const TIMINGS: Record<Exclude<MotionLevel, "off">, PresetTimings> = {
   },
   minimal: {
     caret: { duration: 0.06, ease: "power1.out" },
-    line: { duration: 0.16, ease: "power1.out" },
+    line: { duration: 0.22, ease: "power2.out" },
     pop: { y: -1, scale: 1.02, duration: 0.12, ease: "power1.out" },
     land: { duration: 0.14, ease: "power1.out" },
     shake: { x: 1.5, duration: 0.12 },

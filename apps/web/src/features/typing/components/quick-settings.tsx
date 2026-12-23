@@ -20,12 +20,10 @@ import {
 import { Select } from "@/components/ui/select";
 import { Toggle } from "@/components/ui/toggle";
 import { cx } from "@/lib/cx";
-import { useAppearanceStore } from "@/stores/appearance-store";
-import { DEFAULT_GUEST_SETTINGS } from "@/stores/test-preferences-store";
 
+import { useRestoreSettings } from "../hooks/use-restore-settings";
 import type { TypingPreferences, TypingPreferencesPatch } from "../hooks/use-typing-preferences";
 import { useMotion } from "../lib/motion";
-import { DEFAULT_SOUND } from "../lib/sound/settings";
 import {
   CaretSection,
   FontSection,
@@ -328,7 +326,7 @@ export const QuickSettings = memo(function QuickSettings({
           {open && panels[current]}
         </div>
         <div className="flex items-center justify-end gap-2 border-t border-border px-6 py-3">
-          {open && <ResetDefaults update={update} />}
+          {open && <ResetDefaults />}
         </div>
       </div>
     </dialog>
@@ -336,12 +334,12 @@ export const QuickSettings = memo(function QuickSettings({
 });
 
 /**
- * Puts every setting in this pop-up back to its default (theme, font, caret, motion, display,
- * sound, behaviour and light mode), after a second click to confirm.
+ * Puts every setting back to the site's default (see useRestoreSettings), after a second click
+ * to confirm.
  */
-function ResetDefaults({ update }: { update: (patch: TypingPreferencesPatch) => void }) {
+function ResetDefaults() {
   const [confirming, setConfirming] = useState(false);
-  const setLightMode = useAppearanceStore((state) => state.setLightMode);
+  const restore = useRestoreSettings();
   if (!confirming) {
     return (
       <button
@@ -351,14 +349,14 @@ function ResetDefaults({ update }: { update: (patch: TypingPreferencesPatch) => 
         }}
         className="rounded-full px-3.5 py-1.5 text-xs font-medium text-fg-muted ring-1 ring-border hover:text-fg"
       >
-        Reset to defaults
+        Restore default settings
       </button>
     );
   }
   return (
     <>
       <span className="mr-auto text-xs text-fg-muted">
-        Reset every setting here to its default?
+        Put every setting back to the site&apos;s default?
       </span>
       <button
         type="button"
@@ -372,14 +370,12 @@ function ResetDefaults({ update }: { update: (patch: TypingPreferencesPatch) => 
       <button
         type="button"
         onClick={() => {
-          const { display, ...rest } = DEFAULT_GUEST_SETTINGS;
-          update({ ...rest, display, sound: DEFAULT_SOUND });
-          setLightMode("auto");
+          restore();
           setConfirming(false);
         }}
         className="rounded-full bg-accent px-3.5 py-1.5 text-xs font-medium text-accent-fg hover:opacity-90"
       >
-        Reset
+        Restore
       </button>
     </>
   );

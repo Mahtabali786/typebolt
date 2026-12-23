@@ -3,10 +3,13 @@
 import { useCallback } from "react";
 
 import {
+  importedGuestTestsSchema,
   issuedTestSchema,
   sharedResultSchema,
   submittedTestSchema,
   type EngineEvent,
+  type GuestTestUpload,
+  type ImportedGuestTests,
   type IssuedTest,
   type SubmittedTest,
   type TestSetup,
@@ -31,6 +34,11 @@ export function submitTest(
     method: "POST",
     body: { events, flags },
   });
+}
+
+/** Moves tests typed before signing up into the account. */
+export function importGuestTests(tests: GuestTestUpload[]): Promise<ImportedGuestTests> {
+  return apiRequest("/tests/import", importedGuestTestsSchema, { method: "POST", body: { tests } });
 }
 
 export function useShareResult() {

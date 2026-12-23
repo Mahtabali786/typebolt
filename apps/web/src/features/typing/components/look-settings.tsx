@@ -1106,7 +1106,10 @@ export function StatsSection({ value, update }: LookSectionProps) {
           }}
         />
       </LookRow>
-      <LookRow label="Finger colours" hint="Tint each key on the keyboard guide by its finger.">
+      <LookRow
+        label="Finger colours"
+        hint="Colour the finger guide under the keyboard by finger. Keys keep the theme's colour."
+      >
         <Toggle
           label="Finger colours"
           checked={value.display.fingerColors}

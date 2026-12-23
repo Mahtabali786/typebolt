@@ -7,6 +7,7 @@ export const metadata: Metadata = {
   title: "Achievements and ranks",
   description:
     "Level up from Beginner to Grandmaster: collect badges, trophies and medals for speed, accuracy, streaks and races.",
+  robots: { index: false, follow: true },
 };
 
 export default function AchievementsPage() {

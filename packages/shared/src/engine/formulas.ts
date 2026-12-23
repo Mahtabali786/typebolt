@@ -53,3 +53,15 @@ export function consistency(samples: readonly number[]): number {
   const c = standardDeviation(samples) / average;
   return 100 * (1 - Math.tanh(c + c ** 3 / 3 + c ** 5 / 5));
 }
+
+/** Below either of these a run is junk (mashing, or nearly every letter wrong). */
+export const MIN_COUNTED_WPM = 1;
+export const MIN_COUNTED_ACCURACY = 50;
+
+/**
+ * Whether a finished run counts for personal bests, XP, badges and celebrations. It is
+ * still saved either way.
+ */
+export function countsForRecords(result: { wpm: number; accuracy: number }): boolean {
+  return result.wpm >= MIN_COUNTED_WPM && result.accuracy >= MIN_COUNTED_ACCURACY;
+}

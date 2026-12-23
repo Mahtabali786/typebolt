@@ -27,6 +27,52 @@ describe("perfect typing", () => {
   });
 });
 
+describe("speed counts correct words only", () => {
+  it("scores 0 wpm when every word has a typo, though most letters are right", () => {
+    const engine = words("the cat sat");
+    typeKeys(engine, keysOf("thx cxt sxt"));
+    const result = engine.result();
+    expect(result.wpm).toBe(0);
+    // 6 right letters of 11 keys: the 3 typos and the 2 spaces ending wrong words miss.
+    expect(result.correctKeystrokes).toBe(6);
+    expect(result.accuracy).toBeCloseTo((100 * 6) / 11, 10);
+  });
+
+  it("scores 0 wpm for random mashing, whatever letters match by chance", () => {
+    const engine = words("the cat sat");
+    typeKeys(engine, keysOf("tqe cxx sbt"));
+    expect(engine.result().wpm).toBe(0);
+  });
+
+  it("counts the word in progress while it has no mistake (time mode ending mid-word)", () => {
+    const engine = new TypingEngine({ text: "the cat", mode: "time", durationMs: 60_000 });
+    typeKeys(engine, keysOf("the ca"));
+    engine.tick(60_000);
+    // "the" + space + "ca" = 6 characters in a minute → 1.2 wpm.
+    expect(engine.result().wpm).toBeCloseTo(1.2, 10);
+  });
+});
+
+describe("all wrong", () => {
+  it("scores 0 WPM when every letter is wrong, spaces between the words included", () => {
+    const engine = words("the cat sat");
+    typeKeys(engine, keysOf("xyz qwe rty"));
+    const result = engine.result();
+    expect(result.correctChars).toBe(0);
+    expect(result.wpm).toBe(0);
+    expect(result.incorrectChars).toBe(9);
+    // No key was right: not the letters, nor the spaces that ended wrong words.
+    expect(result.accuracy).toBe(0);
+  });
+
+  it("counts the space after a word only when the word was typed exactly", () => {
+    const engine = words("the cat sat");
+    typeKeys(engine, keysOf("the cxt sat"));
+    // "the" 3 + its space 1 + "cxt" 2 (no space credit) + "sat" 3.
+    expect(engine.result().correctChars).toBe(9);
+  });
+});
+
 describe("corrected and uncorrected mistakes", () => {
   it("corrected mistakes lower accuracy and raw speed share, not net characters", () => {
     const engine = words("cat");
@@ -53,13 +99,16 @@ describe("corrected and uncorrected mistakes", () => {
     typeKeys(engine, keysOf("cxt dog")); // finishes at 600 ms
     const result = engine.result();
 
-    // "cxt": c,t correct, x incorrect; separator correct; "dog" 3 correct.
-    expect(result.correctChars).toBe(6);
+    // "cxt": c,t correct, x incorrect; its separator earns nothing (the word was wrong);
+    // "dog" 3 correct.
+    expect(result.correctChars).toBe(5);
     expect(result.incorrectChars).toBe(1);
     expect(result.keystrokes).toBe(7);
-    expect(result.correctKeystrokes).toBe(6);
-    expect(result.accuracy).toBeCloseTo((100 * 6) / 7, 10);
-    expect(result.wpm).toBeCloseTo(120, 10); // (6/5)/(0.6/60)
+    // c, t, d, o, g: the "x" is wrong, and so is the space that ends the wrong word.
+    expect(result.correctKeystrokes).toBe(5);
+    expect(result.accuracy).toBeCloseTo((100 * 5) / 7, 10);
+    // Speed counts correct words only: "dog" (3) → (3/5)/(0.6/60) = 60.
+    expect(result.wpm).toBeCloseTo(60, 10);
     expect(result.rawWpm).toBeCloseTo(140, 10); // (7/5)/(0.6/60)
     expect(result.wordsCompleted).toBe(1);
   });
@@ -71,9 +120,11 @@ describe("extra and missed characters", () => {
     typeKeys(engine, keysOf("cats dog"));
     const result = engine.result();
     expect(result.extraChars).toBe(1);
-    expect(result.correctChars).toBe(7);
+    // "cat" 3 (its space earns nothing: "cats" isn't the word) + "dog" 3.
+    expect(result.correctChars).toBe(6);
     expect(result.keystrokes).toBe(8);
-    expect(result.errors).toBe(1);
+    // The extra "s", and the space ending the wrong word.
+    expect(result.errors).toBe(2);
     expect(result.wordsCompleted).toBe(1);
   });
 
@@ -81,8 +132,9 @@ describe("extra and missed characters", () => {
     const engine = words("cat dog bird");
     typeKeys(engine, keysOf("c dog bird"));
     const result = engine.result();
-    // "c" + sep + "dog" + sep + "bird" = 1 + 1 + 3 + 1 + 4 = 10 correct; "at" missed.
-    expect(result.correctChars).toBe(10);
+    // "c" + "dog" + sep + "bird" = 1 + 3 + 1 + 4 = 9 correct (no space credit after the
+    // unfinished "c"); "at" missed.
+    expect(result.correctChars).toBe(9);
     expect(result.missedChars).toBe(2);
     // The early space was a wrong keystroke (an "a" was expected).
     expect(result.keystrokes).toBe(10);
@@ -124,7 +176,8 @@ describe("capitalisation, digits, punctuation and symbols", () => {
     typeKeys(engine, keysOf("hello; world."));
     const result = engine.result();
     expect(result.incorrectChars).toBe(2); // "h" for "H", ";" for ","
-    expect(result.errors).toBe(2);
+    // Those two keys, and the space ending the wrong word.
+    expect(result.errors).toBe(3);
   });
 });
 

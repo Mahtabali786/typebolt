@@ -1,4 +1,5 @@
 import {
+  finishedFairly,
   graphemes,
   RACE_LIMITS,
   TypingEngine,
@@ -32,11 +33,17 @@ const MAX_INSERT_GRAPHEMES = 40;
 export type ProgressOutcome = { ok: true; received: number } | { ok: false; reason: string };
 
 export interface LiveStats {
+  /** 0–1 share of the text typed right: the racer's place on the track and in the order. */
   progress: number;
+  /** 0–1 share of the text typed, right or wrong: where their caret is. */
+  typed: number;
   wpm: number;
   accuracy: number;
   finished: boolean;
-  /** Server time the batch that completed the text arrived. */
+  /**
+   * Server time the batch that completed the text arrived, if enough of it was typed right
+   * for that to count as finishing (`finishedFairly`); null otherwise.
+   */
   finishedAt: number | null;
   rejected: boolean;
 }
@@ -128,6 +135,11 @@ export class LiveTracker {
     );
   }
 
+  /** Characters typed right so far: what the speed chart counts, as the result's speed does. */
+  correctChars(): number {
+    return this.engine.counts().correctChars;
+  }
+
   /** Characters typed so far (each passed word plus its separator, and the current word). */
   typedChars(): number {
     return typedCharCount(this.engine.snapshot(this.lastAt ?? 0));
@@ -136,12 +148,20 @@ export class LiveTracker {
   stats(): LiveStats {
     const snapshot = this.engine.snapshot(this.lastAt ?? 0);
     const started = this.received.length > 0;
+    const share = (chars: number) =>
+      this.textLength > 0 ? Math.min(1, Math.max(0, chars / this.textLength)) : 0;
+    // Only right characters move a racer forward: wrong words typed at speed don't.
+    const correct = this.engine.counts().correctChars;
     return {
-      progress: this.textLength > 0 ? Math.min(1, typedCharCount(snapshot) / this.textLength) : 0,
+      progress: share(correct),
+      typed: share(typedCharCount(snapshot)),
       wpm: started ? Math.round(snapshot.live.wpm) : 0,
       accuracy: started ? Math.round(snapshot.live.accuracy * 10) / 10 : 100,
       finished: this.engine.status === "finished",
-      finishedAt: this.finishedAt,
+      finishedAt:
+        this.finishedAt !== null && finishedFairly(correct, this.textLength)
+          ? this.finishedAt
+          : null,
       rejected: this.rejection !== null,
     };
   }

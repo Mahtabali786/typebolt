@@ -1,5 +1,6 @@
 import {
   paginationQuerySchema,
+  quickRaceSchema,
   roomCodeSchema,
   uuidParam,
   type RaceLiveStats,
@@ -12,6 +13,7 @@ import { prisma } from "../../services/database.js";
 import { HttpError } from "../../utils/http-error.js";
 import { findActiveSeason } from "../rating/rating.service.js";
 import { handle } from "../../utils/http/handler.js";
+import { listGhosts } from "./race.ghosts.js";
 import { raceHistory, raceResult } from "./race.history.js";
 import { raceRepository } from "./race.repository.js";
 import { getRaceService } from "./race.instance.js";
@@ -71,6 +73,13 @@ export const raceRoutes = Router()
   .get(
     "/online",
     handle({}, async () => (await getRaceService()?.onlinePlayers()) ?? { total: 0, players: [] }),
+  )
+  // Players whose best run can be raced (Race a ghost).
+  .get(
+    "/ghosts",
+    handle({ query: quickRaceSchema, auth: "optional" }, ({ query, auth }) =>
+      listGhosts(auth?.userId, query.language),
+    ),
   )
   .get(
     "/history",

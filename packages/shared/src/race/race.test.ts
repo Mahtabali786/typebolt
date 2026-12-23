@@ -90,10 +90,19 @@ describe("live race helpers", () => {
   });
 
   it("counts typed characters with word separators", () => {
-    const word = (length: number) => ({ chars: Array.from({ length }) });
+    const word = (length: number, extra = 0) => ({
+      chars: [
+        ...Array.from({ length }, () => ({ state: "correct" })),
+        ...Array.from({ length: extra }, () => ({ state: "extra" })),
+      ],
+    });
     expect(
       typedCharCount({ words: [word(3), word(4), word(2)], cursor: { word: 2, char: 1 } } as never),
     ).toBe(3 + 1 + 4 + 1 + 1);
+    // Letters typed past a word's end don't move the typist on.
+    expect(
+      typedCharCount({ words: [word(3), word(4, 9)], cursor: { word: 1, char: 13 } } as never),
+    ).toBe(3 + 1 + 4);
   });
 });
 

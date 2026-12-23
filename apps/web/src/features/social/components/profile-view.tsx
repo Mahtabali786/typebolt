@@ -242,9 +242,20 @@ function Identity({
             Edit showcase
           </Link>
         ) : (
-          signedIn && (
-            <ProfileActions username={user.username} relationship={overview.relationship} />
-          )
+          <>
+            {/* Their best run, replayed beside you: nobody needs to be online. */}
+            {(overview.stats.races > 0 || overview.stats.testsCompleted > 0) && (
+              <Link
+                href={`/race?ghost=${encodeURIComponent(user.username)}`}
+                className="rounded-lg border border-border bg-surface px-3 py-1.5 text-sm font-medium hover:border-accent hover:text-accent"
+              >
+                <span aria-hidden="true">👻</span> Race their ghost
+              </Link>
+            )}
+            {signedIn && (
+              <ProfileActions username={user.username} relationship={overview.relationship} />
+            )}
+          </>
         )}
       </div>
     </header>

@@ -24,7 +24,7 @@ import { BoardFilterBar } from "./board-filters";
 import { BoardTable, BoardTableSkeleton } from "./board-table";
 import { ChampionWall, PeriodChampions } from "./champions";
 import { Hero } from "./hero";
-import { RisingStars, UpcomingChallenge, YourAchievements } from "./side-panels";
+import { RisingStars, YourAchievements } from "./side-panels";
 
 const PAGE_SIZE = 25;
 
@@ -146,7 +146,7 @@ export function LeaderboardView() {
           {(tab === "day" || tab === "week" || tab === "month") && <PeriodChampions period={tab} />}
 
           {!showsBoard ? (
-            <ChampionWall kind={tab === "hall" ? "hall" : "competition"} />
+            <ChampionWall />
           ) : board.isPending ? (
             <BoardTableSkeleton />
           ) : board.error ? (
@@ -244,7 +244,6 @@ export function LeaderboardView() {
         <aside className="flex flex-col gap-4" aria-label="Highlights">
           <RisingStars risers={risers} />
           <YourAchievements />
-          <UpcomingChallenge />
         </aside>
       </div>
     </div>

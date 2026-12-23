@@ -5,7 +5,11 @@ import { useEffect } from "react";
 
 import { TYPING_THEME_SCHEME } from "@/features/typing/lib/themes";
 import { switchThemeInstantly } from "@/lib/theme-switch";
-import { APPEARANCE_STORAGE_KEY, useAppearanceStore } from "@/stores/appearance-store";
+import {
+  APPEARANCE_STORAGE_KEY,
+  DEFAULT_TEST_THEME,
+  useAppearanceStore,
+} from "@/stores/appearance-store";
 import {
   PREFERENCES_STORAGE_KEY,
   usePreferencesStore,
@@ -103,4 +107,4 @@ const TEST_SCHEMES = JSON.stringify(TYPING_THEME_SCHEME);
  * flash of the default theme before the appearance settings load, and of the site theme before the chosen theme). Dependency-free because
  * it runs before React; reads the same storage keys as the stores.
  */
-export const themeInitScript = `(function(){try{var e=document.documentElement;var s=JSON.parse(localStorage.getItem("${PREFERENCES_STORAGE_KEY}")||"{}");var t=(s.state&&s.state.theme)||"system";var d=t==="dark"||(t==="system"&&matchMedia("${DARK_QUERY}").matches);var a=JSON.parse(localStorage.getItem("${APPEARANCE_STORAGE_KEY}")||"{}");var p=(a.state&&a.state.appearance)||{};var m=${SCHEMES};if(p.theme&&m[p.theme]){e.dataset.appTheme=p.theme;d=m[p.theme]==="dark"}var c=p.accent;var q=(a.state&&a.state.testTheme)||{};var n=${TEST_SCHEMES};if(n[q.theme]){e.dataset.typingTheme=q.theme;d=n[q.theme]==="dark";c=null}if(q.accent)c=q.accent;if(typeof c==="string"&&/^#[0-9a-f]{6}$/i.test(c)){e.style.setProperty("--tl-accent",c)}e.classList.toggle("dark",d);e.style.colorScheme=d?"dark":"light"}catch(_){}})();`;
+export const themeInitScript = `(function(){try{var e=document.documentElement;var s=JSON.parse(localStorage.getItem("${PREFERENCES_STORAGE_KEY}")||"{}");var t=(s.state&&s.state.theme)||"light";var d=t==="dark"||(t==="system"&&matchMedia("${DARK_QUERY}").matches);var a=JSON.parse(localStorage.getItem("${APPEARANCE_STORAGE_KEY}")||"{}");var p=(a.state&&a.state.appearance)||{};var m=${SCHEMES};if(p.theme&&m[p.theme]){e.dataset.appTheme=p.theme;d=m[p.theme]==="dark"}var c=p.accent;var q=(a.state&&a.state.testTheme)||${JSON.stringify(DEFAULT_TEST_THEME)};var n=${TEST_SCHEMES};if(n[q.theme]){e.dataset.typingTheme=q.theme;d=n[q.theme]==="dark";c=null}if(q.accent)c=q.accent;if(typeof c==="string"&&/^#[0-9a-f]{6}$/i.test(c)){e.style.setProperty("--tl-accent",c)}e.classList.toggle("dark",d);e.style.colorScheme=d?"dark":"light"}catch(_){}})();`;

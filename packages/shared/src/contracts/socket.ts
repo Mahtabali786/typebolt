@@ -9,6 +9,7 @@ import type { LanguageCode } from "../constants/typing.js";
 import type {
   Ack,
   CreateRoomRequest,
+  GhostRaceRequest,
   ProgressAck,
   QueueEnded,
   QueueMatched,
@@ -80,8 +81,8 @@ export interface ClientToServerEvents {
   "room:join": Acked<{ code: string }, RoomState>;
   /** Joins an open public room with space in the language, or opens one. */
   "room:quick": Acked<{ language?: LanguageCode }, RoomState>;
-  /** A race against your own best run (and the week's fastest), on your own. */
-  "room:ghost": Acked<{ language?: LanguageCode }, RoomState>;
+  /** A race on your own against past runs: your best and the week's fastest, or a player's. */
+  "room:ghost": Acked<GhostRaceRequest, RoomState>;
   /**
    * Watch a room without taking part (anyone, signed in or not): its updates follow until
    * `room:unwatch`. Not for practice rooms (a ghost race is one player's own).

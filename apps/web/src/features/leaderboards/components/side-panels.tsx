@@ -2,14 +2,13 @@
 
 import { achievementDefinition, type SpeedEntry } from "@typinglab/shared";
 import Link from "next/link";
-import { useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import { Avatar } from "@/components/ui/avatar";
 import { useMyAchievements } from "@/features/achievements/api";
 import { RewardArt } from "@/features/achievements/components/reward-art";
 import { Icon, type IconName } from "@/features/analytics/components/icons";
 import { useAuth } from "@/features/auth/api";
-import { useWeeklyTournament } from "@/features/tournaments/api";
 
 import { flagOf } from "../lib/player";
 
@@ -116,55 +115,5 @@ export function YourAchievements() {
         </ul>
       )}
     </Panel>
-  );
-}
-
-/** "4d 12h 30m" until a moment (recomputed every minute). */
-function useCountdown(iso: string | undefined): string | null {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      setNow(Date.now());
-    }, 60_000);
-    return () => {
-      window.clearInterval(timer);
-    };
-  }, []);
-  if (!iso) return null;
-  const left = Math.max(0, Date.parse(iso) - now);
-  const minutes = Math.floor(left / 60_000);
-  const days = Math.floor(minutes / 1440);
-  const hours = Math.floor((minutes % 1440) / 60);
-  return `${days > 0 ? `${String(days)}d ` : ""}${String(hours)}h ${String(minutes % 60)}m`;
-}
-
-/** This week's tournament: when it starts and a way in. */
-export function UpcomingChallenge() {
-  const tournament = useWeeklyTournament();
-  const data = tournament.data;
-  const countdown = useCountdown(data?.startsAt);
-  if (!data) return null;
-  const live = data.status === "IN_PROGRESS";
-  return (
-    <section className="lb-promo flex items-center gap-3 p-4">
-      <Icon name="trophy" className="size-10 shrink-0 text-accent" filled />
-      <div className="min-w-0 flex-1">
-        <p className="flex items-center gap-1.5 text-xs font-semibold text-fg-muted">
-          <Icon name="calendar" className="size-3.5" />
-          {live ? "Live now" : "Upcoming challenge"}
-        </p>
-        <p className="truncate text-sm font-bold">{data.name}</p>
-        <p className="text-xs text-fg-muted">
-          {live
-            ? `${String(data.registered.length)} players racing`
-            : data.status === "REGISTRATION"
-              ? `Starts in ${countdown ?? "–"} · ${String(data.registered.length)}/${String(data.maxPlayers)}`
-              : "Next cup opens soon"}
-        </p>
-      </div>
-      <Link href={`/tournaments/${data.slug}`} className="lb-cta shrink-0 px-3 py-2 text-xs">
-        {live ? "Watch" : data.joined ? "View" : "Join now"}
-      </Link>
-    </section>
   );
 }

@@ -4,7 +4,7 @@ import { SiteHeader } from "@/components/site-header";
 import { RaceRoomView } from "@/features/multiplayer/components/race-room";
 import { WatchRaceView } from "@/features/multiplayer/components/watch-race";
 
-export const metadata: Metadata = { title: "Race room" };
+export const metadata: Metadata = { title: "Race room", robots: { index: false } };
 
 export default async function RaceRoomPage({ params, searchParams }: PageProps<"/race/[code]">) {
   const { code } = await params;

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { finishedFairly } from "./live.js";
 import { rankRace } from "./ranking.js";
 describe("party rules", () => {
   const run = (key: string, wpm: number, accuracy: number, cleanChars: number | null) => ({
@@ -15,6 +16,22 @@ describe("party rules", () => {
       "sudden-death",
     );
     expect(standings.map((standing) => standing.key)).toEqual(["clean", "fast-typo", "early-typo"]);
+  });
+
+  it("sudden death: places a racer put out mid-race, who never sent a result", () => {
+    const standings = rankRace(
+      [
+        { key: "out-late", left: false, cleanChars: 30, outAt: 9000, result: null },
+        run("clean", 60, 100, null),
+        { key: "out-early", left: false, cleanChars: 4, outAt: 2000, result: null },
+      ],
+      "sudden-death",
+    );
+    expect(standings).toEqual([
+      { key: "clean", place: 1, outcome: "FINISHED" },
+      { key: "out-late", place: 2, outcome: "DNF" },
+      { key: "out-early", place: 3, outcome: "DNF" },
+    ]);
   });
 
   it("accuracy duel: the most accurate wins, speed breaks ties", () => {
@@ -47,5 +64,14 @@ describe("knockout", () => {
       ["second-out", 2],
       ["first-out", 3],
     ]);
+  });
+});
+
+describe("finishedFairly", () => {
+  it("counts reaching the end as finishing only with 90% of the text right", () => {
+    expect(finishedFairly(100, 100)).toBe(true);
+    expect(finishedFairly(90, 100)).toBe(true);
+    expect(finishedFairly(89, 100)).toBe(false);
+    expect(finishedFairly(0, 0)).toBe(false);
   });
 });

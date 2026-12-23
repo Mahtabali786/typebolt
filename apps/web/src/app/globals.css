@@ -75,7 +75,7 @@
   --tl-fg: #0c2a43;
   --tl-fg-muted: #4f6f8a;
   --tl-fg-subtle: #8fa8bd;
-  --tl-accent: #1f7fd1;
+  --tl-accent: #1d79c7;
   --tl-accent-fg: #ffffff;
   --tl-accent-soft: #dcecfb;
   --tl-success: #1d9e75;
@@ -92,7 +92,7 @@
   --tl-fg: #4a1b0c;
   --tl-fg-muted: #85533c;
   --tl-fg-subtle: #c09a86;
-  --tl-accent: #d9541e;
+  --tl-accent: #c54c1b;
   --tl-accent-fg: #ffffff;
   --tl-accent-soft: #fbe3d6;
   --tl-success: #3b8a2a;
@@ -159,6 +159,7 @@
   --tl-surface: #0a0a0a;
   --tl-surface-muted: #1a1a1a;
   --tl-border: #5a5a5a;
+  --tl-border-strength: 100%;
   --tl-fg: #ffffff;
   --tl-fg-muted: #d6d6d6;
   --tl-fg-subtle: #a8a8a8;
@@ -183,7 +184,7 @@
   --tl-fg-subtle: #959ba5;
   --tl-accent: #2563eb;
   --tl-accent-fg: #ffffff;
-  --tl-accent-soft: #e2ebfd;
+  --tl-accent-soft: #edf3ff;
   --tl-success: #15803d;
   --tl-error: #d42a2a;
   --tl-warning: #a85a00;
@@ -1161,27 +1162,19 @@
   --c2: #e6edff;
   --c3: #8f9dc8;
 }
-.tl-caret[data-cfx="spark"] {
-  --c1: #f4feff;
-  --c2: #6be6ff;
-  --c3: #2f7bff;
-}
-.tl-caret[data-cfx="lightning"] {
-  --c1: #fbfdff;
-  --c2: #a5ddff;
-  --c3: #5b6bff;
-}
-.tl-caret[data-cfx="neon"] {
-  --c1: #fff0fc;
-  --c2: #ff4fd8;
-  --c3: #8b5cf6;
-}
-.tl-caret[data-cfx="pulse"] {
-  --c1: #eef6ff;
-  --c2: #60a5fa;
-  --c3: #2563eb;
-}
-.tl-caret[data-cfx="trail"] {
+/*
+ * The energy and special effects take the theme's accent (light, itself, deep), so they
+ * match the theme; the flames and the rainbow glow keep the colours their names give.
+ */
+.tl-caret:is(
+  [data-cfx="spark"],
+  [data-cfx="lightning"],
+  [data-cfx="neon"],
+  [data-cfx="pulse"],
+  [data-cfx="trail"],
+  [data-cfx="firefly"],
+  [data-cfx="plasma"]
+) {
   --c1: color-mix(in srgb, var(--tl-accent) 35%, #fff);
   --c2: var(--tl-accent);
   --c3: color-mix(in srgb, var(--tl-accent) 70%, #000);
@@ -1190,16 +1183,6 @@
   --c1: #ffffff;
   --c2: #f472b6;
   --c3: #9b5de5;
-}
-.tl-caret[data-cfx="firefly"] {
-  --c1: #f9ffd9;
-  --c2: #d4f57a;
-  --c3: #65a30d;
-}
-.tl-caret[data-cfx="plasma"] {
-  --c1: #fdf4ff;
-  --c2: #e879f9;
-  --c3: #7c3aed;
 }
 
 .tl-caret[data-cfx] {
@@ -1527,7 +1510,7 @@
 }
 /* Neon energy glow: a humming neon tube in a haze, with a halo ring at speed. */
 .tl-caret[data-cfx="neon"] {
-  background: #fff6fd;
+  background: color-mix(in srgb, var(--c1) 40%, #fff);
   box-shadow:
     0 0 1px #fff,
     0 0 4px var(--c2),
@@ -2571,6 +2554,17 @@
   --color-surface: var(--tl-surface);
   --color-surface-muted: var(--tl-surface-muted);
   --color-border: var(--tl-border);
+  /* Lines (borders, dividers, rings) are drawn lighter than the same colour as a fill. */
+  --border-color-border: color-mix(
+    in srgb,
+    var(--tl-border) var(--tl-border-strength, 50%),
+    transparent
+  );
+  --ring-color-border: color-mix(
+    in srgb,
+    var(--tl-border) var(--tl-border-strength, 50%),
+    transparent
+  );
   --color-fg: var(--tl-fg);
   --color-fg-muted: var(--tl-fg-muted);
   --color-fg-subtle: var(--tl-fg-subtle);
@@ -2800,6 +2794,23 @@ select:not([multiple], [size]) {
 select:not([multiple], [size]) option {
   background-color: var(--tl-surface);
   color: var(--tl-fg);
+}
+
+/* The test before its code has loaded (test-preview.tsx): its preview on a first visit, and
+   otherwise a loading line over the space it will take. */
+.test-preview-wait {
+  position: absolute;
+  inset-inline: 0;
+  top: 6rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+[data-test-preview="shown"] > .test-preview-wait {
+  clip-path: inset(50%);
+}
+[data-test-preview]:not([data-test-preview="shown"]) > .test-preview-content {
+  visibility: hidden;
 }
 
 /* The header's account area before the session check answers (lib/session-hint.ts). */

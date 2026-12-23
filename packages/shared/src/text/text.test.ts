@@ -303,6 +303,49 @@ describe("buildTest", () => {
   });
 });
 
+describe("lowercase", () => {
+  const textOf = (overrides: Partial<TestSetup>, seed = 7) =>
+    buildTest(setup(overrides), seed).engine.text;
+
+  it("writes the same text in small letters and keeps its punctuation", () => {
+    for (const test of [
+      { mode: "paragraph" },
+      { mode: "words", wordCount: 60, punctuation: true, numbers: true },
+      { mode: "words", wordCount: 60, language: "de" },
+      { mode: "custom", customText: "Dear Ms Khan, call NASA at 9 AM." },
+    ] satisfies Partial<TestSetup>[]) {
+      const usual = textOf(test);
+      expect(usual).toMatch(/[A-Z]/);
+      expect(textOf({ ...test, lowercase: true })).toBe(usual.toLowerCase());
+    }
+  });
+
+  it("applies to the words a timed test adds later", () => {
+    const built = buildTest(setup({ mode: "time", punctuation: true, lowercase: true }), 3);
+    const more = Array.from({ length: 5 }, () => built.moreText?.() ?? "").join("");
+    expect(more).toMatch(/[.,]/);
+    expect(more).not.toMatch(/[A-Z]/);
+  });
+
+  it("follows the language's letters", () => {
+    const customText = "İstanbul IRMAK";
+    expect(textOf({ mode: "custom", customText, language: "tr", lowercase: true })).toBe(
+      "istanbul ırmak",
+    );
+    expect(textOf({ mode: "custom", customText, lowercase: true })).toBe("istanbul irmak");
+  });
+
+  it("is off for code and scripts without capitals, and wins over capitals", () => {
+    expect(unavailableReason(setup({ mode: "code" }), "lowercase")).toMatch(/code/);
+    expect(unavailableReason(setup({ language: "ur" }), "lowercase")).toMatch(/capital/);
+    expect(unavailableReason(setup({ mode: "custom", language: "ur" }), "lowercase")).toBeNull();
+    expect(normalizeSetup(setup({ lowercase: true, capitalization: true }))).toMatchObject({
+      lowercase: true,
+      capitalization: false,
+    });
+  });
+});
+
 describe("option availability", () => {
   it("documents a rule for every mode, word set and challenge", () => {
     for (const key of [...TEST_SETUP_MODES, ...WORD_SETS, ...CHALLENGES]) {

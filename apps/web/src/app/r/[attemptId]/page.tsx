@@ -1,20 +1,15 @@
-import { APP_NAME, publicResultCardSchema, type PublicResultCard } from "@typinglab/shared";
+import { APP_NAME } from "@typinglab/shared";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { cache } from "react";
 
-import { Logo } from "@/components/logo";
-import { Avatar } from "@/components/ui/avatar";
-import { ButtonLink } from "@/components/ui/button";
-import { SHARE_IMAGE } from "@/features/seo/metadata";
-import { fetchPublic } from "@/lib/server-api";
+import Link from "next/link";
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+import { BrandLockup } from "@/components/logo";
+import { initials } from "@/components/ui/avatar";
+import { shortTime } from "@/lib/clock";
+import { absoluteUrl } from "@/lib/site";
 
-/** One request per render, shared by the page and its metadata. */
-const loadCard = cache(async (attemptId: string): Promise<PublicResultCard | null> =>
-  UUID.test(attemptId) ? fetchPublic(`/share/results/${attemptId}`, publicResultCardSchema) : null,
-);
+import { loadCard } from "./load-card";
 
 export async function generateMetadata({ params }: PageProps<"/r/[attemptId]">): Promise<Metadata> {
   const card = await loadCard((await params).attemptId);
@@ -24,16 +19,78 @@ export async function generateMetadata({ params }: PageProps<"/r/[attemptId]">):
   return {
     title,
     description,
-    openGraph: { title, description, images: [SHARE_IMAGE] },
+    // The preview image is opengraph-image.tsx beside this file.
+    openGraph: {
+      type: "website",
+      siteName: APP_NAME,
+      url: absoluteUrl(`/r/${card.attemptId}`),
+      title,
+      description,
+    },
+    twitter: { card: "summary_large_image", title, description },
     robots: { index: false },
   };
 }
 
-function Figure({ label, value }: { label: string; value: string }) {
+const ICON = {
+  fill: "none",
+  stroke: "currentColor",
+  strokeWidth: 1.8,
+  strokeLinecap: "round",
+  strokeLinejoin: "round",
+  viewBox: "0 0 24 24",
+  "aria-hidden": true,
+} as const;
+
+const ICONS = {
+  accuracy: (
+    <svg {...ICON}>
+      <circle cx="12" cy="12" r="7.5" />
+      <circle cx="12" cy="12" r="2.2" />
+      <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+    </svg>
+  ),
+  raw: (
+    <svg {...ICON} fill="currentColor" stroke="none">
+      <rect x="4" y="11" width="3.2" height="9" rx="1" />
+      <rect x="10.4" y="4" width="3.2" height="16" rx="1" />
+      <rect x="16.8" y="8" width="3.2" height="12" rx="1" />
+    </svg>
+  ),
+  consistency: (
+    <svg {...ICON}>
+      <path d="M12 3 4.5 6v5.5c0 4.6 3.1 8.2 7.5 9.5 4.4-1.3 7.5-4.9 7.5-9.5V6Z" />
+      <path d="m8.8 12 2.2 2.2 4.4-4.6" />
+    </svg>
+  ),
+  time: (
+    <svg {...ICON}>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 7.5V12l3 2" />
+    </svg>
+  ),
+  date: (
+    <svg {...ICON}>
+      <rect x="3.5" y="5" width="17" height="15.5" rx="2.5" />
+      <path d="M3.5 10h17M8 3v4M16 3v4" />
+      <path d="M8 14h.01M12 14h.01M16 14h.01M8 17.2h.01M12 17.2h.01" strokeWidth="2.4" />
+    </svg>
+  ),
+  bolt: (
+    <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
+      <path d="M13.5 2 4.8 13.4h6.1L9.6 22l9.6-12.6h-6.3Z" />
+    </svg>
+  ),
+};
+
+function Stat({ icon, label, value }: { icon: keyof typeof ICONS; label: string; value: string }) {
   return (
-    <div>
-      <p className="text-xs text-fg-muted">{label}</p>
-      <p className="mt-0.5 text-2xl font-semibold tabular-nums">{value}</p>
+    <div className="rc-stat">
+      <p className="rc-stat-label">
+        {ICONS[icon]}
+        {label}
+      </p>
+      <p className="rc-stat-value">{value}</p>
     </div>
   );
 }
@@ -50,32 +107,71 @@ export default async function SharedResultPage({ params }: PageProps<"/r/[attemp
   });
 
   return (
-    <main className="flex min-h-dvh flex-col items-center justify-center gap-8 px-6 py-16">
-      <article className="w-full max-w-lg rounded-2xl border border-border bg-surface p-8 shadow-[0_20px_60px_-30px_rgb(0_0_0/0.35)]">
-        <header className="flex items-center gap-3">
-          <Avatar name={card.typist.displayName} url={card.typist.avatarUrl} />
-          <div>
-            <p className="font-semibold">{card.typist.displayName}</p>
-            <p className="text-sm text-fg-muted">@{card.typist.username}</p>
+    <main className="rc-page">
+      <article className="rc-card">
+        {/* The bolt watermark, in the theme's accent. */}
+        <svg className="rc-bolt" viewBox="0 0 120 170" aria-hidden="true">
+          <defs>
+            <linearGradient id="rc-bolt-fill" x1="1" y1="0" x2="0" y2="1">
+              <stop offset="0" stopColor="currentColor" stopOpacity="0.95" />
+              <stop offset="1" stopColor="currentColor" stopOpacity="0.05" />
+            </linearGradient>
+          </defs>
+          <path d="M104 2 38 98h34L22 168l92-104H78L104 2Z" fill="url(#rc-bolt-fill)" />
+        </svg>
+
+        <header className="rc-who">
+          <span className="rc-avatar" aria-hidden="true">
+            {card.typist.avatarUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element -- a small, already-sized user upload.
+              <img src={card.typist.avatarUrl} alt="" width={96} height={96} />
+            ) : (
+              initials(card.typist.displayName)
+            )}
+          </span>
+          <span className="rc-divider" />
+          <div className="min-w-0">
+            <p className="rc-name truncate">{card.typist.displayName}</p>
+            <p className="rc-handle truncate">@{card.typist.username}</p>
           </div>
         </header>
-        <p className="mt-8 text-sm text-fg-muted">{card.label}</p>
-        <p className="mt-1 text-8xl leading-none font-bold tracking-tight text-accent tabular-nums">
-          {Math.round(card.wpm)}
-          <span className="ms-2 text-xl font-medium text-fg-muted">wpm</span>
+
+        <p className="rc-label">
+          {card.label.split(" · ").map((part) => (
+            <span key={part}>{part}</span>
+          ))}
         </p>
-        <div className="mt-8 grid grid-cols-2 gap-5 sm:grid-cols-4">
-          <Figure label="Accuracy" value={`${card.accuracy.toFixed(1)}%`} />
-          <Figure label="Raw" value={String(Math.round(card.rawWpm))} />
-          <Figure label="Consistency" value={`${String(Math.round(card.consistency))}%`} />
-          <Figure label="Time" value={`${(card.durationMs / 1000).toFixed(0)}s`} />
+        <p className="rc-score">
+          <span className="rc-wpm">{Math.round(card.wpm)}</span>
+          <span className="rc-unit">wpm</span>
+        </p>
+        <div className="rc-rule" aria-hidden="true" />
+
+        <div className="rc-stats">
+          <Stat icon="accuracy" label="Accuracy" value={`${card.accuracy.toFixed(1)}%`} />
+          <Stat icon="raw" label="Raw" value={String(Math.round(card.rawWpm))} />
+          <Stat
+            icon="consistency"
+            label="Consistency"
+            value={`${String(Math.round(card.consistency))}%`}
+          />
+          <Stat icon="time" label="Time" value={shortTime(card.durationMs / 1000)} />
         </div>
-        <footer className="mt-8 flex items-center justify-between border-t border-border pt-5 text-sm text-fg-muted">
-          <span>{date}</span>
-          <Logo />
+
+        <footer className="rc-foot">
+          <span className="rc-date">
+            {ICONS.date}
+            {date}
+          </span>
+          <span className="rc-logo">
+            <BrandLockup />
+          </span>
         </footer>
       </article>
-      <ButtonLink href="/">Take a typing test</ButtonLink>
+      <Link href="/" className="rc-cta">
+        {ICONS.bolt}
+        Take a typing test
+      </Link>
     </main>
   );
 }

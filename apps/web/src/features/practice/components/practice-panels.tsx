@@ -2,8 +2,9 @@
 
 import {
   PRACTICE_MODE_INFO,
-  type KeyAnalytics,
+  type KeyPlan,
   type PracticeMode,
+  type PracticePriority,
   type PracticeProgress,
   type TimelinePoint,
 } from "@typinglab/shared";
@@ -17,15 +18,7 @@ import type { ChartPoint } from "@/features/analytics/lib/points";
 import { Icon, type IconName } from "@/features/analytics/components/icons";
 import { cx } from "@/lib/cx";
 
-import { useCoachReport } from "../api";
-import {
-  listKeys,
-  modePassRate,
-  PLAN_KEYS_MAX,
-  planDays,
-  speedSummary,
-  type PlanStep,
-} from "../lib/plan";
+import { listKeys, modePassRate, PLAN_KEYS_MAX, speedSummary, type PlanStep } from "../lib/plan";
 
 const percent = (share: number) => `${String(Math.round(share * 100))}%`;
 
@@ -49,6 +42,29 @@ const KEY_ROWS: { keys: string[]; lead?: string }[] = [
   { keys: Array.from("asdfghjkl;") },
   { keys: Array.from("zxcvbnm,."), lead: "⇧" },
 ];
+
+const keyWord = (one: boolean) => (one ? "key" : "keys");
+
+const PRIORITY: Record<
+  PracticePriority,
+  { label: string; why: (keys: string, one: boolean, wpm: number) => string }
+> = {
+  accuracy: {
+    label: "Accuracy first",
+    why: (keys, one, wpm) =>
+      `Mistakes on the ${keys} ${keyWord(one)} cost you most on the way to ${String(wpm)} wpm. Go slowly and get them right.`,
+  },
+  speed: {
+    label: "Speed first",
+    why: (keys, one, wpm) =>
+      `You hit the ${keys} ${keyWord(one)} accurately, but too slowly for ${String(wpm)} wpm. Push the pace a little.`,
+  },
+  consistency: {
+    label: "Consistency first",
+    why: (keys, one, wpm) =>
+      `The ${keys} ${keyWord(one)} ${one ? "is" : "are"} close to what ${String(wpm)} wpm needs. Work on an even rhythm in running text.`,
+  },
+};
 
 function ProgressRing({ share }: { share: number }) {
   return (
@@ -75,14 +91,20 @@ function ProgressRing({ share }: { share: number }) {
  */
 export function TrainingCard({
   keys,
+  plan,
+  benchmarkWpm,
   steps,
   done,
   busy,
   pending,
   onStart,
   onToggleKey,
+  onAgain,
 }: {
   keys: readonly string[];
+  /** Why these drills; null when no key needs work (or nothing is measured yet). */
+  plan: KeyPlan | null;
+  benchmarkWpm: number;
   steps: PlanStep[];
   /** Steps (by index) started on this visit. */
   done: ReadonlySet<number>;
@@ -91,13 +113,15 @@ export function TrainingCard({
   pending: number | null;
   onStart: (index: number) => void;
   onToggleKey: (key: string) => void;
+  /** A new session, planned from the drills just done. */
+  onAgain: () => void;
 }) {
   const next = steps.findIndex((_, index) => !done.has(index));
   const share = done.size / (steps.length + 1);
   const full = keys.length >= PLAN_KEYS_MAX;
   const items = [
     ...steps.map((step) => ({ title: step.title, minutes: step.minutes })),
-    { title: "Quick test", minutes: 2 },
+    { title: "Quick test", minutes: 1 },
   ];
   return (
     <section aria-labelledby="training-heading" className="pr-card pr-training">
@@ -111,12 +135,30 @@ export function TrainingCard({
             {keys.length > 0 ? "Strengthen your weakest keys" : "Build a balanced routine"}
           </h2>
           <p className="text-sm text-fg-muted">
-            {keys.length > 0
-              ? `Focus on the ${listKeys(keys)} ${keys.length === 1 ? "key" : "keys"} to improve your overall accuracy.`
+            {plan
+              ? plan.because.length > 0
+                ? PRIORITY[plan.priority].why(
+                    listKeys(plan.because),
+                    plan.because.length === 1,
+                    benchmarkWpm,
+                  )
+                : `Drills for ${listKeys(keys)}. Get them right first; speed follows.`
               : "Take a test or pick keys on the keyboard to focus on. Meanwhile, start with these."}
           </p>
+          {plan && (
+            <p className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+              <span className="pr-chip">{PRIORITY[plan.priority].label}</span>
+              {plan.adjusted && (
+                <span className="text-fg-muted">
+                  {plan.adjusted === "up"
+                    ? "Harder drills: you passed your last two on these keys."
+                    : "Easier drills: your last two on these keys missed their targets."}
+                </span>
+              )}
+            </p>
+          )}
           <div className="mt-3 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-            <ol className="flex flex-wrap gap-x-5 gap-y-3">
+            <ol className="grid grid-cols-2 gap-x-5 gap-y-3 sm:flex sm:flex-wrap xl:grid xl:grid-cols-2">
               {items.map((item, index) => (
                 <li
                   key={item.title}
@@ -134,9 +176,14 @@ export function TrainingCard({
               ))}
             </ol>
             {next === -1 ? (
-              <Link href="/" className="pr-button pr-button-lg">
-                Take a quick test <Icon name="arrow" className="size-4" />
-              </Link>
+              <div className="flex flex-col items-center gap-2">
+                <Link href="/" className="pr-button pr-button-lg">
+                  Take a quick test <Icon name="arrow" className="size-4" />
+                </Link>
+                <button type="button" className="pr-link" onClick={onAgain}>
+                  Plan another session
+                </button>
+              </div>
             ) : (
               <button
                 type="button"
@@ -261,71 +308,6 @@ export function ModeBars({ progress }: { progress: PracticeProgress }) {
   );
 }
 
-// --- Keys to work on ------------------------------------------------------------------------
-
-export function KeysPanel({
-  keys,
-  loading,
-  signedIn,
-  busy,
-  onDrill,
-}: {
-  keys: readonly KeyAnalytics[];
-  loading: boolean;
-  signedIn: boolean;
-  busy: boolean;
-  onDrill: (keys: string[]) => void;
-}) {
-  return (
-    <section className="pr-card p-5" aria-labelledby="keys-heading">
-      <div id="keys-heading">
-        <PanelHead title="Keys to work on" href="/analytics" action="View details" />
-      </div>
-      {loading ? (
-        <div className="h-40 animate-pulse rounded-lg bg-surface-muted" aria-hidden="true" />
-      ) : keys.length === 0 ? (
-        <p className="py-8 text-center text-sm text-fg-muted">
-          {signedIn
-            ? "No weak keys yet. Take a few tests and the keys you miss show up here."
-            : "Sign in and take a few tests to see the keys you miss most."}
-        </p>
-      ) : (
-        <ul className="flex flex-col">
-          {keys.map((key) => (
-            <li key={key.key} className="pr-key-line">
-              <button
-                type="button"
-                className="pr-key-badge"
-                disabled={busy}
-                title={`Drill ${key.key.toUpperCase()}`}
-                onClick={() => {
-                  onDrill([key.key]);
-                }}
-              >
-                {key.key.toUpperCase()}
-              </button>
-              <span className="w-14 shrink-0 text-sm">{key.key.toUpperCase()} key</span>
-              <span
-                className="pr-bar flex-1"
-                role="meter"
-                aria-label={`${key.key.toUpperCase()} accuracy`}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={Math.round(key.accuracy)}
-              >
-                <span style={{ width: `${String(key.accuracy)}%` }} />
-              </span>
-              <span className="w-12 shrink-0 text-end text-sm font-medium tabular-nums">
-                {Math.round(key.accuracy)}%
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
-
 // --- Your speed -----------------------------------------------------------------------------
 
 function SpeedArea({ points }: { points: readonly ChartPoint[] }) {
@@ -401,15 +383,16 @@ export function SpeedPanel({
   return (
     <section className="pr-card p-5" aria-labelledby="speed-heading">
       <div id="speed-heading">
-        <PanelHead title="Your speed" href="/analytics" action="View analytics" />
+        <PanelHead
+          title="Your speed"
+          {...(signedIn && { href: "/analytics", action: "View analytics" })}
+        />
       </div>
       {loading ? (
         <div className="h-44 animate-pulse rounded-lg bg-surface-muted" aria-hidden="true" />
       ) : timeline.length === 0 ? (
         <p className="py-8 text-center text-sm text-fg-muted">
-          {signedIn
-            ? "Take a few tests to see your speed over time."
-            : "Sign in to see your speed over time."}
+          Take a few tests to see your speed over time.
         </p>
       ) : (
         <div className="grid gap-5 sm:grid-cols-[minmax(0,1fr)_auto]">
@@ -463,7 +446,6 @@ const PATHS: {
   summary: string;
   glyph: IconName | { text: string };
 }[] = [
-  { mode: "weak-keys", title: "Weak Keys", summary: "Focus on tricky keys", glyph: "keyboard" },
   {
     mode: "difficult-words",
     title: "Difficult Words",
@@ -479,14 +461,96 @@ const PATHS: {
     glyph: { text: "Aa" },
   },
   {
-    mode: "speed",
-    title: "Speed & Accuracy",
-    summary: "Balance speed and precision",
-    glyph: "bolt",
+    mode: "finger-coordination",
+    title: "Finger Coordination",
+    summary: "Smooth out letter pairs",
+    glyph: "hand",
   },
+  { mode: "stamina", title: "Stamina", summary: "Hold your pace for longer", glyph: "flame" },
 ];
 
-const MORE: PracticeMode[] = ["accuracy", "finger-coordination", "stamina", "daily"];
+/** Every drill that is built around chosen keys, from one key alone to running text. */
+const KEY_DRILLS: { mode: PracticeMode; title: string; glyph: IconName | { text: string } }[] = [
+  { mode: "single-key", title: "Single key", glyph: { text: "fff" } },
+  { mode: "key-combinations", title: "Key combinations", glyph: { text: "th" } },
+  { mode: "weak-keys", title: "Words", glyph: "keyboard" },
+  { mode: "sentences", title: "Sentences", glyph: "doc" },
+  { mode: "mixed-keys", title: "Mixed keys", glyph: "swap" },
+  { mode: "accuracy", title: "Accuracy", glyph: "target" },
+  { mode: "speed", title: "Speed", glyph: "bolt" },
+  { mode: "daily", title: "Daily exercise", glyph: "calendar" },
+];
+
+export function KeyDrills({
+  keys,
+  progress,
+  levelOf,
+  busy,
+  pending,
+  onPractise,
+}: {
+  /** The keys the drills are built around (empty: the drill picks its own). */
+  keys: readonly string[];
+  progress: PracticeProgress | undefined;
+  levelOf: (mode: PracticeMode) => number;
+  busy: boolean;
+  pending: PracticeMode | null;
+  onPractise: (mode: PracticeMode) => void;
+}) {
+  return (
+    <section aria-labelledby="drills-heading" className="flex flex-col gap-3">
+      <div>
+        <h2 id="drills-heading" className="pr-title text-xl">
+          {keys.length > 0 ? `Drills for ${listKeys(keys)}` : "Key drills"}
+        </h2>
+        <p className="mt-1 text-sm text-fg-muted">
+          Written fresh each time around the keys in focus. Two passes in a row move a drill up a
+          level.
+        </p>
+      </div>
+      <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        {KEY_DRILLS.map((drill) => {
+          const { sessions, rate } = modePassRate(progress, drill.mode);
+          return (
+            <li key={drill.mode} className="pr-card pr-drill">
+              <div className="flex items-center gap-3">
+                <span className="pr-path-icon" aria-hidden="true">
+                  {typeof drill.glyph === "string" ? (
+                    <Icon name={drill.glyph} className="size-5" />
+                  ) : (
+                    <span className="text-sm">{drill.glyph.text}</span>
+                  )}
+                </span>
+                <div className="min-w-0">
+                  <h3 className="pr-title text-base leading-tight">{drill.title}</h3>
+                  <p className="text-xs text-fg-muted">
+                    Level {levelOf(drill.mode)}
+                    {sessions > 0 && ` · ${percent(rate)} passed`}
+                  </p>
+                </div>
+              </div>
+              <p className="flex-1 text-xs text-fg-muted">
+                {PRACTICE_MODE_INFO[drill.mode].description}
+              </p>
+              <button
+                type="button"
+                className="pr-button pr-button-sm self-start"
+                disabled={busy}
+                aria-label={`Start ${drill.title}`}
+                onClick={() => {
+                  onPractise(drill.mode);
+                }}
+              >
+                {pending === drill.mode ? "Preparing…" : "Start"}
+                <Icon name="chevron" className="size-3.5" />
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
 
 export function PracticePaths({
   progress,
@@ -505,7 +569,7 @@ export function PracticePaths({
   return (
     <section aria-labelledby="paths-heading" className="flex flex-col gap-3">
       <h2 id="paths-heading" className="pr-title text-xl">
-        Practice paths
+        More practice
       </h2>
       <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {PATHS.map((path) => {
@@ -556,110 +620,6 @@ export function PracticePaths({
           );
         })}
       </ul>
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        <span className="text-fg-muted">More drills:</span>
-        {MORE.map((mode) => (
-          <button
-            key={mode}
-            type="button"
-            className="pr-pill"
-            disabled={busy}
-            title={PRACTICE_MODE_INFO[mode].description}
-            onClick={() => {
-              onPractise(mode);
-            }}
-          >
-            {pending === mode ? "Preparing…" : PRACTICE_MODE_INFO[mode].title}
-          </button>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-// --- Training plan --------------------------------------------------------------------------
-
-export function TrainingPlan({
-  progress,
-  expanded,
-  onToggle,
-  children,
-}: {
-  progress: PracticeProgress | undefined;
-  expanded: boolean;
-  onToggle: () => void;
-  /** The full coach, shown under the plan when expanded. */
-  children: ReactNode;
-}) {
-  const report = useCoachReport();
-  const advice = report.data?.advice;
-  const days = report.data
-    ? planDays(report.data.advice.plan, report.data.generatedAt, progress)
-    : [];
-  return (
-    <section className="pr-card p-5" aria-labelledby="plan-heading">
-      <div className="mb-4 flex items-center justify-between gap-3">
-        <h2 id="plan-heading" className="pr-title text-xl">
-          Your training plan
-        </h2>
-        <button type="button" className="pr-link" aria-expanded={expanded} onClick={onToggle}>
-          {expanded ? "Hide full plan" : "View full plan"}
-          <Icon name={expanded ? "up" : "chevron"} className="size-3.5" />
-        </button>
-      </div>
-      {report.isPending ? (
-        <div className="h-28 animate-pulse rounded-lg bg-surface-muted" aria-hidden="true" />
-      ) : !advice ? (
-        <p className="text-sm text-fg-muted">Your coach&apos;s plan couldn&apos;t be loaded.</p>
-      ) : (
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,1.7fr)] lg:divide-x lg:divide-(--pr-line)">
-          <div className="flex items-center gap-4 lg:pe-6">
-            <span className="pr-coach" aria-hidden="true">
-              <Icon name="trophy" className="size-8" />
-            </span>
-            <div className="min-w-0">
-              <h3 className="pr-title text-base">Your typing coach</h3>
-              <p className="line-clamp-3 text-sm text-fg-muted">{advice.encouragement}</p>
-            </div>
-          </div>
-          <div className="lg:px-6">
-            <h3 className="mb-2 text-sm font-semibold">Top recommendations</h3>
-            <ul className="flex flex-col gap-2">
-              {advice.recommendations.slice(0, 3).map((item) => (
-                <li key={item} className="flex items-start gap-2 text-sm">
-                  <span className="pr-tick" aria-hidden="true">
-                    <Icon name="check" className="size-3" />
-                  </span>
-                  <span className="line-clamp-2">{item}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-          <div className="lg:ps-6">
-            <h3 className="mb-2 text-sm font-semibold">Your {days.length}-day plan</h3>
-            <ol className="pr-days">
-              {days.map((day) => (
-                <li
-                  key={day.day}
-                  className="pr-day"
-                  data-done={day.done ? "" : undefined}
-                  data-today={day.today ? "" : undefined}
-                >
-                  <span className="pr-day-card">
-                    <span className="block text-sm font-medium">{day.label}</span>
-                    <span className="line-clamp-2 text-[11px] text-fg-muted">{day.focus}</span>
-                  </span>
-                  <span className="pr-day-dot">
-                    {day.done && <Icon name="check" className="size-3" />}
-                    <span className="sr-only">{day.done ? "Done" : "Not yet"}</span>
-                  </span>
-                </li>
-              ))}
-            </ol>
-          </div>
-        </div>
-      )}
-      {expanded && <div className="mt-6 border-t border-(--pr-line) pt-6">{children}</div>}
     </section>
   );
 }

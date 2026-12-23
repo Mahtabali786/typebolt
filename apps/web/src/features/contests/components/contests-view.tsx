@@ -22,17 +22,19 @@ import { cx } from "@/lib/cx";
 import { useContests, useContestStats, useCreateContest, type ContestListQuery } from "../api";
 import { shortSpan } from "../lib/format";
 import { CreateContestDialog } from "./create-contest-dialog";
-import { TournamentCard } from "@/features/tournaments/components/tournament-card";
 import { DailyRaceCard } from "./daily-race-card";
 
 type SortField = "participants" | "finished" | "startsAt" | "endsAt";
 
-const COLUMNS: { field: SortField; label: string; title: string }[] = [
+const COLUMNS: { field: SortField; label: string; title: string; wide?: boolean }[] = [
   { field: "participants", label: "Players", title: "Players with a result" },
-  { field: "finished", label: "Tries", title: "Results submitted, every try counted" },
-  { field: "startsAt", label: "Running", title: "How long it has been running" },
+  { field: "finished", label: "Tries", title: "Results submitted, every try counted", wide: true },
+  { field: "startsAt", label: "Running", title: "How long it has been running", wide: true },
   { field: "endsAt", label: "Ends in", title: "Time left" },
 ];
+
+/** Columns a phone has no room for: the competition's own page has them. */
+const WIDE_ONLY = "hidden sm:table-cell";
 
 /** Most columns read best biggest first; "ends in" reads best soonest first. */
 const FIRST_DIRECTION: Record<SortField, "asc" | "desc"> = {
@@ -58,7 +60,7 @@ function useNow(): number {
 
 function LanguageBadge({ language }: { language: LanguageCode }) {
   return (
-    <span className="inline-flex w-9 justify-center rounded bg-accent-soft py-0.5 text-[10px] font-semibold text-accent uppercase">
+    <span className="hidden w-9 shrink-0 justify-center rounded bg-accent-soft py-0.5 text-[10px] font-semibold text-accent uppercase sm:inline-flex">
       {language}
     </span>
   );
@@ -83,7 +85,13 @@ function Stat({ label, value, href }: { label: string; value: string; href?: str
 
 function DayStats() {
   const stats = useContestStats();
-  if (stats.isPending) return <Spinner />;
+  if (stats.isPending) {
+    return (
+      <div className="min-h-44">
+        <Spinner />
+      </div>
+    );
+  }
   if (stats.error)
     return <p className="text-sm text-fg-muted">Statistics aren&apos;t available.</p>;
   const day = stats.data;
@@ -145,32 +153,33 @@ export function ContestsView() {
   const pagination = contests.data?.pagination;
 
   return (
-    <div className="flex flex-col gap-8">
+    <div className="cp-root mx-auto flex w-full max-w-content flex-col gap-8">
       <header className="flex flex-wrap items-end justify-between gap-4">
-        <div className="flex flex-col gap-1">
-          <h1 className="text-3xl font-bold tracking-tight">Competitions</h1>
-          <p className="text-sm text-fg-muted">
+        <div>
+          <h1 className="cp-title text-4xl sm:text-5xl">Typing competitions</h1>
+          <p className="mt-2 text-fg-muted">
             Everyone types the same text. Try as often as you like; your best result counts.
           </p>
         </div>
         {isAuthenticated ? (
-          <Button
+          <button
+            type="button"
+            className="cp-button"
             onClick={() => {
               create.reset();
               setCreating(true);
             }}
           >
-            New competition
-          </Button>
+            <span aria-hidden="true">+</span> New competition
+          </button>
         ) : (
-          !isLoading && (
-            <Link
-              href="/login?next=%2Fcompetitions"
-              className="rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-surface-muted"
-            >
-              Sign in to create one
-            </Link>
-          )
+          // Its space is kept while the sign-in check runs, so the page below doesn't move.
+          <Link
+            href="/login?next=%2Fcompetitions"
+            className={cx("cp-button-ghost", isLoading && "invisible")}
+          >
+            Sign in to create one
+          </Link>
         )}
       </header>
 
@@ -178,17 +187,14 @@ export function ContestsView() {
         <DailyRaceCard language={query.language === "all" ? "en" : query.language} />
         <DailyRaceCard language={query.language === "all" ? "en" : query.language} kind="weekly" />
       </div>
-      <TournamentCard />
 
-      <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_17rem]">
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_17rem]">
         <section aria-labelledby="running" className="flex flex-col gap-3">
           <div className="flex items-center justify-between gap-3">
-            <h2 id="running" className="font-semibold">
+            <h2 id="running" className="cp-title flex items-center gap-2 text-xl">
               Running now
               {pagination && (
-                <span className="ms-2 text-sm font-normal text-fg-muted tabular-nums">
-                  {pagination.totalItems}
-                </span>
+                <span className="cp-eyebrow tabular-nums">{pagination.totalItems}</span>
               )}
             </h2>
             <Select
@@ -206,42 +212,48 @@ export function ContestsView() {
           </div>
 
           {contests.isPending ? (
-            <Spinner />
+            <div className="min-h-64">
+              <Spinner />
+            </div>
           ) : contests.error ? (
             <Alert tone="error">{errorMessage(contests.error)}</Alert>
           ) : contests.data.items.length === 0 ? (
-            <p className="border-y border-border py-6 text-sm text-fg-muted">
-              No competitions are running{query.language === "all" ? "" : " in this language"} right
-              now.
+            <div className="cp-card cp-empty">
+              <span className="cp-empty-icon" aria-hidden="true">
+                🏆
+              </span>
+              <p className="font-semibold">
+                No competitions running{query.language === "all" ? "" : " in this language"}
+              </p>
+              <p className="text-sm text-fg-muted">
+                Start one and share its link with friends, a class or a team.
+              </p>
               {isAuthenticated && (
-                <>
-                  {" "}
-                  <button
-                    type="button"
-                    className="text-accent underline"
-                    onClick={() => {
-                      setCreating(true);
-                    }}
-                  >
-                    Start one
-                  </button>
-                  .
-                </>
+                <button
+                  type="button"
+                  className="cp-button cp-button-sm mt-3"
+                  onClick={() => {
+                    create.reset();
+                    setCreating(true);
+                  }}
+                >
+                  Start a competition
+                </button>
               )}
-            </p>
+            </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[36rem] text-sm">
-                <thead className="text-[11px] tracking-wide text-fg-muted uppercase">
-                  <tr className="border-b border-border">
-                    <th className="px-2 py-2 text-start font-medium">Competition</th>
-                    <th className="px-2 py-2 text-start font-medium">Leader</th>
+            <div className="cp-card overflow-x-auto">
+              <table className="cp-table sm:min-w-[36rem]">
+                <thead>
+                  <tr>
+                    <th className="text-start">Competition</th>
+                    <th className={cx("text-start", WIDE_ONLY)}>Leader</th>
                     {COLUMNS.map((column) => {
                       const active = column.field === sortField;
                       return (
                         <th
                           key={column.field}
-                          className="px-2 py-2 text-end font-medium"
+                          className={cx("text-end", column.wide && WIDE_ONLY)}
                           aria-sort={active ? (descending ? "descending" : "ascending") : "none"}
                         >
                           <button
@@ -265,18 +277,18 @@ export function ContestsView() {
                     })}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border">
+                <tbody>
                   {contests.data.items.map((contest) => {
                     const href = `/competitions/${contest.code}`;
                     return (
                       <tr
                         key={contest.code}
-                        className="cursor-pointer hover:bg-surface-muted/60"
+                        className="cursor-pointer"
                         onClick={() => {
                           router.push(href);
                         }}
                       >
-                        <td className="px-2 py-2.5">
+                        <td>
                           <Link
                             href={href}
                             className="flex items-center gap-3"
@@ -295,7 +307,7 @@ export function ContestsView() {
                             </span>
                           </Link>
                         </td>
-                        <td className="px-2 py-2.5">
+                        <td className={WIDE_ONLY}>
                           {contest.leader ? (
                             <span className="flex items-center gap-2">
                               <Avatar
@@ -309,17 +321,17 @@ export function ContestsView() {
                               </span>
                             </span>
                           ) : (
-                            <span className="text-xs text-fg-subtle">No results yet</span>
+                            <span className="text-xs text-fg-muted">No results yet</span>
                           )}
                         </td>
-                        <td className="px-2 py-2.5 text-end tabular-nums">
-                          {contest.participants}
+                        <td className="text-end tabular-nums">{contest.participants}</td>
+                        <td className={cx("text-end tabular-nums", WIDE_ONLY)}>
+                          {contest.finished}
                         </td>
-                        <td className="px-2 py-2.5 text-end tabular-nums">{contest.finished}</td>
-                        <td className="px-2 py-2.5 text-end text-fg-muted tabular-nums">
+                        <td className={cx("text-end text-fg-muted tabular-nums", WIDE_ONLY)}>
                           {shortSpan(now - Date.parse(contest.startsAt))}
                         </td>
-                        <td className="px-2 py-2.5 text-end font-medium tabular-nums">
+                        <td className="text-end font-semibold tabular-nums">
                           {shortSpan(Date.parse(contest.endsAt) - now)}
                         </td>
                       </tr>
@@ -358,26 +370,26 @@ export function ContestsView() {
         </section>
 
         <aside className="flex flex-col gap-6">
-          <section className="flex flex-col gap-2 rounded-(--radius-card) border border-border bg-surface p-4">
-            <h2 className="text-sm font-semibold">How it works</h2>
+          <section className="cp-card flex flex-col gap-2 p-5">
+            <h2 className="cp-title text-base">How it works</h2>
             <p className="text-sm text-fg-muted">
               A competition is a one-minute test that runs for 24 hours (a private one can run for 3
               or 7 days). Type it as often as you like: only your best result counts. When it ends,
               the fastest typist wins.
             </p>
           </section>
-          <section className="flex flex-col gap-1 rounded-(--radius-card) border border-border bg-surface p-4">
-            <h2 className="mb-1 text-sm font-semibold">Last 24 hours</h2>
+          <section className="cp-card flex flex-col gap-1 p-5">
+            <h2 className="cp-title mb-1 text-base">Last 24 hours</h2>
             <DayStats />
           </section>
-          <Link href="/race" className="text-sm text-accent hover:underline">
-            Race other typists live →
+          <Link href="/race" className="cp-button-ghost">
+            Race other typists live <span aria-hidden="true">→</span>
           </Link>
         </aside>
       </div>
 
-      <section className="max-w-3xl border-t border-border pt-8 text-sm text-fg-muted">
-        <h2 className="mb-2 text-base font-semibold text-fg">Typing competitions</h2>
+      <section className="max-w-3xl border-t border-border pt-8 text-sm leading-relaxed text-fg-muted">
+        <h2 className="cp-title mb-2 text-lg">About the competitions</h2>
         <p>
           Typing competitions are open typing tests that stay up for a day, or for three or seven
           days when private. Every player types the same text, results go onto one leaderboard, and

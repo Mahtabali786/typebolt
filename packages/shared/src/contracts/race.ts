@@ -53,7 +53,8 @@ export const RACE_LIMITS = {
   quickJoinWindowMs: 12_000,
   /**
    * A Quick Join room nobody else has joined gets its first bot after about this long (a
-   * random 60–140% of it); 1 to 6 bots in all, the rest dropping in during the countdown.
+   * random 60–140% of it); 2 to 5 in all (picked at random for each room), the rest
+   * dropping in during the countdown.
    */
   botFillMs: 6_000,
   /** A racer who types nothing for this long during a race is removed (result not saved). */
@@ -115,6 +116,27 @@ export type CreateRoomRequest = z.input<typeof createRoomSchema>;
 
 export const joinRoomSchema = z.strictObject({ code: roomCodeSchema });
 export const quickRaceSchema = z.strictObject({ language: languageCodeSchema.default("en") });
+/**
+ * A race against ghosts: your own best run and the week's fastest or, with a username, that
+ * player's best run and yours.
+ */
+export const ghostRaceSchema = quickRaceSchema.extend({
+  username: z.string().trim().toLowerCase().min(1).max(40).optional(),
+});
+export type GhostRaceRequest = z.input<typeof ghostRaceSchema>;
+
+/** `GET /races/ghosts`: players whose best run you can race. */
+export const GHOST_LIST_MAX = 12;
+export const raceGhostSchema = z.object({
+  username: z.string(),
+  displayName: z.string(),
+  avatarUrl: z.string().nullable(),
+  /** The speed of the run you'd race. */
+  wpm: z.number().int(),
+  friend: z.boolean(),
+});
+export type RaceGhost = z.infer<typeof raceGhostSchema>;
+
 export const setReadySchema = z.strictObject({ ready: z.boolean() });
 
 /** Reactions a racer can send to the room: a fixed set, so nothing needs moderating. */
@@ -191,11 +213,16 @@ export interface RacePlayer {
   history: { previousBest: number | null; winStreak: number } | null;
   ready: boolean;
   connected: boolean;
-  /** Live, from the server's replay of the player's keystrokes: 0–1 share of the text. */
+  /**
+   * Live, from the server's replay of the player's keystrokes: 0–1 share of the text typed
+   * right. Places and the track go by this, so wrong words don't move a racer forward.
+   */
   progress: number;
+  /** 0–1 share of the text typed, right or wrong: where the racer's caret is in the text. */
+  typed: number;
   wpm: number;
   accuracy: number;
-  /** Typed the whole text. */
+  /** Typed to the end of the text (see `result.completed` for whether it counts as finishing). */
   finished: boolean;
   /** Live race position (1 = leading), during and after the race. */
   position: number | null;
@@ -213,7 +240,7 @@ export interface RacePlayer {
     durationMs: number;
   } | null;
   /**
-   * After the race: characters typed at each second since the start, from the server's
+   * After the race: characters typed right at each second since the start, from the server's
    * replay (the speed chart). Null before the race has finished.
    */
   trace: number[] | null;
@@ -282,6 +309,11 @@ export interface RoomState {
    * Null until the server has picked it, and in matched races.
    */
   preview: string | null;
+  /**
+   * The race text from the countdown on (every racer has it then), so spectators can follow
+   * each racer's caret through it. Null before the countdown.
+   */
+  text: string | null;
 }
 
 /** The private part of a race: this player's issued test (same text for everyone). */
@@ -298,7 +330,7 @@ export type RaceAssignment = z.infer<typeof raceAssignmentSchema>;
 
 export type LiveStanding = Pick<
   RacePlayer,
-  "username" | "progress" | "wpm" | "accuracy" | "finished" | "position" | "rejected"
+  "username" | "progress" | "typed" | "wpm" | "accuracy" | "finished" | "position" | "rejected"
 >;
 
 /** Throttled live standings for a room (`race:standings`). */

@@ -77,6 +77,14 @@ services:
       MAIL_FROM: ${MAIL_FROM:-TypingLab <no-reply@localhost>}
       AI_COACH_PROVIDER: ${AI_COACH_PROVIDER:-none}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # Sign-in with Google, GitHub and Microsoft: each is on when both its keys are set.
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      MICROSOFT_CLIENT_ID: ${MICROSOFT_CLIENT_ID:-}
+      MICROSOFT_CLIENT_SECRET: ${MICROSOFT_CLIENT_SECRET:-}
+      MICROSOFT_TENANT: ${MICROSOFT_TENANT:-common}
     volumes:
       - uploads:/app/apps/server/uploads
     depends_on:
@@ -96,6 +104,8 @@ services:
       args:
         NEXT_PUBLIC_SITE_URL: https://${DOMAIN}
         NEXT_PUBLIC_SOCKET_URL: https://${DOMAIN}
+        NEXT_PUBLIC_GA_ID: ${NEXT_PUBLIC_GA_ID:-}
+        NEXT_PUBLIC_CONTACT_EMAIL: ${NEXT_PUBLIC_CONTACT_EMAIL:-}
         API_URL: http://server:4000
     restart: unless-stopped
     depends_on:

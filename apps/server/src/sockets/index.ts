@@ -8,7 +8,6 @@ import {
 import { Server, type Socket } from "socket.io";
 
 import { env } from "../config/env.js";
-import { TournamentRunner } from "../modules/tournaments/tournaments.runner.js";
 import { registerRaceHandlers, registerWatchHandlers } from "../modules/race/race.handlers.js";
 import { setRaceService } from "../modules/race/race.instance.js";
 import {
@@ -89,8 +88,6 @@ export interface SocketServerOptions {
   now?: () => number;
   /** Interval of the idle-room sweep. */
   sweepMs?: number;
-  /** Run the weekly tournament (default: everywhere but tests). */
-  tournaments?: boolean;
 }
 
 export interface SocketServer {
@@ -132,9 +129,6 @@ export function createSocketServer(
     now,
   );
   setRaceService(race);
-  // Off in tests unless asked for: a test server would run the real weekly tournament.
-  const tournaments =
-    (options.tournaments ?? env.NODE_ENV !== "test") ? new TournamentRunner(race) : null;
   onCompetitionResult((result) => race.recordResult(result));
   onCompetitionSubmission((check) => race.checkSubmission(check));
   onRankedCheck((attemptId) => race.isRankedAttempt(attemptId));
@@ -196,12 +190,10 @@ export function createSocketServer(
     race,
     matchmaking,
     drain: async (maxMs) => {
-      tournaments?.stop();
       await matchmaking.shutdown();
       await race.drain(maxMs);
     },
     close: async () => {
-      tournaments?.stop();
       clearInterval(sweep);
       await matchmaking.shutdown();
       await race.shutdown();

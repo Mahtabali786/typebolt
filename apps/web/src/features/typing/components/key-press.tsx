@@ -26,24 +26,47 @@ function keyId(event: KeyboardEvent, layout: KeyboardLayout): string | null {
   return `${String(location.row)}:${String(location.column)}`;
 }
 
+/** How long a pressed key stays lit. */
+const LIT_MS = 240;
+
 /**
- * The on-screen keys go down with the real ones: one short compositor-only animation per
- * press (no drawing, no React render), so it costs the keystroke next to nothing.
+ * The key you press lights up on the board, in the theme's accent, or its error colour when
+ * it isn't the key the text wanted (see `.kb-key[data-pressed]`), and (with
+ * `move`) goes down with the real one. One attribute and, with motion, one compositor-only
+ * animation per press: no drawing, no React render.
  */
 export const KeyPress = memo(function KeyPress({
   board,
   layout,
+  move = true,
 }: {
   board: RefObject<HTMLDivElement | null>;
   layout: KeyboardLayout;
+  move?: boolean;
 }) {
   useEffect(() => {
+    const timers = new Map<HTMLElement, ReturnType<typeof setTimeout>>();
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       if (event.isComposing || !target?.closest("[data-typing-input]")) return;
       const id = keyId(event, layout);
       const key = id ? board.current?.querySelector<HTMLElement>(`[data-key="${id}"]`) : null;
-      if (!key || typeof key.animate !== "function") return;
+      if (!key) return;
+
+      // Read before the text moves on: the board still marks the key that was wanted.
+      const guided = board.current?.querySelector("[data-target]") !== null;
+      const miss = guided && key.dataset.mod === undefined && key.dataset.target === undefined;
+      key.dataset.pressed = miss ? "miss" : "hit";
+      clearTimeout(timers.get(key));
+      timers.set(
+        key,
+        setTimeout(() => {
+          delete key.dataset.pressed;
+          timers.delete(key);
+        }, LIT_MS),
+      );
+
+      if (!move || typeof key.animate !== "function") return;
       const travel = Math.max(1.5, key.offsetHeight * 0.07);
       key.animate(
         [
@@ -58,7 +81,11 @@ export const KeyPress = memo(function KeyPress({
     window.addEventListener("keydown", onKeyDown);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
+      for (const [key, timer] of timers) {
+        clearTimeout(timer);
+        delete key.dataset.pressed;
+      }
     };
-  }, [board, layout]);
+  }, [board, layout, move]);
   return null;
 });

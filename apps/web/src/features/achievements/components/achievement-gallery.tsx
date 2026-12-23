@@ -496,7 +496,7 @@ function RankLadder({ level }: { level: number }) {
             <span className={cx("text-sm font-semibold", !reached && "text-fg-muted")}>
               {rank.name}
             </span>
-            <span className="text-[11px] text-fg-subtle tabular-nums">
+            <span className="text-[11px] text-fg-muted tabular-nums">
               Levels {start}–{start + 4} · {(LEVEL_THRESHOLDS[start - 1] ?? 0).toLocaleString()} XP
             </span>
             {perks.length > 0 && (

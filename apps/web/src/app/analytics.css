@@ -56,7 +56,7 @@
 
 .an-nav[aria-current="page"] {
   background: var(--an-soft);
-  color: var(--an);
+  color: color-mix(in srgb, var(--an) 80%, var(--tl-fg));
   font-weight: 600;
 }
 

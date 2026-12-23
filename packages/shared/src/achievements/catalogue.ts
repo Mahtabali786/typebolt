@@ -711,6 +711,8 @@ export interface TestFacts {
   isPersonalBest: boolean;
   /** Current daily streak including today. */
   streakDays: number;
+  /** A drill of repeated keys ("fff fjf"): far easier than text, so no speed or care awards. */
+  repeatedKeys?: boolean;
 }
 
 /** What a finished race contributes to one participant. */
@@ -736,6 +738,8 @@ export function progressFromTest(
   const updates: ProgressUpdate[] = [];
   const seconds = facts.durationMs / 1000;
   for (const { code, rule } of catalogue) {
+    const measured = rule.kind === "wpm" || rule.kind === "accuracy" || rule.kind === "consistency";
+    if (measured && facts.repeatedKeys) continue;
     switch (rule.kind) {
       case "tests":
         updates.push({ code, add: 1 });

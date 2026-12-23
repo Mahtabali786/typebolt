@@ -18,7 +18,15 @@ export function proxy(request: NextRequest) {
 }
 
 // Not /race, /practice or /achievements: visitors may race and practise as guests (unsaved)
-// and browse the reward gallery as a preview.
+// and browse the reward gallery as a preview. A race's history and stored results do need a
+// session (a guest's counts).
 export const config = {
-  matcher: ["/settings/:path*", "/analytics/:path*", "/admin/:path*", "/friends/:path*"],
+  matcher: [
+    "/settings/:path*",
+    "/analytics/:path*",
+    "/admin/:path*",
+    "/friends/:path*",
+    "/race/history",
+    "/race/results/:path*",
+  ],
 };

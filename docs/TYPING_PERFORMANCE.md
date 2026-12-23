@@ -10,12 +10,12 @@ engine in `packages/shared/src/engine`).
 A keystroke should reach the screen in the next frame: under **8 ms** of work at 120 Hz,
 **16 ms** at 60 Hz. Measured in the production build (December 2026):
 
-| Keystroke               | Work before the frame  |
-| ----------------------- | ---------------------- |
-| A letter                | ~0.8 ms (p50)          |
-| Space (same line)       | ~1–2 ms, worst ~4 ms   |
-| The first key of a test | ~8–10 ms               |
-| Space onto a new line   | ~5–10 ms (full render) |
+| Keystroke               | Work before the frame                        |
+| ----------------------- | -------------------------------------------- |
+| A letter                | ~0.8 ms (p50)                                |
+| Space (same line)       | ~1–2 ms, worst ~4 ms                         |
+| The first key of a test | ~8–10 ms                                     |
+| Space onto a new line   | ~5–13 ms (full render, then the line scroll) |
 
 ## How a keystroke travels
 
@@ -25,15 +25,18 @@ A keystroke should reach the screen in the next frame: under **8 ms** of work at
 3. **Fast path.** `useDeferredText` asks the surface's `patch()` to show the change
    directly on the DOM: letter colours, the wavy underline of a wrong word, the caret mark
    and the caret's position. It covers letters, a word's last letter and **Space to the next
-   word on the same line**. The browser paints that in the next frame.
+   word on the same line**. The browser paints that in the next frame. Space onto a new
+   line renders at once, so the caret and the line scroll move together.
 4. **React, after the paint.** The same state renders a frame later (it matches what the
-   fast path drew). Anything the fast path can't draw (a new line that scrolls, extra
-   letters, backspace into the previous word, new words loaded) renders at once instead.
+   fast path drew). Anything the fast path can't draw (a new
+   line, extra letters, backspace into the previous word) renders at once instead.
 5. **Stats.** WPM, accuracy and the progress bar render after the paint too
    (`useDeferredLiveSnapshot`), never before a letter.
-6. **Caret.** A CSS transform transition on its own layer. Its glide follows your rhythm
-   (`glideFor` in `caret-glide.ts`): ~90 ms when typing slowly, down to 28 ms at speed,
-   always shorter than the gap between keys, so it never trails.
+6. **Caret.** A CSS transform transition on its own layer (`caret-glide.ts`): an even
+   100 ms linear glide to each letter, which reads as one continuous movement while you
+   type. On a gap between words it keeps the letters' height (`letterBox`), so it never
+   twitches or jumps at word ends. Keep the glide as it is: shortening it, tying it to the
+   typing speed, or easing it each made the caret feel worse, and were reverted.
 
 ## What used to slow it down (fixed)
 
@@ -43,7 +46,6 @@ A keystroke should reach the screen in the next frame: under **8 ms** of work at
 | Shift, Tab, Esc, Caps Lock and arrow sounds were built on first use              | 15–25 ms on those keys (Shift: every capital)     | Built one by one while idle (`preloadSounds`) |
 | Space and a word's last letter waited for a full React render                    | ~5–19 ms on every word, the "stuck" Space         | Both on the fast path                         |
 | Every snapshot rebuilt every word, ten times a second                            | Garbage and comparisons on every key and tick     | Word views cached in the engine               |
-| The caret took a fixed 100 ms to reach each letter                               | Trailed fast typists (a key every 60–80 ms)       | Glide matched to the rhythm                   |
 | The background pattern repainted with the text                                   | Paint cost on every key                           | Its own compositor layer (`contain: strict`)  |
 | The text box's layout touched the page                                           | New words relaid out the whole page               | `contain: layout style`                       |
 | Live stats rendered before the letter                                            | Their render on the critical path                 | Rendered after the paint                      |
@@ -80,7 +82,7 @@ All are in the test's Settings (Esc) unless noted.
 | Animation (motion)                              | **Minimal** (the default)         | Letters only change colour                                 |
 | Caret effect                                    | None                              | Flames and energy effects animate every frame              |
 | Particles / background effect                   | Off / None                        | Continuous animation behind the text                       |
-| Smooth caret                                    | On                                | Glides on the compositor; matched to your speed            |
+| Smooth caret                                    | On                                | Glides evenly on the compositor                            |
 | Show keyboard                                   | Off                               | One fewer thing redrawn per key                            |
 | Pace caret                                      | Off if you don't use it           | A timer per character                                      |
 | Sound on keypress                               | Fine either way                   | Prepared ahead; costs nothing per key now                  |
@@ -97,10 +99,13 @@ The defaults are tuned for speed reading the next words:
 - **Size: 28 px** on a laptop or desktop (range 24–32). Smaller lets your eyes take in more
   words ahead; larger is easier at a distance. Phones scale it down automatically.
 - **Line height: 1.6.** Lower crowds the lines; higher spreads them so the eye travels more.
-- **Letter spacing: 0**, **word spacing: 0** (the gap is already a full monospace space).
-  Add a little word spacing (0.1–0.2 em) if words run together for you.
+- **Letter spacing: 0.02 em** (a touch of air between letters) and **word spacing:
+  0.15 em** on top of the one-character gap, so words stay clearly apart when you read
+  ahead. Both are in Settings → Font; raise word spacing if words still run together.
 - **Visible lines: 3–4.** Enough to read ahead without moving your eyes far.
-- **Text width: Normal.** Wide lines make the eye travel further on each line change.
+
+Settings → Typing and Settings → Keyboard each end with **Restore defaults**, which puts
+back this setup (keeping your language and keyboard layout).
 
 ## Your computer and browser
 

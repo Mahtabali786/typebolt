@@ -2,12 +2,14 @@ import {
   ANALYTICS_RECENT_TESTS,
   describeSetup,
   testSetupSchema,
+  wpmImpact,
   type AnalyticsErrors,
   type AnalyticsFilters,
   type AnalyticsKeys,
   type AnalyticsOverview,
   type AnalyticsRange,
   type AnalyticsSummary,
+  type KeyImpactSummary,
   type PeriodStats,
   type PersonalBest,
   type TestSetupMode,
@@ -24,7 +26,12 @@ import {
   usableTrend,
   weakest,
 } from "./analytics.compute.js";
-import { analyticsRepository, type PeriodRow, type Window } from "./analytics.repository.js";
+import {
+  analyticsRepository,
+  type KeyCostRow,
+  type PeriodRow,
+  type Window,
+} from "./analytics.repository.js";
 
 const DAY_MS = 86_400_000;
 const RANGE_DAYS: Record<Exclude<AnalyticsRange, "all">, number> = {
@@ -43,6 +50,7 @@ const MODE: Record<TestSetupMode, TestMode> = {
 const MIN_KEY_PRESSES = 5;
 const MIN_BIGRAM_PRESSES = 8;
 const MISTAKES_ANALYSED = 2000;
+const KEY_COST_TESTS = 200;
 const DNA_RANGE: AnalyticsRange = "90d";
 
 /** Start of a rolling window ending now; `undefined` for all time. */
@@ -151,15 +159,41 @@ export async function getOverview(
   };
 }
 
+/** The speed each key cost over the measured tests, with the same estimate as one result's. */
+export function toKeyImpact(rows: readonly KeyCostRow[]): KeyImpactSummary | null {
+  const [first] = rows;
+  if (!first) return null;
+  const impact = wpmImpact(
+    Object.fromEntries(
+      rows.map((row) => [
+        row.key,
+        {
+          presses: 0,
+          errors: 0,
+          totalLatencyMs: 0,
+          slow: row.slow,
+          wrong: row.wrong,
+          slowMs: row.slow_ms,
+          wrongMs: row.wrong_ms,
+          lostChars: row.lost_chars,
+        },
+      ]),
+    ),
+    { wpm: first.wpm, durationMs: first.duration_ms },
+  );
+  return impact && { tests: first.tests, ...impact };
+}
+
 export async function getKeys(
   userId: string,
   filters: AnalyticsFilters,
   now = new Date(),
 ): Promise<AnalyticsKeys> {
   const scope = window(userId, filters, now);
-  const [keys, bigrams] = await Promise.all([
+  const [keys, bigrams, costs] = await Promise.all([
     analyticsRepository.stats(scope, "KEY", 1),
     analyticsRepository.stats(scope, "BIGRAM", MIN_BIGRAM_PRESSES),
+    analyticsRepository.keyCosts(scope, KEY_COST_TESTS),
   ]);
   const pairs = bigrams.map(toKeyAnalytics);
   return {
@@ -168,6 +202,7 @@ export async function getKeys(
     keys: keys.map(toKeyAnalytics).sort((a, b) => b.presses - a.presses),
     weakBigrams: weakest(pairs, 10, MIN_BIGRAM_PRESSES).filter((pair) => pair.errors > 0),
     slowBigrams: slowest(pairs, 10, MIN_BIGRAM_PRESSES),
+    impact: toKeyImpact(costs),
   };
 }
 

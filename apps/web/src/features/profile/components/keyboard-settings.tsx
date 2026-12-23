@@ -11,10 +11,12 @@ import {
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Select } from "@/components/ui/select";
 import { SoundSettingsPanel } from "@/features/typing/components/sound-settings";
+import { DEFAULT_SOUND } from "@/features/typing/lib/sound/settings";
 import { useTestPreferencesStore } from "@/stores/test-preferences-store";
 
 import { useSettings, useUpdateSettings } from "../api";
 import { AutoSavePage } from "./auto-save-page";
+import { ResetDefaults } from "./reset-defaults";
 import { SettingRow, SettingsSection } from "./settings-ui";
 
 const LAYOUT_LABELS: Record<KeyboardLayout, string> = {
@@ -72,6 +74,13 @@ export function KeyboardSettings() {
             enabled={settings.soundOnKeypress}
             onEnabled={(soundOnKeypress) => {
               save({ soundOnKeypress });
+            }}
+          />
+          <ResetDefaults
+            description="The key guide below the test and the default keyboard sounds. Your keyboard layout is kept."
+            onReset={() => {
+              save({ boardMode: "GUIDE", soundOnKeypress: false });
+              useTestPreferencesStore.getState().setDevice({ sound: DEFAULT_SOUND });
             }}
           />
         </>

@@ -5,18 +5,20 @@ import type { ReactNode } from "react";
 import { APP_NAME } from "@typinglab/shared";
 
 import { SITE_URL } from "@/lib/site";
+import { analyticsScript } from "@/providers/analytics-script";
+import { Analytics } from "@/providers/analytics";
 import { AppProviders } from "@/providers/app-providers";
 import { sessionHintScript } from "@/lib/session-hint";
 import { themeInitScript } from "@/providers/theme-sync";
 
 import "./globals.css";
 import "./appearance.css";
-import "./academy.css";
-import "./academy-journey.css";
 import "./practice.css";
 import "./rewards.css";
 import "./analytics.css";
 import "./leaderboards.css";
+import "./competitions.css";
+import "./result-card.css";
 
 /**
  * The site's one reading face: Nunito Sans, a soft humanist sans that stays calm and clear
@@ -31,6 +33,8 @@ const jetBrainsMono = JetBrains_Mono({
   subsets: ["latin"],
   variable: "--font-jetbrains-mono",
   display: "swap",
+  // Only key caps and code use it: fetched where it's shown, not ahead of the page's scripts.
+  preload: false,
 });
 
 const DESCRIPTION =
@@ -47,10 +51,8 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f8f8f4" },
-    { media: "(prefers-color-scheme: dark)", color: "#0c0c10" },
-  ],
+  // The default (light) theme's background, whatever the device prefers.
+  themeColor: "#ffffff",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
@@ -63,9 +65,11 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
         <script dangerouslySetInnerHTML={{ __html: sessionHintScript }} />
+        {analyticsScript && <script dangerouslySetInnerHTML={{ __html: analyticsScript }} />}
       </head>
       <body className="min-h-dvh font-sans">
         <AppProviders>{children}</AppProviders>
+        <Analytics />
       </body>
     </html>
   );

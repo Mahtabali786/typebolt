@@ -104,6 +104,8 @@ export const startPracticeRequestSchema = z.object({
     )
     .max(PRACTICE_FOCUS_KEYS_MAX)
     .optional(),
+  /** About how long the drill should take at the user's own speed. */
+  minutes: z.number().int().min(1).max(5).optional(),
 });
 export type StartPracticeRequest = z.infer<typeof startPracticeRequestSchema>;
 
@@ -134,6 +136,72 @@ export const practiceOutcomeSchema = z.object({
   passed: z.boolean(),
 });
 export type PracticeOutcome = z.infer<typeof practiceOutcomeSchema>;
+
+// --- Key report --------------------------------------------------------------------------
+
+export const keyReportQuerySchema = z.object({ language: languageCodeSchema.optional() });
+
+const keyMeasureSchema = z.object({
+  /** Times the key was due: presses plus skips. */
+  presses: z.number().int().nonnegative(),
+  /** Wrong presses plus skips. */
+  errors: z.number().int().nonnegative(),
+  accuracy: z.number(),
+  /** Average time before a press. */
+  responseMs: z.number(),
+  /** How even the presses are (100 = every press as long); null with too few measured. */
+  consistency: z.number().nullable(),
+  /** Presses that took over twice the test's median, in percent; null when not measured. */
+  hesitations: z.number().nullable(),
+});
+export type KeyMeasure = z.infer<typeof keyMeasureSchema>;
+
+const keyPointSchema = z.object({
+  at: isoDateTime,
+  accuracy: z.number(),
+  responseMs: z.number(),
+});
+export type KeyPoint = z.infer<typeof keyPointSchema>;
+
+export const keyReportSchema = z.object({
+  language: languageCodeSchema,
+  /** Ordinary tests behind the report. */
+  tests: z.number().int().nonnegative(),
+  /** Averages of the latest tests (up to 10): the "my average" benchmark. */
+  averageWpm: z.number().nullable(),
+  averageAccuracy: z.number().nullable(),
+  keys: z.array(
+    z.object({
+      key: z.string(),
+      /** The latest presses (enough to judge, however many tests that takes). */
+      current: keyMeasureSchema,
+      /** The same amount of typing before that; null without enough. */
+      previous: keyMeasureSchema.nullable(),
+      /** Oldest first. */
+      history: z.array(keyPointSchema),
+      /** This key in the drills that focused on it; null without any. */
+      drills: z
+        .object({
+          sessions: z.number().int().positive(),
+          first: keyPointSchema,
+          latest: keyPointSchema,
+        })
+        .nullable(),
+    }),
+  ),
+  /** Latest drills, newest first: what the next plan builds on. */
+  recentDrills: z.array(
+    z.object({
+      at: isoDateTime,
+      mode: practiceModeSchema,
+      level: z.number().int(),
+      passed: z.boolean(),
+      keys: z.array(z.string()),
+    }),
+  ),
+});
+export type KeyReport = z.infer<typeof keyReportSchema>;
+export type KeyReportKey = KeyReport["keys"][number];
 
 const comparisonPeriodSchema = z.object({
   tests: z.number().int().nonnegative(),

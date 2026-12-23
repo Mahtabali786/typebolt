@@ -14,6 +14,7 @@ import {
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { apiRequest, apiSend, refreshSession } from "@/lib/api-client";
+import { track } from "@/lib/track";
 
 export const authKeys = {
   session: ["auth", "session"] as const,
@@ -84,6 +85,7 @@ export function useRegister() {
       apiRequest("/auth/register", authSessionSchema, { method: "POST", body: input }),
     onSuccess: (session) => {
       setSession(queryClient, session);
+      track("sign_up", { method: "email" });
     },
   });
 }

@@ -6,6 +6,7 @@ import { testsController } from "./tests.controller.js";
 
 export const testsRoutes = Router()
   .post("/", testsController.issue)
+  .post("/import", testsController.importGuest)
   .post("/:attemptId/submit", testsController.submit)
   .post("/:attemptId/share", testsController.share)
   .delete("/:attemptId/share", testsController.unshare);

@@ -27,7 +27,7 @@ function testLabel(at: string, spansDays: boolean): string {
  * hide how runs actually vary, so every test is plotted instead.
  */
 export function chartPoints(
-  overview: AnalyticsOverview,
+  overview: Pick<AnalyticsOverview, "timeline" | "tests">,
   bucketLabel: (date: string) => string,
 ): { points: ChartPoint[]; perTest: boolean } {
   if (overview.timeline.length >= MIN_BUCKETS || overview.tests.length < 2) {

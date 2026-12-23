@@ -15,6 +15,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { EarnedRewards } from "@/features/achievements/components/reward-reveal";
 import { criteriaText, PERIOD_LABEL } from "@/features/challenges/lib/format";
 import { errorMessage } from "@/lib/api-client";
+import { track } from "@/lib/track";
 
 import { useShareResult, useUnshareResult } from "../api/results";
 import type { SavingState } from "../hooks/use-result-saving";
@@ -199,6 +200,7 @@ export function ShareButton({
             unshare.reset();
             share.mutate(attemptId, {
               onSuccess: () => {
+                track("result_shared", { via: "link" });
                 void navigator.clipboard.writeText(url).then(() => {
                   setCopied(true);
                 });
@@ -284,7 +286,7 @@ export function ResultStatus({ saving }: { saving: SavingState }) {
           <Link href="/signup?next=/" className="font-medium text-accent hover:underline">
             Create an account
           </Link>{" "}
-          to save results, track personal bests and see your progress.
+          to keep this result and your recent tests, and follow your progress.
         </p>
       );
     case "pending":

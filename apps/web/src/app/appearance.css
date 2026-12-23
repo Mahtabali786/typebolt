@@ -1410,7 +1410,8 @@ svg.kh.kh-tone-theme {
    */
   --kb-case: color-mix(in srgb, var(--tl-surface) 96%, var(--tl-fg) 4%);
   --kb-cap: color-mix(in srgb, var(--tl-surface-muted, var(--tl-surface)) 82%, var(--tl-fg) 18%);
-  --kb-mod: color-mix(in srgb, var(--tl-surface-muted, var(--tl-surface)) 90%, var(--tl-fg) 10%);
+  /* One key colour for every key, modifiers too: a clean board the highlights stand out on. */
+  --kb-mod: var(--kb-cap);
   --kb-edge: color-mix(in srgb, var(--tl-bg, var(--tl-surface)) 70%, black 30%);
   --kb-legend: var(--tl-fg);
   --kb-legend-mod: var(--tl-fg-muted, var(--tl-fg));
@@ -1492,17 +1493,42 @@ svg.kh.kh-tone-theme {
   background: currentColor;
   opacity: 0.6;
 }
-/* The next key: an accent cap with a soft glow. */
+/*
+ * The next key: the theme's text colour as the cap and its background as the legend (a
+ * bright key on dark themes, a dark one on light themes: the most contrast the theme has,
+ * so it stands out from plain and finger-coloured keys alike), ringed in the accent.
+ */
 .kb-key[data-target] {
-  --face: var(--tl-accent);
+  --face: var(--tl-fg);
+  outline: max(2px, calc(var(--u) * 0.07)) solid var(--tl-accent);
+  outline-offset: max(1px, calc(var(--u) * 0.04));
   box-shadow:
     inset 0 1px 0 color-mix(in srgb, white 20%, transparent),
-    0 calc(var(--u) * 0.06) 0 color-mix(in srgb, var(--tl-accent) 55%, black 45%),
-    0 0 calc(var(--u) * 0.45) color-mix(in srgb, var(--tl-accent) 45%, transparent);
+    0 calc(var(--u) * 0.06) 0 color-mix(in srgb, var(--tl-fg) 55%, black 45%),
+    0 0 calc(var(--u) * 0.6) color-mix(in srgb, var(--tl-accent) 70%, transparent);
   z-index: 1;
 }
 .kb-key[data-target] .kb-legend {
+  color: var(--tl-bg, var(--tl-surface));
+  font-weight: 700;
+}
+/*
+ * The key you just pressed flashes: the accent when it was the key the text wanted, the
+ * error colour when it wasn't. Lit at once, fading back when released.
+ */
+.kb-key[data-pressed] {
+  --face: var(--tl-accent);
+  transition: none;
+  z-index: 2;
+}
+.kb-key[data-pressed] .kb-legend {
   color: var(--tl-accent-fg);
+}
+.kb-key[data-pressed="miss"] {
+  --face: var(--tl-error);
+}
+.kb-key[data-pressed="miss"] .kb-legend {
+  color: white;
 }
 
 /*

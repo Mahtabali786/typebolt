@@ -60,6 +60,7 @@ interface ResolvedConfig {
   mode: EngineMode;
   durationMs: number;
   stopOnError: boolean;
+  correctWords: boolean;
   allowBackspace: boolean;
   allowReturnToPreviousWord: boolean;
   allowPause: boolean;
@@ -100,6 +101,35 @@ function hasPendingLast(word: WordState): boolean {
     isPartialGrapheme(typed, target)
   );
 }
+
+/** One key press standing in the text, with the time it took. */
+interface Press {
+  /** The character that was due. */
+  key: string;
+  wrong: boolean;
+  ms: number;
+  /** First letter of its word: naturally slower than the letters after it. */
+  first: boolean;
+  /** Typed right after a correction, and the mistake that was being corrected. */
+  correction: { key: string | null } | null;
+}
+
+/** A right press over this many usual presses is slow; the time over a usual one is lost. */
+const SLOW_PRESS = 1.5;
+/** One long stop says little about a key: a slow press counts as at most this many usual ones. */
+const SLOW_CAP = 3;
+/** Fewer presses than this don't show what is usual. */
+const MIN_USUAL = 8;
+
+function median(values: readonly number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)] ?? 0;
+}
+
+/** A press that took more than this many times the test's median press is a hesitation. */
+const HESITATION = 2;
+/** Presses count as at most this many medians when measuring how even a key is. */
+const PRESS_CAP = 3;
 
 function addStat(
   stats: Map<string, KeyStat>,
@@ -153,6 +183,17 @@ export class TypingEngine {
   private readonly progress: ProgressPoint[] = [];
   private readonly keyStats = new Map<string, KeyStat>();
   private readonly bigramStats = new Map<string, KeyStat>();
+  /** The time before each counted key press, in order (for hesitations and evenness). */
+  private readonly pressTimes: { key: string; ms: number }[] = [];
+  /** When the last correction happened: the next key is timed from there. */
+  private lastCorrection = 0;
+  /** The presses standing in each word, its separator included (deleting takes them out). */
+  private readonly presses: Press[][] = [];
+  /** Time lost to each key's mistakes, and how often it was the key due at a wrong press. */
+  private readonly wrongMs = new Map<string, number>();
+  private readonly wrongPresses = new Map<string, number>();
+  /** Set while correcting: the mistake the deletes in a row are for (null: none found). */
+  private correcting: { key: string | null } | null = null;
   /** Expected character of the previous keystroke within the current word (for bigrams). */
   private previousExpected: string | null = null;
   private readonly log: EngineEvent[] = [];
@@ -169,6 +210,8 @@ export class TypingEngine {
       mode: config.mode,
       durationMs: config.durationMs ?? 0,
       stopOnError: config.stopOnError ?? false,
+      // Without backspace a wrong word could never be fixed: the rule needs it.
+      correctWords: (config.correctWords ?? false) && (config.allowBackspace ?? true),
       allowBackspace: config.allowBackspace ?? true,
       allowReturnToPreviousWord: config.allowReturnToPreviousWord ?? true,
       allowPause: config.allowPause ?? false,
@@ -295,19 +338,55 @@ export class TypingEngine {
       });
       if (word.committed) {
         missedChars += Math.max(0, word.target.length - word.typedChars.length);
-        // The separator after the word: correct if it was the expected one (space or Enter).
+        // The separator after the word (space or Enter) is a correct character only when the
+        // word before it was typed exactly: otherwise a run of junk words with spaces between
+        // them would still earn speed from the spaces alone. A wrong key there is an error.
         if (index < lastIndex) {
-          if (word.typedSeparator === word.separator) correctChars++;
-          else incorrectChars++;
+          if (word.typedSeparator !== word.separator) incorrectChars++;
+          else if (isWordCorrect(word)) correctChars++;
         }
       }
     }
     return { correctChars, incorrectChars, extraChars, missedChars };
   }
 
+  /**
+   * The characters speed is scored from, as in common typing tests: every word typed exactly
+   * right with the separator after it, plus the word being typed while it has no mistake yet
+   * (all of it once the test ends on it). Right letters inside a wrong word earn nothing, so
+   * mashing keys, or a typo in every word, can't score speed from letters right by chance.
+   */
+  private speedChars(): number {
+    let chars = 0;
+    const lastIndex = this.words.length - 1;
+    for (let index = 0; index <= this.current; index++) {
+      const word = this.words[index];
+      if (!word) continue;
+      if (word.committed) {
+        if (!isWordCorrect(word)) continue;
+        chars += word.target.length;
+        if (index < lastIndex && word.typedSeparator === word.separator) chars++;
+        continue;
+      }
+      // The word being typed: its letters so far, unless one of them is wrong. A letter still
+      // awaiting its diacritic isn't counted yet.
+      const pendingIndex = hasPendingLast(word) ? word.typedChars.length - 1 : -1;
+      let prefix = 0;
+      for (let position = 0; position < word.typedChars.length; position++) {
+        if (position === pendingIndex) break;
+        if (word.typedChars[position] !== word.target[position]) {
+          prefix = 0;
+          break;
+        }
+        prefix++;
+      }
+      chars += prefix;
+    }
+    return chars;
+  }
+
   snapshot(now: number): EngineSnapshot {
     const elapsedMs = this.elapsedMs(now);
-    const counts = this.counts();
     const correctKeystrokes = this.correctKeystrokes;
     let committed = 0;
     for (const word of this.words) if (word.committed) committed++;
@@ -325,7 +404,7 @@ export class TypingEngine {
             ? Math.min(1, elapsedMs / this.config.durationMs)
             : committed / this.words.length,
       live: {
-        wpm: netWpm(counts.correctChars, elapsedMs),
+        wpm: netWpm(this.speedChars(), elapsedMs),
         rawWpm: rawWpm(this.keystrokes.length, elapsedMs),
         accuracy: accuracy(correctKeystrokes, this.keystrokes.length),
         errors: this.keystrokes.length - correctKeystrokes,
@@ -345,6 +424,7 @@ export class TypingEngine {
     }
     const durationMs = this.finalDurationMs;
     const counts = this.counts();
+    const speedChars = this.speedChars();
     const keystrokes = this.keystrokes.length;
     const correctKeystrokes = this.keystrokes.filter((stroke) => stroke.correct).length;
     const history = this.buildHistory(durationMs);
@@ -357,9 +437,9 @@ export class TypingEngine {
       correctKeystrokes,
       errors: keystrokes - correctKeystrokes,
       backspaces: this.backspaces,
-      wpm: netWpm(counts.correctChars, durationMs),
+      wpm: netWpm(speedChars, durationMs),
       rawWpm: rawWpm(keystrokes, durationMs),
-      cpm: charactersPerMinute(counts.correctChars, durationMs),
+      cpm: charactersPerMinute(speedChars, durationMs),
       rawCpm: charactersPerMinute(keystrokes, durationMs),
       accuracy: accuracy(correctKeystrokes, keystrokes),
       consistency: consistency(history.map((sample) => sample.raw)),
@@ -369,10 +449,104 @@ export class TypingEngine {
           isWordCorrect(word),
       ).length,
       history,
-      keyStats: copyStats(this.keyStats),
+      keyStats: this.finalKeyStats(),
       bigramStats: copyStats(this.bigramStats),
       mistakes: this.wordMistakes(),
     };
+  }
+
+  /** Per-key statistics with what only the whole test can tell: skips, pauses, evenness. */
+  private finalKeyStats(): Record<string, KeyStat> {
+    const stats = copyStats(this.keyStats);
+    for (const word of this.words) {
+      if (!word.committed) continue;
+      // The first skipped character already counts as a wrong press (the space typed there).
+      for (const char of word.target.slice(word.typedChars.length + 1)) {
+        const stat = stats[char];
+        if (stat) stat.missed = (stat.missed ?? 0) + 1;
+      }
+    }
+    const sorted = this.pressTimes.map((press) => press.ms).sort((a, b) => a - b);
+    const typical = sorted[Math.floor(sorted.length / 2)] ?? 0;
+    this.addCosts(stats);
+    if (typical <= 0) return stats;
+    for (const { key, ms } of this.pressTimes) {
+      const stat = stats[key];
+      if (!stat) continue;
+      // One long stop would drown every other press in the evenness figure: capped.
+      const capped = Math.min(ms, typical * PRESS_CAP);
+      stat.timed = (stat.timed ?? 0) + 1;
+      stat.cappedMs = (stat.cappedMs ?? 0) + capped;
+      stat.cappedSquaredMs = (stat.cappedSquaredMs ?? 0) + capped * capped;
+      if (ms > typical * HESITATION) stat.hesitations = (stat.hesitations ?? 0) + 1;
+    }
+    return stats;
+  }
+
+  /**
+   * What each key cost. Every moment of the test is counted at most once: a press that was
+   * deleted, the deletes themselves and a wrong press belong to the mistake; of the right
+   * presses that stayed, only the time over a usual press counts as slow.
+   */
+  private addCosts(stats: Record<string, KeyStat>): void {
+    const standing = this.presses.flat();
+    const usualPresses = standing.filter(
+      (press) => !press.wrong && press.correction === null && press.ms > 0,
+    );
+    const all = usualPresses.map((press) => press.ms);
+    const usual = (first: boolean) => {
+      const own = usualPresses.filter((press) => press.first === first).map((press) => press.ms);
+      return median(own.length >= MIN_USUAL ? own : all);
+    };
+    const typical = all.length >= MIN_USUAL ? { first: usual(true), later: usual(false) } : null;
+
+    const wrongMs = new Map(this.wrongMs);
+    const slow = new Map<string, { presses: number; ms: number }>();
+    const lose = (key: string | null | undefined, ms: number) => {
+      if (key) wrongMs.set(key, (wrongMs.get(key) ?? 0) + ms);
+    };
+    for (const press of standing) {
+      // In a word left wrong the press still typed a character: its loss is `lostChars`.
+      if (press.wrong || !typical) continue;
+      const expected = press.first ? typical.first : typical.later;
+      if (press.ms <= expected * SLOW_PRESS) continue;
+      const over = Math.min(press.ms, expected * SLOW_CAP) - expected;
+      if (press.correction) {
+        lose(press.correction.key, over); // finding the place again, not a slow key
+        continue;
+      }
+      const total = slow.get(press.key) ?? { presses: 0, ms: 0 };
+      slow.set(press.key, { presses: total.presses + 1, ms: total.ms + over });
+    }
+
+    const lostChars = new Map<string, number>();
+    this.words.forEach((word, index) => {
+      if (index > this.current || isWordCorrect(word)) return;
+      // The first mistake in the word is the one it was lost to.
+      const key = this.mistakeIn(index);
+      if (key === null) return;
+      const typed = Math.min(word.typedChars.length, word.target.length);
+      const separator =
+        word.committed && index < this.words.length - 1 && word.typedSeparator === word.separator;
+      lostChars.set(key, (lostChars.get(key) ?? 0) + typed + (separator ? 1 : 0));
+    });
+
+    for (const [key, stat] of Object.entries(stats)) {
+      const slowKey = slow.get(key);
+      stat.slow = slowKey?.presses ?? 0;
+      if (slowKey) stat.slowMs = Math.round(slowKey.ms);
+      const wrong = this.wrongPresses.get(key);
+      if (wrong) stat.wrong = wrong;
+      const lost = Math.round(wrongMs.get(key) ?? 0);
+      if (lost > 0) stat.wrongMs = lost;
+      const chars = lostChars.get(key);
+      if (chars) stat.lostChars = chars;
+    }
+  }
+
+  /** The key due at the first wrong press standing in a word. */
+  private mistakeIn(word: number): string | null {
+    return this.presses[word]?.find((press) => press.wrong)?.key ?? null;
   }
 
   /** Words left wrong: committed (or finished) and not entirely correct. In typing order. */
@@ -470,14 +644,20 @@ export class TypingEngine {
       const complete = word.typedChars.length >= word.target.length && !hasPendingLast(word);
       // Space and Enter both end a word, but only the expected one is a correct keystroke
       // (Enter at a line end in code, space elsewhere). Any separator ends the last word.
+      // Ending a word that has a mistake in it is a mistake too, as in common typing tests:
+      // otherwise a test typed entirely wrong would still score accuracy from its spaces.
       const rightSeparator = isLastWord || unit === word.separator;
-      const correct = complete && rightSeparator;
-      this.recordKeystroke(
-        at,
-        correct,
-        complete ? word.separator : word.target[word.typedChars.length],
-      );
-      if (!correct && this.config.stopOnError) return;
+      const correct = isWordCorrect(word) && rightSeparator;
+      const due = complete ? word.separator : word.target[word.typedChars.length];
+      // The mistake is on the key that was due, never on space for a slip earlier in the word.
+      const extra = word.typedChars.length > word.target.length;
+      const ms = this.recordKeystroke(at, correct, due, complete && rightSeparator && !extra);
+      const wrong = !complete || !rightSeparator;
+      // A wrong word has to be fixed first (the last one too: any separator would end it).
+      const refused =
+        (!correct && this.config.stopOnError) || (this.config.correctWords && !isWordCorrect(word));
+      this.recordPress(due ?? word.separator, wrong, ms, false, refused);
+      if (refused) return;
       word.committed = true;
       word.typedSeparator = unit;
       if (isLastWord) this.finish(at);
@@ -500,12 +680,17 @@ export class TypingEngine {
       expected !== undefined &&
       (produced === expected || isPartialGrapheme(produced, expected));
 
-    this.recordKeystroke(at, correct, expected);
-    if (!correct && this.config.stopOnError) return;
+    const ms = this.recordKeystroke(at, correct, expected);
+    const refused = !correct && this.config.stopOnError;
+    // A letter too many was typed where the separator was due.
+    this.recordPress(expected ?? word.separator, !correct, ms, position === 0, refused);
+    if (refused) return;
 
     word.typed = candidate;
     word.typedChars = after;
-    if (isLastWord && after.length >= word.target.length && !hasPendingLast(word)) this.finish(at);
+    if (isLastWord && after.length >= word.target.length && !hasPendingLast(word)) {
+      if (!this.config.correctWords || isWordCorrect(word)) this.finish(at);
+    }
   }
 
   private canReturnToPreviousWord(): boolean {
@@ -522,10 +707,13 @@ export class TypingEngine {
 
     const word = this.words[this.current];
     if (!word) return reject("nothing-to-delete");
+    const ms = this.sinceLastAction(at);
 
     if (word.typed.length > 0) {
+      const mistake = this.mistakeIn(this.current);
       word.typed = wholeWord ? "" : deleteLastUnit(word.typed);
       word.typedChars = graphemes(word.typed);
+      this.takeBack(this.current, wholeWord, mistake, ms);
     } else if (this.canReturnToPreviousWord()) {
       this.current--;
       const previous = this.words[this.current];
@@ -537,28 +725,85 @@ export class TypingEngine {
           previous.typedChars = [];
         }
       }
+      this.takeBack(this.current, wholeWord, this.mistakeIn(this.current), ms);
     } else {
       return reject("nothing-to-delete");
     }
 
     this.backspaces++;
+    this.lastCorrection = this.activeElapsed(at);
     this.previousExpected = null; // a correction breaks the letter-pair sequence
     this.log.push({ type: wholeWord ? "deleteWordBackward" : "deleteBackward", at });
     this.recordProgress(at);
     return { accepted: true, finished: false };
   }
 
-  private recordKeystroke(at: number, correct: boolean, expected: string | undefined): void {
+  /** Active time since the last key or correction (none before the first key). */
+  private sinceLastAction(at: number): number {
+    const previous = this.keystrokes.at(-1);
+    // Since the last key pressed, a correction included: backspacing isn't this key's time.
+    return previous ? this.activeElapsed(at) - Math.max(previous.t, this.lastCorrection) : 0;
+  }
+
+  /** Notes a press for the cost of each key. A refused one (stop on error) is lost at once. */
+  private recordPress(
+    key: string,
+    wrong: boolean,
+    ms: number,
+    first: boolean,
+    refused: boolean,
+  ): void {
+    if (wrong) this.wrongPresses.set(key, (this.wrongPresses.get(key) ?? 0) + 1);
+    const correction = this.correcting;
+    this.correcting = null;
+    if (refused) {
+      this.loseTime(this.mistakeIn(this.current) ?? key, ms);
+      return;
+    }
+    (this.presses[this.current] ??= []).push({ key, wrong, ms, first, correction });
+  }
+
+  /**
+   * Takes deleted presses out of a word: their time and the delete's went to the mistake
+   * being corrected. Deletes in a row are one correction, so going back further than the
+   * mistake still counts to it; deleting with nothing wrong counts to no key.
+   */
+  private takeBack(word: number, all: boolean, mistake: string | null, ms: number): void {
+    const presses = this.presses[word] ?? [];
+    const removed = all ? presses.splice(0) : presses.splice(-1);
+    const key = mistake ?? this.correcting?.key ?? null;
+    this.correcting = { key };
+    this.loseTime(
+      key,
+      removed.reduce((sum, press) => sum + press.ms, ms),
+    );
+  }
+
+  private loseTime(key: string | null, ms: number): void {
+    if (key !== null) this.wrongMs.set(key, (this.wrongMs.get(key) ?? 0) + ms);
+  }
+
+  /**
+   * Counts one keystroke and returns the time it took. `keyCorrect`: whether the key due was
+   * pressed, where that differs from the keystroke being right (ending a wrong word).
+   */
+  private recordKeystroke(
+    at: number,
+    correct: boolean,
+    expected: string | undefined,
+    keyCorrect = correct,
+  ): number {
     const t = this.activeElapsed(at);
+    const latency = this.sinceLastAction(at);
     const previous = this.keystrokes.at(-1);
     this.keystrokes.push({ t, correct });
     if (correct) this.correctKeystrokes++;
-    const latency = previous ? t - previous.t : 0;
     if (expected === undefined) {
       this.previousExpected = null; // extra characters have no expected key
-      return;
+      return latency;
     }
-    addStat(this.keyStats, expected, correct, previous ? latency : 0);
+    addStat(this.keyStats, expected, keyCorrect, latency);
+    if (previous) this.pressTimes.push({ key: expected, ms: latency });
 
     // Letter pairs within a word: the previous expected character followed by this one.
     const isSeparator = SEPARATORS.has(expected);
@@ -566,12 +811,13 @@ export class TypingEngine {
       addStat(this.bigramStats, this.previousExpected + expected, correct, latency);
     }
     this.previousExpected = isSeparator ? null : expected;
+    return latency;
   }
 
   private recordProgress(at: number): void {
     this.progress.push({
       t: this.finalDurationMs ?? this.activeElapsed(at),
-      correctChars: this.counts().correctChars,
+      correctChars: this.speedChars(),
     });
   }
 

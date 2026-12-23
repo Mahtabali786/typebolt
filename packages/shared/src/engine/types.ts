@@ -11,6 +11,12 @@ export interface EngineConfig {
   durationMs?: number;
   /** Incorrect inserts are counted but not applied; the cursor waits. Default false. */
   stopOnError?: boolean;
+  /**
+   * Every word must be typed right to move on (races): a separator after a wrong word is a
+   * mistake that doesn't advance, and the last word ends the test only once it is right.
+   * Default false.
+   */
+  correctWords?: boolean;
   /** False for the no-backspace challenge. Default true. */
   allowBackspace?: boolean;
   /** Backspace at a word start may re-enter the previous word if it is incorrect. Default true. */
@@ -130,6 +136,32 @@ export interface KeyStat {
   presses: number;
   errors: number;
   totalLatencyMs: number;
+  /*
+   * Final results only (a running test can't know them); absent when zero, and from
+   * results saved before they were measured.
+   */
+  /** Times the character was skipped: its word was finished without it. */
+  missed?: number | undefined;
+  /** Presses that took over twice the test's median press. */
+  hesitations?: number | undefined;
+  /** Presses with a time, their sum and sum of squares (each capped at 3 medians). */
+  timed?: number | undefined;
+  cappedMs?: number | undefined;
+  cappedSquaredMs?: number | undefined;
+  /*
+   * What the key cost (docs/TYPING_ENGINE.md §7.1). `slow` is on every key of a measured
+   * result, even at zero, so older results can be told apart; the rest only when not zero.
+   */
+  /** Right presses that took unusually long. */
+  slow?: number | undefined;
+  /** Wrong presses where this key was due, an extra letter before a space included. */
+  wrong?: number | undefined;
+  /** Time over a usual press, in the slow presses. */
+  slowMs?: number | undefined;
+  /** Time lost to this key's mistakes: wrong presses, corrections and what they deleted. */
+  wrongMs?: number | undefined;
+  /** Characters typed that earned no speed, in words left wrong because of this key. */
+  lostChars?: number | undefined;
 }
 
 export interface TypingResult extends CharacterCounts, KeystrokeCounts {

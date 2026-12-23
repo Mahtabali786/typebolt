@@ -83,6 +83,7 @@ function tracker(player: Player): {
   count: number;
   stats(): LiveStats;
   typedChars(): number;
+  correctChars(): number;
 } | null {
   return player.live ?? player.pace;
 }
@@ -106,6 +107,8 @@ export class RaceRoom {
   quickJoin = false;
   /** A race against ghosts (RoomState.practice): nobody else can join. */
   practice = false;
+  /** A ghost race against a chosen player: their username (for "race again"). */
+  ghostOf: string | null = null;
   /** A tournament match: which tournament and round (shown instead of "Ranked race"). */
   tournament: { slug: string; name: string; round: number } | null = null;
   hostId: string;
@@ -335,7 +338,8 @@ export class RaceRoom {
   }
 
   /**
-   * Records each racer's typed characters for every second up to `now` (the speed chart).
+   * Records each racer's characters typed right for every second up to `now` (the speed
+   * chart): wrong words mashed at speed don't draw a fast line.
    * Racers who completed the text stop at the second they finished.
    */
   sampleTraces(now: number): void {
@@ -345,8 +349,8 @@ export class RaceRoom {
       const live = tracker(player);
       if (!live || player.left) continue;
       const done = live.stats().finished && player.trace.length > 0;
-      if (done && player.trace.at(-1) === live.typedChars()) continue;
-      const chars = live.typedChars();
+      if (done && player.trace.at(-1) === live.correctChars()) continue;
+      const chars = live.correctChars();
       while (player.trace.length <= second) player.trace.push(chars);
     }
   }
@@ -389,6 +393,7 @@ export class RaceRoom {
     return stats.map(({ player, stats: live }) => ({
       username: player.username,
       progress: live?.progress ?? 0,
+      typed: live?.typed ?? 0,
       wpm: live?.wpm ?? 0,
       accuracy: live?.accuracy ?? 100,
       finished: live?.finished ?? false,
@@ -400,13 +405,15 @@ export class RaceRoom {
   /**
    * While racing: the places of those already through, so a finisher sees where they stand
    * at once (later finishers may still move them down). Racers without a result stay
-   * unplaced; the final standings replace this when the race ends.
+   * unplaced, and so does a run that didn't count as finishing: anyone still racing can
+   * still pass it, so it can't hold a place (let alone 1st) yet. The final standings
+   * replace this when the race ends.
    */
   private provisionalStandings(): RaceStanding[] {
     if (this.state !== "IN_PROGRESS") return [];
     return rankRace(
       [...this.players.values()]
-        .filter((player) => player.result !== null && !player.left)
+        .filter((player) => player.result?.completed === true && !player.left)
         .map((player) => ({
           key: player.userId,
           result: player.result,
@@ -442,6 +449,7 @@ export class RaceRoom {
           ready: player.ready,
           connected: player.virtual !== null || player.sockets.size > 0,
           progress: current?.progress ?? 0,
+          typed: current?.typed ?? 0,
           wpm: current?.wpm ?? 0,
           accuracy: current?.accuracy ?? 100,
           finished: current?.finished ?? false,
@@ -489,6 +497,7 @@ export class RaceRoom {
       reason: this.reason,
       nextCode: this.nextCode,
       preview: this.visibility === "MATCH" ? null : (this.pendingText?.setup.customText ?? null),
+      text: this.text?.setup.customText ?? null,
       // Named once the race is over: a quote's source is part of the reveal.
       source: isFinalState(this.state) ? (this.text?.source ?? null) : null,
     };

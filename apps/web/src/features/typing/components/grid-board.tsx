@@ -6,6 +6,7 @@ import { cx } from "@/lib/cx";
 
 import { KeyPress } from "./key-press";
 import {
+  FINGER_TINT,
   fingerAt,
   FINGERS,
   fingerName,
@@ -27,22 +28,6 @@ export function keyPressOf(display: Pick<TypingDisplay, "handAnimation">, moving
 }
 
 const FINGER_LABEL = ["pinky", "ring", "middle", "index", "index", "middle", "ring", "pinky"];
-
-/**
- * Soft tints per finger (finger colours option), the same on every theme: dark labels on
- * pastel keys, mixed into the theme's surface so they sit well on dark themes too.
- */
-export const FINGER_TINT: Record<Finger, string> = {
-  "left-pinky": "#f4c0d1",
-  "left-ring": "#f5c4b3",
-  "left-middle": "#fac775",
-  "left-index": "#c0dd97",
-  "right-index": "#9fe1cb",
-  "right-middle": "#b5d4f4",
-  "right-ring": "#cecbf6",
-  "right-pinky": "#f4c0d1",
-  thumb: "#d3d1c7",
-};
 
 function fingerStyle(finger: Finger): CSSProperties {
   return {
@@ -153,8 +138,13 @@ export interface GridBoardProps {
   /** Per-character statistics (heat mode). */
   keyStats?: Record<string, KeyStat> | undefined;
   numpad?: boolean;
-  /** Tint each key by the finger that presses it. */
+  /** Colour the finger guide under the keyboard by finger. */
   fingerColors?: boolean;
+  /**
+   * Tint the keys themselves by finger (the Academy's teaching keyboard). Off: every key is
+   * the theme's one key colour, so the next and the pressed key stand out.
+   */
+  tintKeys?: boolean;
   /** Lift the next key (null or absent: no animation). */
   motion?: BoardMotion | null;
   /** The on-screen keys go down with the real ones. */
@@ -184,6 +174,7 @@ export const GridBoard = memo(function GridBoard({
   keyStats,
   numpad = false,
   fingerColors = false,
+  tintKeys = false,
   motion = null,
   keyPress = false,
   onKeySelect,
@@ -216,7 +207,7 @@ export const GridBoard = memo(function GridBoard({
       if (key) key.dataset.target = "";
     }
     // Also when the keys are drawn anew (another layout, mode or colouring).
-  }, [targetIds, layout, mode, numpad, fingerColors]);
+  }, [targetIds, layout, mode, numpad, tintKeys]);
 
   // The next key rises a touch; the one before settles back.
   useLayoutEffect(() => {
@@ -250,8 +241,9 @@ export const GridBoard = memo(function GridBoard({
   if (numpad) return <NumpadBoard mode={mode} nextChar={nextChar ?? null} className={className} />;
 
   const heat = mode === "HEAT" && keyStats ? heatByKey(keyStats, layout) : null;
-  const pressing = keyPress && mode !== "HEAT";
-  const tintable = fingerColors && mode !== "HEAT";
+  // The pressed key always lights up; it goes down too with key motion on.
+  const pressing = mode !== "HEAT";
+  const tintable = tintKeys && mode !== "HEAT";
 
   return (
     <div
@@ -288,7 +280,7 @@ export const GridBoard = memo(function GridBoard({
         }
       >
         <KeyPlate layout={layout} heat={heat} tintable={tintable} />
-        {pressing && <KeyPress board={board} layout={layout} />}
+        {pressing && <KeyPress board={board} layout={layout} move={keyPress} />}
       </div>
 
       {heat && <HeatLegend />}

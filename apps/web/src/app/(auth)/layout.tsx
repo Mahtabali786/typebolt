@@ -70,10 +70,11 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
           className="absolute -translate-x-1/2 -translate-y-1/2"
           style={{ left: CENTRE_X, top: CENTRE }}
         >
-          <div className="flex -rotate-45 flex-col items-start gap-[clamp(1rem,1.6vw,1.6rem)] select-none">
+          <div className="flex -rotate-45 flex-col items-center gap-[clamp(1rem,1.6vw,1.6rem)] select-none">
             <BrandLockup className="text-[clamp(3.5rem,7vw,7.5rem)] leading-none drop-shadow-sm" />
-            {/* A quote being typed, set along the same diagonal under the wordmark. */}
-            <TypingQuote className="ms-[0.4em] text-[clamp(0.85rem,1.2vw,1.15rem)] tracking-wide whitespace-nowrap" />
+            {/* A quote being typed, centred under the wordmark on the same diagonal. Aligned
+                to the lockup's start it ran down-left past the bolt into the caption below. */}
+            <TypingQuote className="text-[clamp(0.85rem,1.2vw,1.15rem)] tracking-wide whitespace-nowrap" />
           </div>
         </div>
 

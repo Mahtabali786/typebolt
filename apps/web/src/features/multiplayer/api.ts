@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  raceGhostSchema,
   raceSeasonSchema,
   raceUnlockStatsSchema,
   onlinePlayersSchema,
@@ -9,6 +10,7 @@ import {
   raceLiveStatsSchema,
   racesPlayedSchema,
   raceResultSchema,
+  type LanguageCode,
 } from "@typinglab/shared";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { z } from "zod";
@@ -64,6 +66,16 @@ export function useRaceSeason() {
   return useQuery({
     queryKey: ["races", "season"],
     queryFn: ({ signal }) => apiRequest("/races/season", raceSeasonSchema.nullable(), { signal }),
+    staleTime: 60_000,
+  });
+}
+
+/** Players whose best run can be raced: friends first, then the fastest. */
+export function useRaceGhosts(language: LanguageCode) {
+  return useQuery({
+    queryKey: ["races", "ghosts", language],
+    queryFn: ({ signal }) =>
+      apiRequest("/races/ghosts", z.array(raceGhostSchema), { query: { language }, signal }),
     staleTime: 60_000,
   });
 }

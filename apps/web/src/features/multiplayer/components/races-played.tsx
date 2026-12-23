@@ -34,7 +34,10 @@ export function RacesPlayed() {
         <span className="text-xs text-fg-muted">Finished races · today counts so far</span>
       </div>
       {played.isPending ? (
-        <Spinner />
+        // The table's head, its total and one language.
+        <div className="min-h-[7rem]">
+          <Spinner />
+        </div>
       ) : played.error ? (
         <p className="text-sm text-fg-muted">The race counts aren&apos;t available right now.</p>
       ) : (

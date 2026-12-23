@@ -2,7 +2,11 @@ import type { ExerciseType } from "../constants/enums.js";
 
 /** Personalised practice modes. Each one is a drill generator (practice/drills.ts). */
 export const PRACTICE_MODES = [
+  "single-key",
+  "key-combinations",
   "weak-keys",
+  "sentences",
+  "mixed-keys",
   "difficult-words",
   "punctuation",
   "numbers",
@@ -15,6 +19,9 @@ export const PRACTICE_MODES = [
 ] as const;
 export type PracticeMode = (typeof PRACTICE_MODES)[number];
 
+/** Drills made of repeated keys rather than words: their speed says nothing about typing. */
+export const REPEATED_KEY_MODES: readonly PracticeMode[] = ["single-key", "key-combinations"];
+
 /** Drill difficulty: 1 (gentle) to 5 (demanding). Adjusted from recent verdicts. */
 export const PRACTICE_LEVELS = { min: 1, max: 5 } as const;
 
@@ -26,6 +33,26 @@ export interface PracticeModeInfo {
 }
 
 export const PRACTICE_MODE_INFO: Record<PracticeMode, PracticeModeInfo> = {
+  "single-key": {
+    title: "Single key",
+    description: "One key at a time, repeated and mixed with its neighbours.",
+    exerciseType: "KEY_DRILL",
+  },
+  "key-combinations": {
+    title: "Key combinations",
+    description: "Your weak keys with the letters they most often sit next to.",
+    exerciseType: "COORDINATION",
+  },
+  sentences: {
+    title: "Sentences",
+    description: "Whole sentences that use your weak keys naturally.",
+    exerciseType: "PASSAGE",
+  },
+  "mixed-keys": {
+    title: "Mixed keys",
+    description: "Words that join several weak keys, for an even flow between them.",
+    exerciseType: "WEAK_KEYS",
+  },
   "weak-keys": {
     title: "Weak keys",
     description: "Words packed with the keys you miss or reach for slowest.",

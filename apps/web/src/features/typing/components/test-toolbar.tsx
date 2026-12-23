@@ -22,6 +22,10 @@ import { memo, useState, type ReactNode } from "react";
 
 import { Select } from "@/components/ui/select";
 import { cx } from "@/lib/cx";
+import { clock } from "@/lib/clock";
+
+import { useLessons } from "../hooks/use-lessons";
+import { lessonOf, lessonsFor } from "../lib/lessons";
 
 const MODE_LABEL: Record<TestSetup["mode"], string> = {
   time: "Time",
@@ -43,10 +47,16 @@ const CHALLENGE_LABEL: Record<Challenge, string> = {
   memory: "Memory",
   reverse: "Reverse",
 };
+const LANGUAGE_OPTIONS = Object.values(LANGUAGES).map((language) => ({
+  value: language.code,
+  label:
+    language.nativeName === language.name
+      ? language.name
+      : `${language.name} · ${language.nativeName}`,
+}));
 const CODE_LABEL = { typescript: "TypeScript", python: "Python", go: "Go" } as const;
 
-const formatSeconds = (seconds: number) =>
-  seconds < 60 ? String(seconds) : `${String(seconds / 60)}m`;
+const formatSeconds = (seconds: number) => (seconds < 60 ? String(seconds) : clock(seconds));
 
 /** A segmented group of toggle buttons; disabled options explain why on hover/focus. */
 function Group({ label, children }: { label: string; children: ReactNode }) {
@@ -155,10 +165,22 @@ export const TestToolbar = memo(function TestToolbar({
   onChange,
   trailing,
 }: TestToolbarProps) {
+  useLessons();
   const [customLength, setCustomLength] = useState(false);
+  // The language menu starts with the chosen language and gets the rest when someone reaches
+  // for it: a browser measures every option of a closed menu, and all the names at once would
+  // download four more alphabets on every visit.
+  const [allLanguages, setAllLanguages] = useState(false);
+  const showAllLanguages = () => {
+    setAllLanguages(true);
+  };
   const generated = setup.mode === "time" || setup.mode === "words";
   const isPresetTime = (TIME_OPTIONS_SECONDS as readonly number[]).includes(setup.seconds);
   const isPresetCount = (WORD_COUNT_OPTIONS as readonly number[]).includes(setup.wordCount);
+  // A lesson is a custom text from the list: picking one switches to it.
+  const lesson = setup.mode === "custom" ? lessonOf(setup.customText) : undefined;
+  // The lessons menu lists the chosen language's lessons.
+  const lessons = lessonsFor(lesson?.language ?? setup.language);
 
   return (
     <div className="flex flex-col items-center gap-2 short:gap-1.5">
@@ -167,9 +189,12 @@ export const TestToolbar = memo(function TestToolbar({
           {TEST_SETUP_MODES.map((mode) => (
             <Option
               key={mode}
-              selected={setup.mode === mode}
+              // A lesson is played as a custom text, but it isn't "Custom": that's your own.
+              selected={setup.mode === mode && !(mode === "custom" && lesson)}
               onClick={() => {
-                onChange({ mode });
+                // From a lesson, "Custom" opens your own text (the lesson's isn't yours to edit).
+                if (mode === "custom" && lesson) onChange({ mode, customText: "" });
+                else onChange({ mode });
               }}
             >
               {MODE_LABEL[mode]}
@@ -257,15 +282,25 @@ export const TestToolbar = memo(function TestToolbar({
           </Group>
         )}
 
-        {generated && (
+        {setup.mode !== "code" && (
           <Group label="Modifiers">
-            {(["punctuation", "numbers", "capitalization"] as const).map((flag) => (
+            {(generated
+              ? (["punctuation", "numbers", "capitalization", "lowercase"] as const)
+              : (["lowercase"] as const)
+            ).map((flag) => (
               <Option
                 key={flag}
                 selected={setup[flag]}
                 disabledReason={unavailableReason(setup, flag)}
                 onClick={() => {
-                  onChange({ [flag]: !setup[flag] });
+                  // Capitals and lowercase are opposites: turning one on turns the other off.
+                  const opposite = { capitalization: "lowercase", lowercase: "capitalization" };
+                  onChange({
+                    [flag]: !setup[flag],
+                    ...(flag in opposite && {
+                      [opposite[flag as keyof typeof opposite]]: false,
+                    }),
+                  });
                 }}
               >
                 {flag === "capitalization"
@@ -321,23 +356,49 @@ export const TestToolbar = memo(function TestToolbar({
           }}
           className="h-8 rounded-full text-xs"
         />
-        {setup.mode !== "code" && setup.mode !== "custom" && setup.wordSet !== "numpad" && (
+        {((setup.mode !== "code" && setup.mode !== "custom" && setup.wordSet !== "numpad") ||
+          lesson) && (
           <Select
             aria-label="Language"
-            value={setup.language}
-            options={Object.values(LANGUAGES).map((language) => ({
-              value: language.code,
-              label:
-                language.nativeName === language.name
-                  ? language.name
-                  : `${language.name} · ${language.nativeName}`,
-            }))}
+            value={lesson?.language ?? setup.language}
+            options={
+              allLanguages
+                ? LANGUAGE_OPTIONS
+                : LANGUAGE_OPTIONS.filter(
+                    (option) => option.value === (lesson?.language ?? setup.language),
+                  )
+            }
+            onPointerEnter={showAllLanguages}
+            onPointerDown={showAllLanguages}
+            onFocus={showAllLanguages}
             onChange={(language) => {
-              onChange({ language });
+              // In a lesson, the same lesson (or the first) in the new language.
+              if (lesson) {
+                const others = lessonsFor(language);
+                const number = lessons.findIndex((item) => item.id === lesson.id);
+                const next = others[number] ?? others[0];
+                onChange(next ? { language, customText: next.text } : { language });
+              } else onChange({ language });
             }}
-            className="h-8 rounded-full text-xs"
+            // As wide as the longest name, so filling the menu moves nothing.
+            className="h-8 w-[213px] rounded-full text-xs"
           />
         )}
+        <Select
+          aria-label="Typing lessons"
+          value={lesson?.id ?? ""}
+          options={[
+            { value: "", label: "Typing lessons" },
+            ...lessons.map((item) => ({ value: item.id, label: item.title })),
+          ]}
+          onChange={(id) => {
+            const chosen = lessons.find((item) => item.id === id);
+            if (chosen) onChange({ mode: "custom", customText: chosen.text });
+            // Back to the menu's title from a lesson: the usual timed test.
+            else if (lesson) onChange({ mode: "time", customText: "" });
+          }}
+          className={cx("h-8 rounded-full text-xs", lesson && "border-accent text-accent")}
+        />
         {trailing}
       </div>
 
@@ -371,13 +432,13 @@ export const TestToolbar = memo(function TestToolbar({
             )}
             <span className="text-xs text-fg-subtle">
               {setup.mode === "time"
-                ? `${String(CUSTOM_DURATION_LIMITS_SECONDS.min)}–${String(CUSTOM_DURATION_LIMITS_SECONDS.max)} s`
+                ? `${String(CUSTOM_DURATION_LIMITS_SECONDS.min)} s – ${clock(CUSTOM_DURATION_LIMITS_SECONDS.max)}`
                 : `${String(WORD_COUNT_LIMITS.min)}–${String(WORD_COUNT_LIMITS.max)} words`}
             </span>
           </div>
         )}
 
-      {setup.mode === "custom" && (
+      {setup.mode === "custom" && !lesson && (
         <label className="flex w-full max-w-2xl flex-col gap-1 text-xs text-fg-muted">
           Your text
           <textarea

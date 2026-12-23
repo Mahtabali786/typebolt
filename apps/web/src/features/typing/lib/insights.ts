@@ -1,4 +1,4 @@
-import type { KeyStat } from "@typinglab/shared";
+import type { KeyStat, WpmImpact } from "@typinglab/shared";
 
 export interface WeakKey {
   key: string;
@@ -100,6 +100,18 @@ export function drillKeys(stats: Record<string, KeyStat>, limit = DRILL_KEYS_MAX
     });
   }
   return [...picked.values()];
+}
+
+/** The letters that cost the most speed in a test, for the drills (which use letters only). */
+export function costliestKeys(impact: WpmImpact, limit = DRILL_KEYS_MAX): DrillKey[] {
+  return impact.keys
+    .filter((key) => /^\p{L}$/u.test(key.key) && key.totalWpm >= 0.1)
+    .slice(0, limit)
+    .map((key) => ({
+      key: key.key,
+      reason: key.wrongWpm >= key.slowWpm ? "errors" : "slow",
+      detail: `−${key.totalWpm.toFixed(1)} wpm`,
+    }));
 }
 
 /** The practice page for a set of keys: `/practice?keys=fjk`. */

@@ -178,7 +178,7 @@ export function CreateContestDialog({
             })}
           </div>
           {visibility === "PUBLIC" && (
-            <p className="text-xs text-fg-subtle">
+            <p className="text-xs text-fg-muted">
               Public competitions run for a day. Private ones can run for 3 or 7 days.
             </p>
           )}
@@ -186,7 +186,7 @@ export function CreateContestDialog({
 
         <label className="flex flex-col gap-1 text-xs font-medium text-fg-muted">
           <span>
-            Name <span className="font-normal text-fg-subtle">(optional)</span>
+            Name <span className="font-normal text-fg-muted">(optional)</span>
           </span>
           <input
             value={name}

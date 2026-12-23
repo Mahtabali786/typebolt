@@ -1,5 +1,6 @@
 import type { Prisma } from "../../generated/prisma/client.js";
 import { prisma } from "../../services/database.js";
+import { NOT_IMPORTED } from "../tests/tests.repository.js";
 
 const settingsSelect = {
   defaultMode: true,
@@ -62,7 +63,7 @@ export const usersRepository = {
       FROM typing_attempts a
       JOIN typing_results r ON r.attempt_id = a.id
       WHERE a.user_id = ${userId}::uuid AND a.context = 'TEST'
-        AND a.status = 'COMPLETED' AND a.integrity_status = 'VERIFIED'`;
+        AND a.status = 'COMPLETED' AND a.integrity_status = 'VERIFIED' AND ${NOT_IMPORTED}`;
   },
 
   /** WPM of the latest verified, completed tests, newest first. */
@@ -72,7 +73,7 @@ export const usersRepository = {
       FROM typing_attempts a
       JOIN typing_results r ON r.attempt_id = a.id
       WHERE a.user_id = ${userId}::uuid AND a.context = 'TEST'
-        AND a.status = 'COMPLETED' AND a.integrity_status = 'VERIFIED'
+        AND a.status = 'COMPLETED' AND a.integrity_status = 'VERIFIED' AND ${NOT_IMPORTED}
       ORDER BY a.completed_at DESC
       LIMIT ${take}`;
     return rows.map((row) => row.wpm);

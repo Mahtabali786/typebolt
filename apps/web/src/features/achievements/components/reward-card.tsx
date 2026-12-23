@@ -71,7 +71,7 @@ export function RewardCard({
         className="text-[11px] font-bold tracking-wider uppercase"
         style={{ color: unlocked ? inkOf(tone) : undefined }}
       >
-        <span className={cx(!unlocked && "text-fg-subtle")}>{kindLine(item)}</span>
+        <span className={cx(!unlocked && "text-fg-muted")}>{kindLine(item)}</span>
       </span>
       <span className="mt-auto w-full">
         {unlocked ? (
@@ -92,7 +92,7 @@ export function RewardCard({
                 />
               </span>
             )}
-            <span className="line-clamp-2 text-[11px] leading-snug text-fg-subtle">
+            <span className="line-clamp-2 text-[11px] leading-snug text-fg-muted">
               {remaining(item)}
             </span>
           </span>

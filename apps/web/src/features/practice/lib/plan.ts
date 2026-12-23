@@ -1,6 +1,8 @@
 import {
   PRACTICE_MODE_INFO,
   type CoachAdvice,
+  type KeyPlan,
+  type LanguageCode,
   type PerformanceProfile,
   type PracticeMode,
   type PracticeProgress,
@@ -29,48 +31,29 @@ export function listKeys(keys: readonly string[]): string {
 
 export interface PlanStep extends DrillChoice {
   title: string;
-  description: string;
   minutes: number;
 }
 
+const step = (choice: DrillChoice & { minutes: number }): PlanStep => ({
+  ...choice,
+  title: PRACTICE_MODE_INFO[choice.mode].title,
+});
+
 /**
- * Today's drills, in order. With keys (from a result, the weak keys of recent tests, or
- * picked on the keyboard): a drill packed with those keys, then an accuracy pass on them.
- * Without: the profile's top recommendations.
+ * The next session's drills. With keys: the plan built from how they do. Without (no tests
+ * yet, or every key meets the benchmark): the profile's top recommendations.
  */
 export function planSteps(
-  keys: readonly string[],
+  plan: KeyPlan | null,
   profile: PerformanceProfile | undefined,
+  language?: LanguageCode,
 ): PlanStep[] {
-  if (keys.length > 0) {
-    const named = listKeys(keys);
-    return [
-      {
-        mode: "weak-keys",
-        keys,
-        title: `${keys.map((key) => key.toUpperCase()).join(", ")} drills`,
-        description: `Words packed with ${named}, mixed with common words.`,
-        minutes: 3,
-      },
-      {
-        mode: "accuracy",
-        keys,
-        title: "Mixed practice",
-        description: `Slower and steady: every key right, with extra ${named}.`,
-        minutes: 5,
-      },
-    ];
-  }
+  if (plan) return plan.steps.map((entry) => step({ ...entry, language }));
   const modes: PracticeMode[] = (profile?.recommendedModes ?? []).filter(
     (mode) => mode !== "daily",
   );
   const chosen: PracticeMode[] = modes.length > 0 ? modes.slice(0, 2) : ["accuracy", "speed"];
-  return chosen.map((mode, index) => ({
-    mode,
-    title: PRACTICE_MODE_INFO[mode].title,
-    description: PRACTICE_MODE_INFO[mode].description,
-    minutes: index === 0 ? 3 : 5,
-  }));
+  return chosen.map((mode) => step({ mode, minutes: 2, language }));
 }
 
 /** Share of a mode's drills that passed (0–1), and how many there were. */

@@ -5,43 +5,69 @@ export interface GlideBox {
   height: number;
 }
 
-/** How long the caret takes to reach a new character when typing slowly, in ms. */
-export const CARET_GLIDE_MS = 90;
-/** The shortest glide: still a slide, not a jump. */
-const MIN_GLIDE_MS = 28;
-/** Keys further apart than this are "slow": the full glide. */
-const RHYTHM_WINDOW_MS = 220;
-
-/**
- * The glide for a key that came `gap` ms after the last one: just under the gap, so the caret
- * reaches each letter before the next key lands and never trails fast typing.
- */
-export function glideFor(gap: number, longest = CARET_GLIDE_MS): number {
-  if (!Number.isFinite(gap) || gap >= RHYTHM_WINDOW_MS) return longest;
-  return Math.max(MIN_GLIDE_MS, Math.min(longest, gap * 0.75));
+/** A caret on its way: where it was and how fast it went at time `at` (ms), and its spring. */
+export interface GlideState {
+  at: number;
+  x: number;
+  /** Speed, px per ms. */
+  v: number;
+  target: number;
+  /** How firmly the spring pulls, per ms: higher arrives sooner. */
+  pull: number;
 }
 
 /**
- * Moves the caret to each new character in a straight line at an even speed, over a fixed
- * time, always starting from wherever it is: a CSS transition on its transform, retargeted
- * by each keystroke. When keys come faster than the glide, each new glide picks up from the
- * caret's current spot, so it slides along the line at the typing speed instead of stopping
- * and starting.
+ * Where a caret is at `time`: a critically damped spring, the quickest approach that never
+ * swings past its target.
+ */
+export function glideAt(state: GlideState, time: number): { x: number; v: number } {
+  const elapsed = Math.max(0, time - state.at);
+  const distance = state.x - state.target;
+  const slope = state.v + state.pull * distance;
+  const fade = Math.exp(-state.pull * elapsed);
+  const x = state.target + (distance + slope * elapsed) * fade;
+  // Slowing down for a softer spring could carry it a hair past the target: never show that.
+  if (distance !== 0 && (x - state.target) * distance < 0) return { x: state.target, v: 0 };
+  return { x, v: (slope - state.pull * (distance + slope * elapsed)) * fade };
+}
+
+/** The softest and firmest pull, per ms. */
+const PULL_MIN = 0.017;
+const PULL_MAX = 0.032;
+/** Pull × time between keys: low enough that the caret is still moving when the next key lands. */
+const FLOW = 3.2;
+
+/** The spring for a typing rhythm (average ms between keys): slower typing, softer glide. */
+export function pullFor(intervalMs: number): number {
+  return Math.min(PULL_MAX, Math.max(PULL_MIN, FLOW / Math.max(1, intervalMs)));
+}
+
+/** The rhythm assumed until the player shows theirs (about 80 wpm). */
+const START_INTERVAL_MS = 150;
+/** A longer gap than this is a pause, not the typing rhythm. */
+const PAUSE_MS = 600;
+/** Time between the points the path is drawn through. */
+const STEP_MS = 10;
+const FRAME_MS = 17;
+
+/**
+ * Moves the caret along the line as one flowing motion. Each keystroke only moves the target:
+ * the caret carries on from where it is, at the speed it has, so it never stops and starts
+ * between letters or at a space. The glide softens for slower typing, so it is still moving
+ * when the next key lands, and firms up for fast typing, so it never falls behind.
  *
- * The transition runs on the compositor, like the fastest typing sites' carets: nothing runs
- * on the page between keystrokes, so the browser can draw each keystroke in the very next
- * frame (a script animating every frame held each one back by a frame or two).
- *
- * The glide follows the typing rhythm: at speed it is shorter than the time between keys,
- * so the caret is on the letter by the time the next one is typed instead of lagging behind.
+ * The path is worked out once per keystroke and handed to the browser as an animation of the
+ * transform, which the compositor runs: nothing runs on the page between keystrokes, so the
+ * browser can draw each keystroke in the very next frame.
  */
 export class CaretGlide {
   private target: GlideBox = { x: 0, y: 0, width: 0, height: 0 };
-  private gliding = "";
+  private state: GlideState | null = null;
+  private animation: Animation | null = null;
+  private lastKey = -Infinity;
+  private interval = START_INTERVAL_MS;
   /** The size last written: a size that didn't change isn't written (no layout for it). */
   private written = { width: -1, height: -1 };
-  /** When the last glide started: the gap to the next one is the typing rhythm. */
-  private lastGlide = -Infinity;
 
   constructor(private readonly element: HTMLElement) {}
 
@@ -52,52 +78,79 @@ export class CaretGlide {
 
   /** Something else moved the caret (to `box`): the next write rewrites everything. */
   forget(box: GlideBox): void {
+    this.halt();
     this.target = { ...box };
     this.written = { width: -1, height: -1 };
   }
 
-  /** Glide to a box, over `durationMs` or (by default) a time matched to the typing rhythm. */
-  to(box: GlideBox, durationMs?: number): void {
-    const now = performance.now();
-    const ms = durationMs ?? glideFor(now - this.lastGlide);
-    this.lastGlide = now;
-    // Whole milliseconds in steps of 4: the transition string changes only when the rhythm
-    // does, not on every key.
-    const transition = `transform ${String(Math.max(1, Math.round(ms / 4) * 4))}ms linear`;
-    if (this.gliding !== transition) {
-      this.element.style.transition = transition;
-      this.gliding = transition;
+  /** Glide on to a box on the same line. */
+  to(box: GlideBox): void {
+    // The same place again (the page rendered once more): the glide under way goes on.
+    if (Math.abs(box.x - this.target.x) < 0.01 && Math.abs(box.y - this.target.y) < 0.01) {
+      this.write(box);
+      return;
     }
+    if (typeof this.element.animate !== "function") {
+      this.write(box);
+      return;
+    }
+    const now = performance.now();
+    const gap = now - this.lastKey;
+    this.lastKey = now;
+    if (gap < PAUSE_MS) this.interval += (gap - this.interval) * 0.25;
+
+    // On the animations' own clock, so the new path starts exactly where the old one is. It
+    // can lag behind when nothing has been drawn for a while.
+    const frame = Number(document.timeline.currentTime ?? now);
+    const at = Math.max(frame, now - FRAME_MS);
+    const from = this.state ? glideAt(this.state, at) : { x: this.target.x, v: 0 };
+    const state: GlideState = {
+      at,
+      ...from,
+      target: box.x,
+      pull: pullFor(this.interval),
+    };
+
+    const frames: Keyframe[] = [];
+    // Within a fiftieth of a pixel or so of a character's width by then.
+    const steps = Math.ceil(8 / state.pull / STEP_MS);
+    for (let step = 0; step < steps; step++) {
+      frames.push({ transform: at2d(glideAt(state, at + step * STEP_MS).x, box.y) });
+    }
+    frames.push({ transform: at2d(box.x, box.y) });
+
+    const previous = this.animation;
+    // Its resting place is the target: when the animation ends nothing changes.
     this.write(box);
+    this.animation = this.element.animate(frames, { duration: steps * STEP_MS });
+    this.animation.startTime = at;
+    previous?.cancel();
+    this.state = state;
   }
 
   /** Place at a box at once (a new line, a relayout, the first placement). */
   jump(box: GlideBox): void {
-    this.lastGlide = -Infinity;
     this.halt();
     this.write(box);
-    // Settle the jump before any glide starts from it.
-    getComputedStyle(this.element).getPropertyValue("transform");
   }
 
   /** Stop where it is now (mid-glide too). */
   stop(): void {
-    if (!this.gliding || this.gliding === "none") return;
-    const now = getComputedStyle(this.element).transform;
+    if (!this.state) return;
+    const { x } = glideAt(this.state, performance.now());
     this.halt();
-    if (now && now !== "none") this.element.style.transform = now;
+    this.element.style.transform = at2d(x, this.target.y);
   }
 
   private halt() {
-    if (this.gliding !== "none") {
-      this.element.style.transition = "none";
-      this.gliding = "none";
-    }
+    this.animation?.cancel();
+    this.animation = null;
+    this.state = null;
   }
 
   private write(box: GlideBox): void {
     this.target = { ...box };
-    this.element.style.transform = `translate(${String(box.x)}px, ${String(box.y)}px)`;
+    this.element.style.transform = at2d(box.x, box.y);
     const width = Math.round(box.width * 100) / 100;
     const height = Math.round(box.height * 100) / 100;
     if (width !== this.written.width) {
@@ -110,3 +163,5 @@ export class CaretGlide {
     }
   }
 }
+
+const at2d = (x: number, y: number) => `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px)`;

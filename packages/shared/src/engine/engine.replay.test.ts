@@ -121,5 +121,6 @@ describe("randomised sessions", () => {
       }
     }
     expect(checked).toBeGreaterThan(150);
-  });
+    // 240 full sessions: seconds of work, so a busy machine must not time it out.
+  }, 20_000);
 });

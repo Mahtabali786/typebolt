@@ -10,7 +10,7 @@ The engine lives in [`packages/shared/src/engine/`](../packages/shared/src/engin
 | **Normalisation** | Target text and input are normalised to **NFC** before comparison, so `"e" + U+0301` equals `"é"`. Whether a partly typed character is on track is compared in **NFD**. |
 | **Equality** | Exact match after NFC. **Capitalisation, punctuation, digits and symbols all count.** `"A" ≠ "a"`, `"," ≠ "،"`. |
 | **Word** | Target text is split into words on ASCII spaces, tabs and line breaks (`tokenizeText`). Runs of whitespace collapse and leading/trailing whitespace is dropped. Other spaces, such as NBSP, are ordinary characters inside a word. Text without spaces (e.g. Chinese) is therefore one long word, which still scores correctly. |
-| **Separator** | What is typed between two words: **Enter** (`\n`) when the gap in the target contains a line break, otherwise **space**. Either one ends a word, but only the expected one is a correct keystroke. The separator is a real character: it counts toward `correctChars` when it is right, toward `incorrectChars` when the other one was typed, and toward keystrokes. |
+| **Separator** | What is typed between two words: **Enter** (`\n`) when the gap in the target contains a line break, otherwise **space**. Either one ends a word, but it is a correct keystroke only when it is the expected one **and the word before it is entirely correct**: ending a wrong word is a mistake, as in common typing tests. The separator is a real character: it counts toward `correctChars` when it is right after a correct word, toward `incorrectChars` when the other one was typed, and toward keystrokes. |
 | **Indentation** | Whitespace after a line break becomes the next word's `indent`. It is shown but never typed (auto-indent), so code is typed line by line with Enter. |
 | **Standard word** | **5 characters**, including separators (the industry convention; `WORD_LENGTH`). It applies to every script, so speeds are comparable across languages. |
 
@@ -63,7 +63,8 @@ Counts come from the **final text state**: what the user actually left on screen
 
 | Count | Definition |
 |---|---|
-| `correctChars` | Characters equal to the target at their position, **plus one per committed separator** |
+| `correctChars` | Characters equal to the target at their position, **plus one per right separator after an entirely correct word** |
+| *speed characters* | What speed is scored from: every **entirely correct** committed word with its right separator, plus the word being typed while it has no mistake (all of it when the test ends on it). Right letters inside a wrong word count for `correctChars`, never for speed |
 | `incorrectChars` | Characters at a target position that differ from the target (substitutions) |
 | `extraChars` | Characters typed beyond a word's length |
 | `missedChars` | Target characters never typed in a word that was committed early |
@@ -84,9 +85,9 @@ With `minutes = durationMs / 60 000` and `W = 5`:
 
 | Metric | Formula | Corrected mistakes | Uncorrected mistakes |
 |---|---|---|---|
-| **WPM** (net, the headline) | `(correctChars / W) / minutes` | Not counted, but the time spent fixing them lowers WPM | Excluded: they contribute 0 |
+| **WPM** (net, the headline) | `(speed characters / W) / minutes` | Not counted, but the time spent fixing them lowers WPM | The whole word contributes 0 |
 | **Raw WPM** | `(keystrokes / W) / minutes` | **Counted** (every character typed, including deleted ones) | Counted |
-| **CPM** | `correctChars / minutes` | As WPM | As WPM |
+| **CPM** | `speed characters / minutes` | As WPM | As WPM |
 | **Raw CPM** | `keystrokes / minutes` | As raw | As raw |
 | **Accuracy** | `100 × correctKeystrokes / keystrokes` (0 when there are no keystrokes) | **Counted as errors** | Counted as errors |
 | **Error count** | `errors` | Counted | Counted |
@@ -108,13 +109,30 @@ consistency = 100 × (1 − tanh(c + c³/3 + c⁵/5))
 
 - The history has one sample per **active** second (paused time excluded), `k = 1 … n`. The final partial second is included only if it lasted at least 500 ms; its rates use its real length.
 - Windows are half-open, `[start, end)`, so a keystroke exactly on a boundary belongs to the next second. Only a window that ends exactly at the end of the test includes that final instant.
-- `wpm_k`: **cumulative** net WPM at the end of second `k`, which is `correctChars` at that instant over the elapsed time. This is the line on the result chart.
+- `wpm_k`: **cumulative** net WPM at the end of second `k`, which is the speed characters at that instant over the elapsed time. This is the line on the result chart.
 - `raw_k`: raw WPM **within** second `k` only: keystrokes in that second ÷ 5 ÷ the length of the second in minutes. It drives consistency.
 - `errors_k`: incorrect keystrokes in second `k` (the red dots on the chart).
 
 ## 7. Per-key statistics
 
-For every keystroke where a target character was expected, statistics are kept per **expected** character: `presses`, `errors` and `totalLatencyMs`. Latency is the time since the previous keystroke and is not recorded for the first keystroke. These feed the result-page heatmap and, later, the daily `KeyPerformance` aggregates.
+For every keystroke where a target character was expected, statistics are kept per **expected** character: `presses`, `errors` and `totalLatencyMs`. Latency is the time since the previous keystroke, or since the last correction if one came between (backspacing is not charged to the key typed next), and is not recorded for the first keystroke. A finished result adds, per key: `missed` (its word was finished without it), `hesitations` (presses over twice the test's median press) and the capped sums behind the evenness figure (docs/PRACTICE.md). These feed the result-page heatmap and, later, the daily `KeyPerformance` aggregates.
+
+Ending a wrong word is an incorrect keystroke (§3), but the mistake was not space's: in the per-key statistics a separator is an error only when it was the wrong one, or when extra letters were typed where it was due.
+
+### 7.1 What each key cost
+
+A finished result also says what each key cost. Every moment of a test belongs to at most one of these, so nothing is counted twice:
+
+| Field | Meaning |
+| --- | --- |
+| `wrongMs` | Time lost to mistakes on the key: presses that were deleted again (right letters typed after the mistake included), the deletes and the pause before them, and presses refused by stop on error. Deletes in a row are one correction, charged to the first wrong press in the word. Deleting when nothing is wrong is charged to no key. |
+| `lostChars` | Characters typed in words that were left wrong, which earn no speed. Charged to the first mistake in the word. |
+| `slowMs`, `slow` | Right presses that stayed and took over 1.5 usual presses: how many, and their time over a usual press (each counted up to 3 usual presses, so one long stop doesn't look like a slow key). |
+| `wrong` | Wrong presses where the key was due; a letter too many counts for the space that was due. |
+
+A usual press is the test's median right press, taken separately for the first letter of a word (naturally slower) and the rest; with fewer than 8 presses to go by, nothing is called slow. The slow press just after a correction is part of that correction. `slow` is present on every key, even at 0, which tells measured results from older ones.
+
+`wpmImpact` (`engine/impact.ts`) turns this into speed. With `C` speed characters in time `D`, and `c` characters and `t` milliseconds lost, the speed without the losses is `(C + c) / (D − t)`; the gain is `(c + t·C/D) / (D − t)`, a plain sum over the keys, so the keys' shares add up to the whole. It is an estimate: it assumes no mistakes and every slow press at the typist's usual pace. The result page shows it for one test, `GET /analytics/keys` for the period's latest 200 measured tests.
 
 ## 8. Determinism and re-scoring
 

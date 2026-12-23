@@ -1,6 +1,7 @@
 import {
   appearanceSchema,
   DEFAULT_APPEARANCE,
+  DEFAULT_TYPING_DISPLAY,
   TYPING_THEMES,
   type Appearance,
   type TypingTheme,
@@ -17,9 +18,14 @@ export interface TestTheme {
   accent: string | null;
 }
 
-const DEFAULT_TEST_THEME: TestTheme = { theme: "app", accent: null };
+/** A first visit: the default theme from the first paint, with no flash of another before it. */
+export const DEFAULT_TEST_THEME: TestTheme = {
+  theme: DEFAULT_TYPING_DISPLAY.theme,
+  accent: DEFAULT_TYPING_DISPLAY.accent,
+};
 
 function repairTestTheme(value: unknown): TestTheme {
+  if (value === undefined) return DEFAULT_TEST_THEME;
   const raw = (value ?? {}) as Partial<Record<keyof TestTheme, unknown>>;
   return {
     theme: TYPING_THEMES.includes(raw.theme as TypingTheme) ? (raw.theme as TypingTheme) : "app",

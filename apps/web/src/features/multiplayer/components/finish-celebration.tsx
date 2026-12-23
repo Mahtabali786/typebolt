@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { accentPalette, type AccentPalette } from "@/lib/accent-palette";
 import { cx } from "@/lib/cx";
 
 /**
@@ -79,13 +80,17 @@ interface Bolt {
   color: string;
 }
 
-const PALETTES = {
-  gold: ["#f2c443", "#ffe08a", "#fff4cf", "#e3aa14", "#ffd166"],
-  // Level 1: golden and white.
-  bronze: ["#f2c443", "#ffe08a", "#ffffff", "#fff4cf", "#ffd166"],
-  // Level 2: blue and purple energy.
-  silver: ["#5b8cff", "#8a5cff", "#3fd0ff", "#c77dff", "#e6e0ff"],
-} as const;
+/**
+ * Each level's colours, all from the theme's accent (see `accentPalette`): level 3 its full
+ * range, level 1 the accent and white, level 2 the accent's neighbouring hues as energy.
+ */
+function palettesFor(c: AccentPalette) {
+  return {
+    gold: [c.accent, c.light, c.lighter, c.deep, c.light],
+    bronze: [c.accent, c.light, c.white, c.palest, c.lighter],
+    silver: [c.warm, c.accent, c.cool, c.light, c.palest],
+  } as const;
+}
 
 const pick = <T,>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)] as T;
 const between = (low: number, high: number) => low + Math.random() * (high - low);
@@ -155,11 +160,17 @@ function bolt(stage: Stage, at: number, color: string): Bolt {
 }
 
 /** Everything a celebration starts at time `t` (seconds), given the last step `dt`. */
-function emit(kind: Exclude<Kind, "finish">, t: number, dt: number, stage: Stage) {
+function emit(
+  kind: Exclude<Kind, "finish">,
+  t: number,
+  dt: number,
+  stage: Stage,
+  c: AccentPalette,
+) {
   const particles: Particle[] = [];
   const waves: Wave[] = [];
   const bolts: Bolt[] = [];
-  const palette = PALETTES[kind];
+  const palette = palettesFor(c)[kind];
   const { w, h, k } = stage;
   const reach = Math.min(w, h);
   const once = (at: number) => t - dt < at && t >= at;
@@ -171,7 +182,7 @@ function emit(kind: Exclude<Kind, "finish">, t: number, dt: number, stage: Stage
   if (kind === "bronze") {
     // Level 1: one elegant burst, a glowing ring, then a few sparkles around the medal.
     if (once(0)) {
-      waves.push({ at: 0, duration: 0.9, radius: reach * 0.28, width: 3, color: "#ffd166" });
+      waves.push({ at: 0, duration: 0.9, radius: reach * 0.28, width: 3, color: c.light });
       particles.push(
         ...radial(stage, 90, [160, 460], () => ({
           ttl: between(0.8, 1.4),
@@ -184,7 +195,7 @@ function emit(kind: Exclude<Kind, "finish">, t: number, dt: number, stage: Stage
         ...radial(stage, 18, [90, 260], () => ({
           ttl: between(1, 1.6),
           size: between(4, 7),
-          color: pick(["#ffffff", "#ffe08a"]),
+          color: pick([c.white, c.lighter]),
           shape: "star",
           spin: between(-3, 3),
           gravity: 30,
@@ -203,7 +214,7 @@ function emit(kind: Exclude<Kind, "finish">, t: number, dt: number, stage: Stage
             vy: -between(10, 40),
             ttl: between(0.5, 0.9),
             size: between(3, 5.5),
-            color: pick(["#ffffff", "#fff4cf", "#ffe08a"]),
+            color: pick([c.white, c.palest, c.lighter]),
             shape: "star",
             spin: between(-2, 2),
             gravity: 0,
@@ -215,10 +226,10 @@ function emit(kind: Exclude<Kind, "finish">, t: number, dt: number, stage: Stage
   } else if (kind === "silver") {
     // Level 2: energy waves one after another, lightning and electric sparks.
     for (const [at, color] of [
-      [0, "#8a5cff"],
-      [0.16, "#3fd0ff"],
-      [0.34, "#c77dff"],
-      [0.7, "#5b8cff"],
+      [0, c.warm],
+      [0.16, c.cool],
+      [0.34, c.light],
+      [0.7, c.accent],
     ] as const) {
       if (once(at)) {
         waves.push({ at, duration: 1.1, radius: reach * 0.46, width: 5, color });
@@ -227,7 +238,7 @@ function emit(kind: Exclude<Kind, "finish">, t: number, dt: number, stage: Stage
     for (const at of [0.02, 0.14, 0.3, 0.48, 0.72, 1]) {
       if (once(at)) {
         for (let index = 0; index < 3; index += 1) {
-          bolts.push(bolt(stage, at, pick(["#8fd8ff", "#c7a6ff", "#ffffff"])));
+          bolts.push(bolt(stage, at, pick([c.lighter, c.palest, c.white])));
         }
       }
     }
@@ -262,7 +273,7 @@ function emit(kind: Exclude<Kind, "finish">, t: number, dt: number, stage: Stage
   } else {
     // Level 3: a golden flash and ring, fireworks, confetti, and glowing motes rising.
     if (once(0)) {
-      waves.push({ at: 0, duration: 1, radius: reach * 0.36, width: 4, color: "#ffd166" });
+      waves.push({ at: 0, duration: 1, radius: reach * 0.36, width: 4, color: c.light });
       particles.push(
         ...radial(stage, 110, [200, 560], () => ({
           ttl: between(0.9, 1.5),
@@ -292,7 +303,7 @@ function emit(kind: Exclude<Kind, "finish">, t: number, dt: number, stage: Stage
             vy: -between(h * 0.95, h * 1.2),
             ttl: between(0.85, 1.05),
             size: 2.5,
-            color: "#fff4cf",
+            color: c.palest,
             gravity: 420,
             drag: 0.2,
             burst: palette,
@@ -310,7 +321,7 @@ function emit(kind: Exclude<Kind, "finish">, t: number, dt: number, stage: Stage
             vy: between(60, 160),
             ttl: between(3, 4.5),
             size: between(5, 9),
-            color: pick([...palette, "#ffffff", "#f0b27a"]),
+            color: pick([...palette, c.white, c.deep]),
             shape: "rect",
             spin: between(-8, 8),
             gravity: 120,
@@ -329,7 +340,7 @@ function emit(kind: Exclude<Kind, "finish">, t: number, dt: number, stage: Stage
             vy: -between(50, 110),
             ttl: between(2.2, 3.4),
             size: between(1.8, 3.6),
-            color: pick(["#ffe08a", "#fff4cf", "#f2c443"]),
+            color: pick([c.lighter, c.palest, c.accent]),
             gravity: -10,
             drag: 0.3,
             glow: true,
@@ -342,7 +353,7 @@ function emit(kind: Exclude<Kind, "finish">, t: number, dt: number, stage: Stage
 }
 
 function explode(rocket: Particle): Particle[] {
-  const palette = rocket.burst ?? PALETTES.gold;
+  const palette = rocket.burst ?? [rocket.color];
   const count = 70;
   return Array.from({ length: count }, (_, index) => {
     const angle = (index / count) * Math.PI * 2 + between(-0.05, 0.05);
@@ -402,6 +413,8 @@ function useParticles(kind: Kind | null, enabled: boolean, onDone: () => void) {
     if (!context) return;
     const ratio = Math.min(2, window.devicePixelRatio || 1);
     const stage: Stage = { w: 0, h: 0, ox: 0, oy: 0, k: 1 };
+    // The theme's accent where the result is shown (the page's theme otherwise).
+    const colors = accentPalette(document.querySelector("[data-celebration-origin]") ?? element);
     const resize = () => {
       stage.w = window.innerWidth;
       stage.h = window.innerHeight;
@@ -452,7 +465,7 @@ function useParticles(kind: Kind | null, enabled: boolean, onDone: () => void) {
       }
       const t = (now - started) / 1000;
       if (t < DURATION[kind]) {
-        const born = emit(kind, t, dt, stage);
+        const born = emit(kind, t, dt, stage, colors);
         particles.push(...born.particles);
         waves.push(...born.waves);
         bolts.push(...born.bolts);

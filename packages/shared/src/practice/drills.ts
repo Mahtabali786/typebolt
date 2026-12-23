@@ -1,5 +1,6 @@
 import type { LanguageCode } from "../constants/typing.js";
 import { ENGLISH_DIFFICULT, ENGLISH_LONG } from "../content/english-extra.js";
+import { KEY_SENTENCES, RARE_LETTER_WORDS } from "../content/key-drills.js";
 import { ENGLISH_200, WORD_LISTS } from "../content/words.js";
 import type { DrillTargets, PerformanceProfile } from "../contracts/practice.js";
 import { createSeededRandom } from "../random.js";
@@ -22,6 +23,8 @@ export interface DrillRequest {
   profile: PerformanceProfile;
   /** Keys chosen for this drill, in place of the profile's weak keys. */
   focusKeys?: readonly string[] | undefined;
+  /** About how long the drill should take at the user's own speed (default: by mode). */
+  minutes?: number | undefined;
 }
 
 export interface Drill {
@@ -48,6 +51,7 @@ const EN_POOL = unique([
   ...ENGLISH_200,
   ...ENGLISH_DIFFICULT,
   ...ENGLISH_LONG,
+  ...RARE_LETTER_WORDS,
   ...ALTERNATING_WORDS,
 ]).filter((word) => /^[a-z]+$/.test(word));
 const EN_SHORT = ENGLISH_200.filter((word) => word.length <= 5);
@@ -85,8 +89,10 @@ function wordsContaining(
   limit = 60,
 ): string[] {
   if (focus.length === 0) return [];
-  return pool
-    .filter((word) => word.length <= maxWordLength(level))
+  const fitting = pool.filter((word) => focus.some((sequence) => word.includes(sequence)));
+  const short = fitting.filter((word) => word.length <= maxWordLength(level));
+  // A rare letter may have too few short words: better long ones than the same three.
+  return (short.length >= 6 ? short : fitting)
     .map((word) => ({
       word,
       density:
@@ -125,6 +131,10 @@ function targetsFor(mode: GeneratorMode, level: number, profile: PerformanceProf
   const speed = (factor: number) => (wpm === null ? null : Math.max(10, Math.round(wpm * factor)));
   const round1 = (value: number) => Math.round(value * 10) / 10;
   switch (mode) {
+    case "single-key":
+    case "key-combinations":
+      // Not words: slower than usual typing, and there to be typed cleanly.
+      return { wpm: speed(0.5 + 0.05 * level), accuracy: Math.min(97, 91 + level) };
     case "speed":
       return {
         wpm: speed(1 + 0.04 * level) ?? Math.round(DEFAULT_WPM * (1 + 0.04 * level)),
@@ -149,22 +159,151 @@ interface Generated {
   stopOnError?: boolean;
 }
 
+/** The letter pairs with a key that turn up most in the words, most common first. */
+function commonPairs(pool: readonly string[], key: string, limit: number): string[] {
+  const counts = new Map<string, number>();
+  for (const word of pool) {
+    const chars = Array.from(word);
+    for (let index = 1; index < chars.length; index++) {
+      const pair = `${chars[index - 1] ?? ""}${chars[index] ?? ""}`;
+      if (pair.includes(key)) counts.set(pair, (counts.get(pair) ?? 0) + 1);
+    }
+  }
+  const ranked = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  // Pairs a word or two happens to have ("dq") aren't worth drilling.
+  const usual = ranked.filter(([, count]) => count >= 3);
+  return (usual.length > 0 ? usual : ranked).slice(0, limit).map(([pair]) => pair);
+}
+
+const HOME_KEYS = { left: ["a", "s", "d", "f"], right: ["j", "k", "l"] };
+const LEFT_HAND = new Set("qwertasdfgzxcvb");
+
+/** "fff fjf jff": a key repeated, then moving to and from the keys the fingers rest on. */
+function singleKeyGroups(
+  keys: readonly string[],
+  common: readonly string[],
+  level: number,
+  count: number,
+  random: Random,
+): string[] {
+  const groups: string[] = [];
+  // Several groups on one key before the next, so the finger settles.
+  const run = Math.max(4, Math.round(count / Math.max(1, keys.length * 2)));
+  for (let index = 0; groups.length < count; index++) {
+    const key = keys[index % keys.length];
+    if (key === undefined) break;
+    const latin = /^[a-z]$/.test(key);
+    const rest = latin
+      ? [...(LEFT_HAND.has(key) ? HOME_KEYS.left : HOME_KEYS.right), "e", "o"]
+      : unique(common.slice(0, 30).flatMap((word) => Array.from(word)));
+    // Four of some letters: three in a row would read as something else.
+    const alone = key.repeat(key === "k" || key === "x" ? 4 : 3);
+    const partners = rest.filter((other) => other !== key);
+    for (let step = 0; step < run && groups.length < count; step++) {
+      const partner = pick(partners, random);
+      const shapes = [
+        alone,
+        key + partner + key,
+        partner + key + partner,
+        key + key + partner,
+        ...(level >= 2 ? [partner + key + key + partner, key + partner + partner + key] : []),
+        ...(level >= 4 ? [key + partner + key + pick(partners, random) + key] : []),
+      ];
+      const shape = step === 0 ? alone : pick(shapes, random);
+      groups.push(shape === groups.at(-1) ? partner + key + partner : shape);
+    }
+  }
+  return groups;
+}
+
+/** Sentences richest in the keys, until there are enough words. Never cut in the middle. */
+function sentencesWith(
+  keys: readonly string[],
+  common: readonly string[],
+  language: LanguageCode,
+  count: number,
+  random: Random,
+): string[] {
+  if (language !== "en") {
+    const plain = { punctuation: true, capitalization: true, numbers: false, language };
+    const focus = common.filter((word) => keys.some((key) => word.includes(key)));
+    return applyModifiers(mix(focus, common, count, 0.6, random), plain, random);
+  }
+  const rated = KEY_SENTENCES.map((sentence) => {
+    const text = sentence.toLowerCase();
+    // Every key counts for itself, so a common letter doesn't crowd out a rare one.
+    const score = keys.reduce(
+      (sum, key) => sum + Math.min(3, text.split(key).length - 1) / keys.length,
+      0,
+    );
+    return { sentence, score: score + random() * 0.75 };
+  }).sort((a, b) => b.score - a.score);
+  const words: string[] = [];
+  for (const { sentence } of rated) {
+    if (words.length >= count) break;
+    words.push(...sentence.split(" "));
+  }
+  return words;
+}
+
 function generate(
   mode: GeneratorMode,
   level: number,
   profile: PerformanceProfile,
   language: LanguageCode,
   random: Random,
+  /** Keys chosen for this drill (the profile's weak keys are not a choice). */
+  focusOnly: readonly string[],
+  wanted?: number,
 ): Generated {
   const english = language === "en";
   const pool = english ? EN_POOL : WORD_LISTS[language];
   const common = english ? ENGLISH_200 : WORD_LISTS[language];
-  const count = 18 + level * 6;
+  const count = wanted ?? 18 + level * 6;
   const plain = { punctuation: false, capitalization: false, numbers: false, language };
 
+  const keys = profile.weakKeys.length > 0 ? profile.weakKeys : ["q", "z", "x", "p"];
+
   switch (mode) {
+    case "single-key":
+      return { words: singleKeyGroups(keys, common, level, count, random), focusKeys: keys };
+    case "key-combinations": {
+      const words: string[] = [];
+      const parts = keys.map((key) => ({
+        pairs: commonPairs(pool, key, 2 + level),
+        words: wordsContaining(pool, [key], level, 30),
+      }));
+      for (let index = 0; words.length < count; index++) {
+        const part = parts[index % parts.length];
+        if (!part) break;
+        // A pair on its own, twice, then a word that uses it.
+        const pair = part.pairs.length > 0 ? pick(part.pairs, random) : "";
+        if (pair) words.push(pair + pair, pair);
+        const using = part.words.filter((word) => word.includes(pair));
+        words.push(pick(using.length > 0 ? using : common, random));
+      }
+      return { words, focusKeys: keys };
+    }
+    case "sentences":
+      return { words: sentencesWith(keys, common, language, count, random), focusKeys: keys };
+    case "mixed-keys": {
+      const several = pool.filter(
+        (word) =>
+          word.length <= maxWordLength(level) + 2 &&
+          keys.filter((key) => word.includes(key)).length > 1,
+      );
+      const each = keys.map((key) => wordsContaining(pool, [key], level, 30));
+      const words: string[] = [];
+      // Each key in turn, with words that join two of them in between.
+      for (let index = 0; words.length < count; index++) {
+        const own = each[index % each.length] ?? [];
+        const from = several.length >= 4 && index % 2 === 1 ? several : own;
+        const word = pick(from.length > 0 ? from : common, random);
+        words.push(word === words.at(-1) ? pick(common, random) : word);
+      }
+      return { words, focusKeys: keys };
+    }
     case "weak-keys": {
-      const keys = profile.weakKeys.length > 0 ? profile.weakKeys : ["q", "z", "x", "p"];
       return {
         words: mix(wordsContaining(pool, keys, level), common, count, 0.55 + level * 0.07, random),
         focusKeys: keys,
@@ -229,7 +368,7 @@ function generate(
       };
     }
     case "capitalization": {
-      if (!english) return generate("accuracy", level, profile, language, random);
+      if (!english) return generate("accuracy", level, profile, language, random, [], wanted);
       const words = sample(common, count, random).map((word) => {
         const roll = random();
         if (roll < 0.03 + level * 0.02 && word.length <= 5) return word.toUpperCase();
@@ -239,7 +378,17 @@ function generate(
       return { words, focusKeys: [] };
     }
     case "speed":
-      return { words: sample(english ? EN_SHORT : common, 25 + level * 5, random), focusKeys: [] };
+      // Short familiar words; with keys chosen for the drill, half of them use those keys.
+      return {
+        words: mix(
+          wordsContaining(pool, focusOnly, level),
+          english ? EN_SHORT : common,
+          wanted ?? 25 + level * 5,
+          0.5,
+          random,
+        ),
+        focusKeys: [...focusOnly],
+      };
     case "accuracy": {
       const focus = wordsContaining(pool, profile.weakKeys, level);
       return {
@@ -275,9 +424,26 @@ export function buildDrill(request: DrillRequest): Drill {
   const random = createSeededRandom(request.seed);
   const chosen = [...new Set(request.focusKeys ?? [])];
   const profile = chosen.length > 0 ? { ...request.profile, weakKeys: chosen } : request.profile;
-  const generated = generate(basedOn, level, profile, request.language, random);
+  // For a drill of so many minutes: enough characters for them at the user's own speed.
+  const chars =
+    request.minutes === undefined
+      ? undefined
+      : Math.round((profile.baseline.wpm ?? DEFAULT_WPM) * request.minutes * 5);
+  const generated = generate(
+    basedOn,
+    level,
+    profile,
+    request.language,
+    random,
+    chosen,
+    // Sentences stay whole, so they aim at the length; the rest is cut to it below.
+    chars === undefined ? undefined : Math.ceil(chars / (basedOn === "sentences" ? 5.5 : 3)),
+  );
 
   let text = generated.words.join(" ");
+  if (chars !== undefined && basedOn !== "sentences" && text.length > chars) {
+    text = text.slice(0, Math.max(text.lastIndexOf(" ", chars), text.indexOf(" ")));
+  }
   if (text.length > CUSTOM_TEXT_MAX) text = text.slice(0, text.lastIndexOf(" ", CUSTOM_TEXT_MAX));
 
   const info = PRACTICE_MODE_INFO[request.mode];
@@ -287,10 +453,8 @@ export function buildDrill(request: DrillRequest): Drill {
     title:
       request.mode === "daily" ? `${info.title}: ${PRACTICE_MODE_INFO[basedOn].title}` : info.title,
     description:
-      chosen.length > 0 && (basedOn === "weak-keys" || basedOn === "accuracy")
-        ? basedOn === "weak-keys"
-          ? `Words packed with ${listKeys(chosen)}, mixed with common words.`
-          : `Slow and steady: every key right, with extra ${listKeys(chosen)}.`
+      chosen.length > 0 && KEYED_DESCRIPTION[basedOn]
+        ? KEYED_DESCRIPTION[basedOn](listKeys(chosen))
         : request.mode === "daily"
           ? PRACTICE_MODE_INFO[basedOn].description
           : info.description,
@@ -302,8 +466,19 @@ export function buildDrill(request: DrillRequest): Drill {
   };
 }
 
+/** What a drill says when it is built around chosen keys ("F, J and K"). */
+const KEYED_DESCRIPTION: Partial<Record<GeneratorMode, (keys: string) => string>> = {
+  "single-key": (keys) => `${keys}, repeated and mixed with the keys your fingers rest on.`,
+  "key-combinations": (keys) => `${keys} with the letters most often next to them.`,
+  "weak-keys": (keys) => `Words packed with ${keys}, mixed with common words.`,
+  sentences: (keys) => `Whole sentences rich in ${keys}.`,
+  "mixed-keys": (keys) => `Words that move between ${keys}.`,
+  accuracy: (keys) => `Slow and steady: every key right, with extra ${keys}.`,
+  speed: (keys) => `Short words with ${keys}, a little faster than your usual pace.`,
+};
+
 /** "F, J and K". */
-function listKeys(keys: readonly string[]): string {
+export function listKeys(keys: readonly string[]): string {
   const shown = keys.map((key) => key.toUpperCase());
   return shown.length > 1
     ? `${shown.slice(0, -1).join(", ")} and ${shown.at(-1) ?? ""}`

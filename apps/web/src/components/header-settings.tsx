@@ -3,7 +3,8 @@
 import { useState } from "react";
 
 import { useAuth } from "@/features/auth/api";
-import { QuickSettings, type SettingsTab } from "@/features/typing/components/quick-settings";
+import { LazySettings, preloadSettings } from "@/features/typing/components/lazy-settings";
+import type { SettingsTab } from "@/features/typing/components/quick-settings";
 import { useTypingPreferences } from "@/features/typing/hooks/use-typing-preferences";
 import { TYPING_FONT_VARIABLES } from "@/features/typing/lib/fonts";
 
@@ -22,6 +23,8 @@ export function HeaderSettings() {
         type="button"
         aria-label="Settings"
         title="Settings"
+        onPointerEnter={preloadSettings}
+        onFocus={preloadSettings}
         onClick={() => {
           setTab("theme");
         }}
@@ -33,7 +36,7 @@ export function HeaderSettings() {
       </button>
       {/* The font variables, so font choices preview live in the panel. */}
       <div className={TYPING_FONT_VARIABLES}>
-        <QuickSettings
+        <LazySettings
           tab={tab}
           onTabChange={setTab}
           onClose={() => {

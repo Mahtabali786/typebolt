@@ -4,7 +4,11 @@ import { Suspense } from "react";
 import { SiteHeader } from "@/components/site-header";
 import { PracticeDashboard } from "@/features/practice/components/practice-dashboard";
 
-export const metadata: Metadata = { title: "Practice" };
+// The visitor's own plan; /typing-practice is the page for search.
+export const metadata: Metadata = {
+  title: "Practice",
+  robots: { index: false, follow: true },
+};
 
 export default function PracticePage() {
   return (

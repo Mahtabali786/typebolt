@@ -55,6 +55,17 @@ describe("configKeyFor", () => {
     }
   });
 
+  it("keeps lowercase records apart only where the text really differs", () => {
+    const key = (overrides: Partial<TestSetup>) => configKeyFor(setup(overrides));
+    expect(key({ lowercase: true })).toBe(key({}));
+    for (const test of [
+      { mode: "paragraph" as const },
+      { punctuation: true },
+      { language: "de" as const },
+    ])
+      expect(key({ ...test, lowercase: true })).toBe(`${String(key(test))}:lower`);
+  });
+
   it("ignores settings that do not apply to the mode", () => {
     expect(configKeyFor(setup({ mode: "code", codeLanguage: "go", punctuation: true }))).toBe(
       configKeyFor(setup({ mode: "code", codeLanguage: "go" })),

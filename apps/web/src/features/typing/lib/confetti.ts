@@ -1,19 +1,22 @@
 import { gsap } from "gsap";
 
-const CONFETTI_COLOURS = ["#f4c0d1", "#fac775", "#9fe1cb", "#b5d4f4", "#cecbf6", "#c0dd97"];
+import { accentPalette } from "@/lib/accent-palette";
 
 /**
  * A short burst of confetti from an element (decorative; removed when done). `scale`
  * shrinks the reach and pieces for small bursts (the streak).
  */
 export function confetti(origin: HTMLElement, count = 48, scale = 1) {
+  // The theme's accent and its shades, so the burst matches the theme.
+  const c = accentPalette(origin);
+  const colours = [c.accent, c.light, c.lighter, c.deep, c.warm, c.cool];
   const pieces = Array.from({ length: count }, (_, index) => {
     const piece = document.createElement("span");
     piece.setAttribute("aria-hidden", "true");
     piece.style.cssText = `position:absolute;left:50%;top:40%;width:8px;height:${String(
       6 + (index % 3) * 3,
     )}px;border-radius:2px;pointer-events:none;background:${
-      CONFETTI_COLOURS[index % CONFETTI_COLOURS.length] ?? "#fac775"
+      colours[index % colours.length] ?? c.accent
     }`;
     origin.appendChild(piece);
     return piece;

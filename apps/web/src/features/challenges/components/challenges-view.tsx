@@ -88,7 +88,7 @@ export function ChallengesView() {
   return (
     <div className="flex flex-col gap-6">
       <header>
-        <h1 className="text-3xl font-bold tracking-tight">Challenges</h1>
+        <h1 className="text-3xl font-bold tracking-tight">Typing challenges</h1>
         <p className="mt-1 text-fg-muted">
           A new challenge every day and every week (UTC). Reach the goal with a verified result to
           earn the XP — once per challenge, but you can retry as often as you like.

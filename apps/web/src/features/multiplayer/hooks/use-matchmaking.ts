@@ -37,7 +37,7 @@ export function useMatchmaking(socket: AppSocket) {
         kind: "ended",
         message:
           reason === "timeout"
-            ? "No opponents found. Try again, or join a public room."
+            ? "Nobody else was searching for a ranked race."
             : "The search was stopped.",
       });
     };

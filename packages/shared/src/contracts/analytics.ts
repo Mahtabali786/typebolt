@@ -106,6 +106,26 @@ export const keyAnalyticsSchema = z.object({
 });
 export type KeyAnalytics = z.infer<typeof keyAnalyticsSchema>;
 
+/** What each key cost in words per minute (`wpmImpact`), over several tests. */
+export const keyImpactSummarySchema = z.object({
+  /** Tests measured: the period's latest ones, from when this began to be recorded. */
+  tests: z.number().int().positive(),
+  currentWpm: z.number(),
+  recoverableWpm: z.number(),
+  potentialWpm: z.number(),
+  keys: z.array(
+    z.object({
+      key: z.string(),
+      wrong: z.number().int(),
+      slow: z.number().int(),
+      wrongWpm: z.number(),
+      slowWpm: z.number(),
+      totalWpm: z.number(),
+    }),
+  ),
+});
+export type KeyImpactSummary = z.infer<typeof keyImpactSummarySchema>;
+
 export const analyticsKeysSchema = z.object({
   range: z.enum(ANALYTICS_RANGES),
   mode: z.enum(TEST_SETUP_MODES).nullable(),
@@ -114,6 +134,8 @@ export const analyticsKeysSchema = z.object({
   weakBigrams: z.array(keyAnalyticsSchema),
   /** Letter pairs with the slowest transition. */
   slowBigrams: z.array(keyAnalyticsSchema),
+  /** Null when no test in the period has been measured. */
+  impact: keyImpactSummarySchema.nullable().default(null),
 });
 export type AnalyticsKeys = z.infer<typeof analyticsKeysSchema>;
 

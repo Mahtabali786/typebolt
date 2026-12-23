@@ -6,12 +6,14 @@ import type {
   AnalyticsKeys,
   AnalyticsOverview,
   KeyAnalytics,
+  KeyImpactSummary,
   PeriodStats,
   TypingDna,
 } from "@typinglab/shared";
 import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
 
+import { KeyImpactChart } from "@/features/typing/components/key-impact-chart";
 import { useTypingPreferences } from "@/features/typing/hooks/use-typing-preferences";
 import { errorMessage } from "@/lib/api-client";
 import { cx } from "@/lib/cx";
@@ -41,7 +43,7 @@ export function duration(seconds: number): string {
   const minutes = Math.floor((total % 3600) / 60);
   const rest = total % 60;
   if (hours > 0) return `${String(hours)}h ${String(minutes).padStart(2, "0")}m`;
-  if (minutes > 0) return `${String(minutes)}m ${String(rest)}s`;
+  if (minutes > 0) return `${String(minutes)}:${String(rest).padStart(2, "0")}`;
   return `${String(rest)}s`;
 }
 
@@ -106,7 +108,7 @@ export function Delta({
   format?: (magnitude: number) => string;
 }) {
   if (value === null || !Number.isFinite(value) || Math.abs(value) < 10 ** -digits / 2) {
-    return <span className="text-[11px] text-fg-subtle">no change</span>;
+    return <span className="text-[11px] text-fg-muted">no change</span>;
   }
   const good = invert ? value < 0 : value > 0;
   return (
@@ -186,7 +188,7 @@ function DnaEmblem() {
     <div className="relative grid size-24 shrink-0 place-items-center" aria-hidden="true">
       <span className="absolute inset-0 rounded-full border-[6px] border-(--an-soft)" />
       <span className="absolute inset-2 rotate-45 rounded-full border-[5px] border-transparent border-t-(--an) border-r-(--an)" />
-      <span className="absolute inset-5 grid place-items-center rounded-full bg-(--an) text-white shadow-[0_8px_20px_-8px_var(--an)]">
+      <span className="absolute inset-5 grid place-items-center rounded-full bg-(--an) text-accent-fg shadow-[0_8px_20px_-8px_var(--an)]">
         <Icon name="bolt" className="size-6" filled />
       </span>
     </div>
@@ -665,6 +667,18 @@ export function KeyboardCard({ keys }: { keys: AnalyticsKeys }) {
         </div>
       </div>
     </section>
+  );
+}
+
+/** What the period's wrong and slow keys cost in speed. */
+export function KeyImpactCard({ impact }: { impact: KeyImpactSummary }) {
+  return (
+    <Card title="Speed lost per key" icon="target">
+      <KeyImpactChart
+        impact={impact}
+        scope={impact.tests === 1 ? "1 test" : `your latest ${String(impact.tests)} tests`}
+      />
+    </Card>
   );
 }
 

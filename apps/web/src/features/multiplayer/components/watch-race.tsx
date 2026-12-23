@@ -19,6 +19,7 @@ import { invitePath, racePhase, raceErrorMessage, unwrapAck } from "../lib/race"
 import { RaceFinish } from "./race-finish";
 import { RaceTrack } from "./race-track";
 import { ServerUpdateNotice } from "./server-update-notice";
+import { WatchText } from "./watch-text";
 
 /** Follows room `code` as a spectator: no seat, no account needed. */
 function useWatchedRoom(code: string): { room: RoomState | null; error: string | null } {
@@ -75,8 +76,8 @@ function useWatchedRoom(code: string): { room: RoomState | null; error: string |
 }
 
 /**
- * A race as a spectator: the track with everyone's live progress, then the results. The
- * text and typing stay with the racers.
+ * A race as a spectator: the track with everyone's live progress and the text with each
+ * racer's caret in it, then the results.
  */
 export function WatchRaceView({ code }: { code: string }) {
   const { room, error } = useWatchedRoom(code);
@@ -152,7 +153,11 @@ export function WatchRaceView({ code }: { code: string }) {
           error={null}
         />
       ) : (
-        <RaceTrack players={room.players} me={undefined} racing={phase.kind === "racing"} />
+        <>
+          <RaceTrack players={room.players} me={undefined} racing={phase.kind === "racing"} />
+          {/* The text, with every racer's caret where they are in it. */}
+          {room.text && live && <WatchText text={room.text} players={room.players} />}
+        </>
       )}
     </div>
   );

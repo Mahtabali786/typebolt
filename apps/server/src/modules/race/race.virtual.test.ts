@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   botProfile,
+  BOT_RANGE,
   botSpeeds,
   botTimeline,
   ghostTimeline,
@@ -54,7 +55,7 @@ describe("bot timelines", () => {
     expect(new Set(bots.map((bot) => bot.profile.username)).size).toBe(3);
     for (const bot of bots) {
       expect(isVirtualId(bot.profile.userId)).toBe(true);
-      expect(bot.racer).toMatchObject({ kind: "bot", label: "Bot · 50 wpm" });
+      expect(bot.racer).toMatchObject({ kind: "bot", label: "50 wpm" });
     }
     expect(isVirtualId("0190a1b2-0000-7000-8000-000000000000")).toBe(false);
   });
@@ -105,5 +106,11 @@ describe("pace trackers", () => {
     expect(pace.finishAt).toBeNull();
     expect(pace.result).toMatchObject({ completed: false, correctChars: 2, durationMs: 250 });
     expect(pace.stats().finished).toBe(false);
+  });
+});
+
+describe("BOT_RANGE", () => {
+  it("fills a Quick Join room with 2 to 5 bots, however many people are online", () => {
+    expect(BOT_RANGE).toEqual([2, 5]);
   });
 });

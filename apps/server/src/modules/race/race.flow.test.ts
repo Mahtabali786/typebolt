@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import {
   buildTest,
+  graphemes,
   SOCKET_PATH,
   TypingEngine,
   type Ack,
@@ -43,7 +44,7 @@ const advance = (ms: number) => {
 const RACE_MS = 2500;
 const GRACE_MS = 2500;
 const run = randomUUID().slice(0, 8);
-const NAMES = ["host", "bob", "eve", "ann", "joe", "kim"] as const;
+const NAMES = ["host", "bob", "eve", "ann", "joe", "kim", "max", "lou"] as const;
 type Name = (typeof NAMES)[number];
 const usernames = NAMES.map((name) => `r${name}_${run}`);
 const emails = usernames.map((name) => `${name}@example.test`);
@@ -112,20 +113,43 @@ function ok<T>(ack: Ack<T>): T {
   return ack.data;
 }
 
-/** Types the assigned text like a person (110–138 ms per key), optionally with typos. */
+/**
+ * Types the assigned text like a person (110–138 ms per key), optionally with typos, each
+ * fixed at once with a backspace: races don't move past a wrong word.
+ */
 function play(assignment: RaceAssignment, typoEvery = 0): EngineEvent[] {
   const engine = new TypingEngine(buildTest(assignment.setup, assignment.seed).engine);
   let at = 1000;
   let index = 0;
+  const tick = () => {
+    at += 110 + (index % 5) * 7;
+    index++;
+  };
   while (engine.status !== "finished") {
     const snapshot = engine.snapshot(at);
     const word = snapshot.words[snapshot.cursor.word];
     if (!word) break;
     const expected = word.chars[snapshot.cursor.char]?.char ?? word.separator;
     const typo = typoEvery > 0 && index % typoEvery === typoEvery - 1 && expected !== " ";
-    engine.insert(typo ? "#" : expected, at);
-    at += 110 + (index % 5) * 7;
-    index++;
+    if (typo) {
+      engine.insert("#", at);
+      tick();
+      engine.deleteBackward(at);
+      tick();
+    }
+    engine.insert(expected, at);
+    tick();
+  }
+  return [...engine.events];
+}
+
+/** Mashes `keys` wrong letters, a space after every five: wrong words that never advance. */
+function mash(assignment: RaceAssignment, keys: number): EngineEvent[] {
+  const engine = new TypingEngine(buildTest(assignment.setup, assignment.seed).engine);
+  let at = 1000;
+  for (let key = 1; key <= keys; key++) {
+    engine.insert(key % 6 === 0 ? " " : "#", at);
+    at += 120;
   }
   return [...engine.events];
 }
@@ -348,7 +372,7 @@ describe("a two-player race", () => {
   it("builds live standings from validated keystrokes", async () => {
     const [hostAssignment, bobAssignment] = race.assignments;
     if (!hostAssignment || !bobAssignment) throw new Error("missing assignments");
-    events = [play(hostAssignment, 4), play(bobAssignment)];
+    events = [play(hostAssignment, 25), play(bobAssignment)];
 
     const standings = next(user("host").socket, "race:standings", (event) =>
       event.players.every((player) => player.finished),
@@ -436,6 +460,45 @@ describe("a two-player race", () => {
     ok(await user("host").socket.emitWithAck("room:leave", {}));
     ok(await user("bob").socket.emitWithAck("room:leave", {}));
     expect(await resultsOf(race.competitionId)).toHaveLength(2);
+  });
+});
+
+describe("wrong words in a race", () => {
+  it("doesn't move a racer past a wrong word, so mashing keys never finishes or leads", async () => {
+    const race = await startPrivateRace(["max", "lou"]);
+    const [maxAssignment, louAssignment] = race.assignments;
+    if (!maxAssignment || !louAssignment) throw new Error("missing assignments");
+    // The race's text needs each word right before the next one.
+    expect(maxAssignment.setup.correctWords).toBe(true);
+    const junk = mash(maxAssignment, 60);
+    const clean = play(louAssignment, 9); // typos, each fixed
+
+    const both = next(user("max").socket, "race:standings", (event) =>
+      event.players.some((player) => player.username === user("lou").username && player.finished),
+    );
+    await stream(user("max").socket, junk);
+    await stream(user("lou").socket, clean);
+    const live = new Map((await both).players.map((player) => [player.username, player] as const));
+    // Max typed 60 keys but is still on the first word: not finished, not ahead.
+    expect(live.get(user("max").username)).toMatchObject({ finished: false, progress: 0 });
+    // Their caret stays in the first word (of a short test text).
+    const first = graphemes(maxAssignment.setup.customText.split(" ")[0] ?? "").length;
+    expect(live.get(user("max").username)?.typed).toBeLessThanOrEqual(
+      first / graphemes(maxAssignment.setup.customText.trim()).length,
+    );
+    expect(live.get(user("lou").username)).toMatchObject({ position: 1, progress: 1 });
+
+    // Lou's run with fixed typos is a normal finish; Max leaves, and the race ends.
+    const finished = next(user("lou").socket, "room:state", stateIs("FINISHED"));
+    expect((await submit(user("lou").http, louAssignment, clean)).status).toBe(200);
+    ok(await user("max").socket.emitWithAck("room:leave", {}));
+    const state = await finished;
+    expect(state.players.find((player) => player.username === user("lou").username)).toMatchObject({
+      place: 1,
+      outcome: "FINISHED",
+      result: { completed: true },
+    });
+    ok(await user("lou").socket.emitWithAck("room:leave", {}));
   });
 });
 
@@ -769,6 +832,10 @@ describe("public rooms and rematches", () => {
       expect(assignment.setup.customText).toBe(joined.preview);
       expect(assignment.startsAt).toBe(joined.startsAt);
     }
+    // Spectators get the text from the countdown on, to follow each racer's caret in it.
+    const watched = ok(await user("ann").socket.emitWithAck("room:watch", { code: first.code }));
+    expect(watched.text).toBe(joined.preview);
+    ok(await user("ann").socket.emitWithAck("room:unwatch", { code: first.code }));
     const stats = (
       (await (await user("ann").http.get("/races/live")).json()) as {
         data: { online: number; racing: { races: number; players: number } };
@@ -833,7 +900,7 @@ describe("results while others race", () => {
     const kim = user("kim");
     const joe = user("joe");
     const kimEvents = play(kimTest);
-    const joeEvents = play(joeTest, 6);
+    const joeEvents = play(joeTest, 25);
 
     // Kim is through first: placed (with her speed chart) while the others still race.
     const placed = next(joe.socket, "room:state", (room) =>

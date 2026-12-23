@@ -12,10 +12,10 @@ interface Option {
 
 const TIME_LIMITS: readonly Option[] = [
   { value: "30", label: "30 s" },
-  { value: "60", label: "1 min" },
-  { value: "120", label: "2 min" },
-  { value: "180", label: "3 min" },
-  { value: "300", label: "5 min" },
+  { value: "60", label: "1:00" },
+  { value: "120", label: "2:00" },
+  { value: "180", label: "3:00" },
+  { value: "300", label: "5:00" },
 ];
 const TEXTS: readonly { value: RaceSettings["text"]; label: string }[] = [
   { value: "words", label: "Common words" },

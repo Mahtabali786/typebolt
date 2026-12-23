@@ -9,8 +9,10 @@ import { AppearanceLayer } from "@/features/appearance/components/appearance-lay
 import { AppearanceSync } from "@/features/appearance/components/appearance-sync";
 import { ChosenPattern } from "@/features/appearance/components/chosen-pattern";
 import { ChosenThemeSync } from "@/features/appearance/components/chosen-theme-sync";
+import { GuestImport } from "@/features/typing/components/guest-import";
 
 import { AuthProvider } from "./auth-provider";
+import { ThemeIcon } from "./theme-icon";
 import { ThemeSync } from "./theme-sync";
 
 export function AppProviders({ children }: { children: ReactNode }) {
@@ -20,6 +22,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
   return (
     <QueryClientProvider client={queryClient}>
       <ThemeSync />
+      <ThemeIcon />
       <AuthProvider>
         {/* Site-wide theme, background and effects (Settings → Appearance). */}
         <AppearanceSync />
@@ -28,6 +31,8 @@ export function AppProviders({ children }: { children: ReactNode }) {
         {/* And its background pattern, behind every page. */}
         <ChosenPattern />
         <AppearanceLayer />
+        {/* Tests typed before signing up move to the new account. */}
+        <GuestImport />
         {children}
       </AuthProvider>
     </QueryClientProvider>

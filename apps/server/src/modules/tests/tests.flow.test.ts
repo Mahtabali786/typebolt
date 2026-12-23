@@ -108,7 +108,8 @@ describe("issuing and submitting tests", () => {
     expect(response.status).toBe(200);
     const body = data(submittedTestSchema).parse(await response.json()).data;
     expect(body.result.wpm).toBeCloseTo(wpm, 10);
-    expect(body.result.errors).toBe(1);
+    // The typo, and the space that ends the word it left wrong.
+    expect(body.result.errors).toBe(2);
     expect(body.integrity).toEqual({ status: "VERIFIED", flags: [] });
     expect(body.personalBest).toMatchObject({ comparable: true, isNew: true, previous: null });
   });
@@ -227,6 +228,12 @@ describe("analytics", () => {
     const total = body.keys.reduce((sum, key) => sum + key.presses, 0);
     expect(total).toBeGreaterThan(100);
     expect(body.keys.every((key) => key.accuracy >= 0 && key.accuracy <= 100)).toBe(true);
+    // What the keys cost comes from the results themselves, and adds up.
+    const { impact } = body;
+    expect(impact?.tests).toBeGreaterThan(0);
+    const cost = impact?.keys.reduce((sum, key) => sum + key.totalWpm, 0) ?? NaN;
+    expect(cost).toBeCloseTo(impact?.recoverableWpm ?? NaN, 6);
+    expect(impact?.potentialWpm).toBeCloseTo((impact?.currentWpm ?? NaN) + cost, 6);
   });
 
   it("error patterns classify word mistakes", async () => {
@@ -290,5 +297,35 @@ describe("sharing a result card", () => {
     });
     expect((await stranger.post(`/tests/${issued.attemptId}/share`)).status).toBe(404);
     await prisma.user.deleteMany({ where: { email: `other_${run}@example.test` } });
+  });
+});
+
+// Last: the saved junk run would change the counts the analytics tests above expect.
+describe("junk runs", () => {
+  it("saves an all-wrong run without a record, XP or badges", async () => {
+    // A setup no other test uses: this would otherwise be its first, and so best, result.
+    const junk = await issue({ mode: "words", wordCount: 50 });
+    const built = buildTest(junk.setup, junk.seed);
+    const engine = new TypingEngine(built.engine);
+    let at = 1000;
+    let index = 0;
+    while (engine.status !== "finished") {
+      const snapshot = engine.snapshot(at);
+      const word = snapshot.words[snapshot.cursor.word];
+      if (!word) break;
+      const next = word.chars[snapshot.cursor.char]?.char;
+      // Every letter wrong; the spaces between the words right.
+      engine.insert(next === undefined ? word.separator : next === "#" ? "%" : "#", at);
+      at += 120 + (index % 7) * 9; // human-like uneven rhythm
+      index++;
+    }
+    const response = await submit(junk.attemptId, [...engine.events]);
+    expect(response.status).toBe(200);
+    const body = data(submittedTestSchema).parse(await response.json()).data;
+    expect(body.result.wpm).toBe(0);
+    expect(body.integrity).toEqual({ status: "VERIFIED", flags: [] });
+    expect(body.personalBest).toMatchObject({ comparable: true, isNew: false, previous: null });
+    expect(body.achievements).toEqual([]);
+    expect(body.progression).toBeNull();
   });
 });

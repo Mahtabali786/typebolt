@@ -9,6 +9,9 @@ const isDev = process.env.NODE_ENV !== "production";
 /** HTTPS-only measures apply when the public site is HTTPS (not to local production builds). */
 const isHttps = (process.env.NEXT_PUBLIC_SITE_URL ?? "").startsWith("https://");
 
+/** Analytics is off unless this is set (src/lib/track.ts). */
+const googleAnalytics = Boolean(process.env.NEXT_PUBLIC_GA_ID);
+
 /** The realtime server's origin, over HTTP (polling) and WebSocket. */
 function socketSources(): string[] {
   const url = new URL(process.env.NEXT_PUBLIC_SOCKET_URL ?? "http://localhost:4000");
@@ -21,15 +24,16 @@ function socketSources(): string[] {
  * still allowed because statically generated pages can't carry a per-request nonce (the
  * theme script, Next.js bootstrap data and JSON-LD are inline). React escapes all
  * user-generated text, and no page renders user HTML. Connections go only to this origin
- * and the realtime server. Dev mode adds eval for React's debugging tools.
+ * and the realtime server, plus Google Analytics when NEXT_PUBLIC_GA_ID turns it on. Dev mode
+ * adds eval for React's debugging tools.
  */
 const contentSecurityPolicy = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
+  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}${googleAnalytics ? " https://www.googletagmanager.com" : ""}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self'",
-  `connect-src 'self' ${socketSources().join(" ")}`,
+  `connect-src 'self' ${socketSources().join(" ")}${googleAnalytics ? " https://*.google-analytics.com https://*.googletagmanager.com" : ""}`,
   "media-src 'self'",
   "object-src 'none'",
   "base-uri 'self'",
@@ -60,18 +64,24 @@ const nextConfig: NextConfig = {
   }),
   poweredByHeader: false,
   // Proxying keeps REST calls same-origin, so auth cookies stay first-party and no CORS is needed.
-  // The typing test moved to /typing-test (an indexable landing page).
+  // Old addresses go straight to the closest page there is now (no redirect to a redirect).
   redirects: () =>
     Promise.resolve([
-      { source: "/test", destination: "/typing-test", permanent: true },
-      // The exam simulator was retired: old links land on the academy.
-      { source: "/exams", destination: "/academy", permanent: true },
-      { source: "/exams/:path*", destination: "/academy", permanent: true },
+      // The typing test is the home page.
+      { source: "/test", destination: "/", permanent: true },
+      { source: "/typing-test", destination: "/", permanent: true },
+      // Retired: the exam simulator, the academy with its lessons, and tournaments.
+      { source: "/exams/:path*", destination: "/typing-test/job", permanent: true },
+      { source: "/academy/:path*", destination: "/typing-practice", permanent: true },
+      { source: "/typing-lessons", destination: "/typing-practice", permanent: true },
+      { source: "/tournaments/:path*", destination: "/competitions", permanent: true },
     ]),
   rewrites: () => Promise.resolve([{ source: "/api/:path*", destination: `${apiUrl}/api/:path*` }]),
   headers: () =>
     Promise.resolve([
       { source: "/:path*", headers: securityHeaders },
+      // API answers are data, not pages: never listed in search (app/robots.ts).
+      { source: "/api/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex" }] },
       // Pages opened from email links carry single-use tokens in the URL: never leak them
       // to third parties through the Referer header.
       ...["/reset-password", "/verify-email"].map((source) => ({

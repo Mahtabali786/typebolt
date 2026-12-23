@@ -14,6 +14,7 @@ import {
 } from "@typinglab/shared";
 
 import { prisma } from "../../services/database.js";
+import { NOT_IMPORTED } from "../tests/tests.repository.js";
 import { logger } from "../../utils/logger.js";
 
 /**
@@ -82,10 +83,11 @@ async function backfill(code: string): Promise<void> {
   } else if (kind === "practiceMinutes") {
     await prisma.$executeRaw`
       INSERT INTO user_achievements (user_id, achievement_id, progress)
-      SELECT t.user_id, ${created.id}::uuid, LEAST(SUM(r.duration_ms) / 1000, 2000000000)::int
-      FROM typing_attempts t JOIN typing_results r ON r.attempt_id = t.id
-      WHERE t.status = 'COMPLETED' AND t.integrity_status = 'VERIFIED' AND t.user_id IS NOT NULL
-      GROUP BY t.user_id
+      SELECT a.user_id, ${created.id}::uuid, LEAST(SUM(r.duration_ms) / 1000, 2000000000)::int
+      FROM typing_attempts a JOIN typing_results r ON r.attempt_id = a.id
+      WHERE a.status = 'COMPLETED' AND a.integrity_status = 'VERIFIED' AND a.user_id IS NOT NULL
+        AND ${NOT_IMPORTED}
+      GROUP BY a.user_id
       ON CONFLICT (user_id, achievement_id)
       DO UPDATE SET progress = GREATEST(user_achievements.progress, EXCLUDED.progress)`;
   }
@@ -235,9 +237,9 @@ export async function activeDays(
   const since = new Date(now.getTime() - 400 * 86_400_000);
   const rows = await prisma.$queryRaw<{ day: string }[]>`
     SELECT DISTINCT to_char(completed_at AT TIME ZONE ${zone}, 'YYYY-MM-DD') AS day
-    FROM typing_attempts
+    FROM typing_attempts a
     WHERE user_id = ${userId}::uuid AND status = 'COMPLETED'
-      AND integrity_status = 'VERIFIED' AND completed_at >= ${since}`;
+      AND integrity_status = 'VERIFIED' AND completed_at >= ${since} AND ${NOT_IMPORTED}`;
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(now);
   return { days: rows.map((row) => row.day), today };
 }

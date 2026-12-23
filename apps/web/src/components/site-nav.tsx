@@ -8,11 +8,10 @@ import { cx } from "@/lib/cx";
 
 const LINKS = [
   { href: "/", label: "Typing test" },
-  { href: "/academy", label: "Academy" },
   { href: "/race", label: "Race" },
   { href: "/competitions", label: "Competitions" },
-  { href: "/leaderboards", label: "Leaderboards" },
   { href: "/practice", label: "Practice" },
+  { href: "/leaderboards", label: "Leaderboards" },
   { href: "/analytics", label: "Analytics" },
 ] as const;
 
@@ -117,6 +116,9 @@ export function SiteNav() {
                   key={link.href}
                   href={link.href}
                   aria-current={active ? "page" : undefined}
+                  onClick={() => {
+                    setOpenOn(null);
+                  }}
                   className={cx(PILL, "px-3.5 py-2", active ? ACTIVE : IDLE)}
                 >
                   {link.label}

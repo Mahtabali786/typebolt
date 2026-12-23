@@ -22,7 +22,6 @@ import type { AuthContext } from "../../types/auth.js";
 import { TtlCache } from "../../utils/cache.js";
 import { HttpError } from "../../utils/http-error.js";
 import { friendIds } from "../social/social.repository.js";
-import { readState } from "../tournaments/tournaments.service.js";
 import {
   leaderboardRepository,
   type RaceRow,
@@ -420,25 +419,10 @@ export async function champions(now = new Date()): Promise<Champions> {
     }),
   );
 
-  const cups = await leaderboardRepository.completedTournaments(6);
-  const cupWinners = cups.flatMap((cup) => {
-    const winner = readState(cup.settings).rounds.at(-1)?.[0]?.winner;
-    return winner
-      ? [
-          {
-            userId: winner,
-            wpm: null,
-            accuracy: null,
-            label: cup.name,
-            at: cup.endsAt ?? cup.startsAt ?? cup.createdAt,
-          },
-        ]
-      : [];
-  });
-
   return {
     periods,
-    tournaments: await championsOf(cupWinners),
+    // The weekly cup was retired: no tournament winners to list.
+    tournaments: [],
     hallOfFame: await championsOf(records.filter((record) => record !== null)),
     computedAt: now.toISOString(),
   };

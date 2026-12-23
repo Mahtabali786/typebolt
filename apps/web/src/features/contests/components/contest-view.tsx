@@ -13,7 +13,6 @@ import { useCallback, useEffect, useState } from "react";
 
 import { Alert } from "@/components/ui/alert";
 import { Avatar } from "@/components/ui/avatar";
-import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useAuth } from "@/features/auth/api";
 import { IssuedTestRunner } from "@/features/typing/components/issued-test-runner";
@@ -42,12 +41,19 @@ function titleOf(contest: ContestDetail): string {
   return contest.name ?? `${LANGUAGES[contest.language].name} competition`;
 }
 
+/** What kind of competition this is, for its small label. */
+function kindLabel(contest: ContestDetail): string {
+  if (contest.weekly) return "Weekly cup";
+  if (contest.daily) return "Daily race";
+  return contest.visibility === "PRIVATE" ? "Private competition" : "Competition";
+}
+
 function CopyLink({ code }: { code: string }) {
   const [copied, setCopied] = useState(false);
   return (
-    <Button
-      variant="secondary"
-      className="h-8 px-2.5 text-xs"
+    <button
+      type="button"
+      className="cp-button-ghost cp-button-sm"
       onClick={() => {
         void navigator.clipboard
           .writeText(`${window.location.origin}/competitions/${code}`)
@@ -59,8 +65,8 @@ function CopyLink({ code }: { code: string }) {
           });
       }}
     >
-      {copied ? "Link copied" : "Copy link"}
-    </Button>
+      {copied ? "Link copied ✓" : "Copy link"}
+    </button>
   );
 }
 
@@ -82,31 +88,31 @@ function RankBadge({ rank }: { rank: number }) {
 
 function StandingRow({ row, mine, now }: { row: ContestStanding; mine: boolean; now: number }) {
   return (
-    <tr className={cx(mine && "bg-accent-soft/70")}>
-      <td className="px-2 py-2">
+    <tr data-mine={mine ? "" : undefined}>
+      <td>
         <RankBadge rank={row.rank} />
       </td>
-      <td className="px-2 py-2">
+      <td>
         <Link href={`/u/${row.player.username}`} className="flex min-w-0 items-center gap-2">
           <Avatar name={row.player.displayName} url={row.player.avatarUrl} size="xs" />
           <span className="truncate font-medium hover:underline">{row.player.displayName}</span>
           {mine && <span className="text-xs text-accent">you</span>}
         </Link>
       </td>
-      <td className="px-2 py-2 text-end font-semibold tabular-nums">{Math.round(row.wpm)}</td>
-      <td className="px-2 py-2 text-end tabular-nums">{row.accuracy.toFixed(1)}%</td>
-      <td className="hidden px-2 py-2 text-end tabular-nums md:table-cell">
+      <td className="text-end font-semibold tabular-nums">{Math.round(row.wpm)}</td>
+      <td className="text-end tabular-nums">{row.accuracy.toFixed(1)}%</td>
+      <td className="hidden text-end tabular-nums md:table-cell">
         <span className="text-success">{row.correctChars}</span>
-        <span className="text-fg-subtle"> | </span>
+        <span className="text-fg-muted"> | </span>
         <span className="text-error">{row.incorrectChars}</span>
       </td>
-      <td className="hidden px-2 py-2 text-end tabular-nums md:table-cell">
+      <td className="hidden text-end tabular-nums md:table-cell">
         <span className="text-success">{row.correctWords}</span>
-        <span className="text-fg-subtle"> | </span>
+        <span className="text-fg-muted"> | </span>
         <span className="text-error">{row.wrongWords}</span>
       </td>
-      <td className="px-2 py-2 text-end text-fg-muted tabular-nums">{row.attempts}</td>
-      <td className="hidden px-2 py-2 text-end text-fg-muted tabular-nums sm:table-cell">
+      <td className="text-end text-fg-muted tabular-nums">{row.attempts}</td>
+      <td className="hidden text-end text-fg-muted tabular-nums sm:table-cell">
         {shortSpan(now - Date.parse(row.bestAt))} ago
       </td>
     </tr>
@@ -121,39 +127,43 @@ function Standings({ contest, now }: { contest: ContestDetail; now: number }) {
     you !== null && contest.standings.some((row) => row.player.username === you.player.username);
   if (contest.standings.length === 0) {
     return (
-      <p className="border-y border-border py-6 text-sm text-fg-muted">
-        {contest.ended ? "Nobody finished this competition." : "No results yet. Be the first."}
-      </p>
+      <div className="cp-card cp-empty">
+        <span className="cp-empty-icon" aria-hidden="true">
+          🏁
+        </span>
+        <p className="font-semibold">
+          {contest.ended ? "Nobody finished this competition" : "No results yet"}
+        </p>
+        <p className="text-sm text-fg-muted">
+          {contest.ended
+            ? "It ended without a single finished try."
+            : "Be the first on the board: your best try sets the time to beat."}
+        </p>
+      </div>
     );
   }
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[28rem] text-sm">
-        <thead className="text-[11px] tracking-wide text-fg-muted uppercase">
-          <tr className="border-b border-border">
-            <th className="w-10 px-2 py-2 text-start font-medium">#</th>
-            <th className="px-2 py-2 text-start font-medium">Player</th>
-            <th className="px-2 py-2 text-end font-medium">WPM</th>
-            <th className="px-2 py-2 text-end font-medium">Accuracy</th>
-            <th
-              className="hidden px-2 py-2 text-end font-medium md:table-cell"
-              title="Correct | wrong keystrokes"
-            >
+    <div className="cp-card overflow-x-auto">
+      <table className="cp-table min-w-[28rem]">
+        <thead>
+          <tr>
+            <th className="w-12 text-start">#</th>
+            <th className="text-start">Player</th>
+            <th className="text-end">WPM</th>
+            <th className="text-end">Accuracy</th>
+            <th className="hidden text-end md:table-cell" title="Correct | wrong keystrokes">
               Keystrokes
             </th>
-            <th
-              className="hidden px-2 py-2 text-end font-medium md:table-cell"
-              title="Correct | wrong words"
-            >
+            <th className="hidden text-end md:table-cell" title="Correct | wrong words">
               Words
             </th>
-            <th className="px-2 py-2 text-end font-medium" title="Tries">
+            <th className="text-end" title="Tries">
               Tries
             </th>
-            <th className="hidden px-2 py-2 text-end font-medium sm:table-cell">Best</th>
+            <th className="hidden text-end sm:table-cell">Best</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-border">
+        <tbody>
           {contest.standings.map((row) => (
             <StandingRow
               key={row.player.username}
@@ -165,7 +175,7 @@ function Standings({ contest, now }: { contest: ContestDetail; now: number }) {
           {you && !listed && (
             <>
               <tr aria-hidden="true">
-                <td colSpan={8} className="px-2 py-1 text-center text-xs text-fg-subtle">
+                <td colSpan={8} className="py-1 text-center text-xs text-fg-muted">
                   ⋯
                 </td>
               </tr>
@@ -175,7 +185,7 @@ function Standings({ contest, now }: { contest: ContestDetail; now: number }) {
         </tbody>
       </table>
       {contest.participants > CONTEST_STANDINGS_MAX && (
-        <p className="mt-2 text-xs text-fg-muted">
+        <p className="border-t border-border px-3 py-2 text-xs text-fg-muted">
           Showing the top {CONTEST_STANDINGS_MAX} of {contest.participants} players.
         </p>
       )}
@@ -187,10 +197,13 @@ function Winner({ contest }: { contest: ContestDetail }) {
   const leader = contest.leader;
   if (!leader) return null;
   return (
-    <div className="flex items-center gap-4 rounded-(--radius-card) border border-accent/40 bg-accent-soft p-4">
+    <div className="cp-hero flex items-center gap-4 p-5">
+      <span className="text-3xl" aria-hidden="true">
+        🏆
+      </span>
       <Avatar name={leader.displayName} url={leader.avatarUrl} size="md" />
-      <div className="flex flex-col">
-        <span className="text-xs font-medium tracking-wide text-accent uppercase">Winner</span>
+      <div className="flex flex-col gap-1">
+        <span className="cp-eyebrow self-start">Winner</span>
         <span className="text-lg font-semibold">
           {leader.displayName}{" "}
           <span className="text-fg-muted tabular-nums">· {Math.round(leader.wpm)} wpm</span>
@@ -215,9 +228,9 @@ function StartCard({
   const { isAuthenticated, user } = useAuth();
   const you = contest.you;
   return (
-    <section className="flex flex-col gap-4 rounded-(--radius-card) border border-border bg-surface p-5 sm:flex-row sm:items-center sm:justify-between">
-      <div className="flex flex-col gap-1">
-        <h2 className="font-semibold">{you ? "Beat your best" : "Take part"}</h2>
+    <section className="cp-card flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+      <div className="flex flex-col gap-1.5">
+        <h2 className="cp-title text-lg">{you ? "Beat your best" : "Take part"}</h2>
         <p className="text-sm text-fg-muted">
           {CONTEST_TEST_SECONDS / 60}-minute test · the most common{" "}
           {LANGUAGES[contest.language].name} words · the same text every try
@@ -238,18 +251,25 @@ function StartCard({
       {user?.isGuest ? (
         <Link
           href={`/signup?next=${encodeURIComponent(`/competitions/${contest.code}`)}`}
-          className="inline-flex h-10 items-center justify-center rounded-lg bg-accent px-4 text-sm font-medium text-accent-fg hover:opacity-90"
+          className="cp-button"
         >
           Create a free account to compete
         </Link>
       ) : isAuthenticated ? (
-        <Button pending={starting} onClick={onStart} className="sm:min-w-32">
-          {you ? "Try again" : "Start"}
-        </Button>
+        <button
+          type="button"
+          className="cp-button sm:min-w-36"
+          disabled={starting}
+          aria-busy={starting}
+          onClick={onStart}
+        >
+          {starting ? <Spinner /> : null}
+          {starting ? "Preparing…" : you ? "Try again" : "Start the test"}
+        </button>
       ) : (
         <Link
           href={`/login?next=${encodeURIComponent(`/competitions/${contest.code}`)}`}
-          className="inline-flex h-10 items-center justify-center rounded-lg bg-accent px-4 text-sm font-medium text-accent-fg hover:opacity-90"
+          className="cp-button"
         >
           Sign in to compete
         </Link>
@@ -263,44 +283,50 @@ function ContestRunner({
   session,
   contest,
   starting,
+  ended,
   onNext,
   onExit,
 }: {
   session: ContestSession;
   contest: ContestDetail;
   starting: boolean;
+  /** The deadline passed during this run: it still counts, but there's no next try. */
+  ended: boolean;
   onNext: () => void;
   onExit: () => void;
 }) {
   const next = useCallback(() => {
-    if (!starting) onNext();
-  }, [starting, onNext]);
+    if (ended) onExit();
+    else if (!starting) onNext();
+  }, [ended, starting, onNext, onExit]);
   return (
     <IssuedTestRunner
       test={session}
       label={titleOf(contest)}
       onNext={next}
-      nextLabel={starting ? "Preparing…" : "Try again"}
+      nextLabel={ended ? "Final standings" : starting ? "Preparing…" : "Try again"}
       inputLabel="Type the competition text shown"
       dense
       header={
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <p className="text-xs font-medium tracking-wide text-accent uppercase">Competition</p>
-            <h2 className="text-xl font-semibold">{titleOf(contest)}</h2>
+        <div className="cp-root flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-col items-start gap-1.5">
+            <span className="cp-eyebrow">{kindLabel(contest)}</span>
+            <h2 className="cp-title text-2xl">{titleOf(contest)}</h2>
           </div>
-          <div className="flex items-center gap-4 text-sm">
+          <div className="flex items-center gap-3 text-sm">
             {contest.you && (
-              <div className="text-end">
-                <p className="text-xs text-fg-muted">Your best</p>
-                <p className="font-semibold tabular-nums">
+              <div className="cp-card px-3.5 py-2 text-end">
+                <p className="text-[11px] font-semibold tracking-wide text-fg-muted uppercase">
+                  Your best
+                </p>
+                <p className="font-bold tabular-nums">
                   {Math.round(contest.you.wpm)} wpm · #{contest.you.rank}
                 </p>
               </div>
             )}
-            <Button variant="ghost" className="h-8 px-2.5 text-xs" onClick={onExit}>
-              ← Standings
-            </Button>
+            <button type="button" className="cp-back" onClick={onExit}>
+              <span aria-hidden="true">←</span> Standings
+            </button>
           </div>
         </div>
       }
@@ -345,13 +371,16 @@ export function ContestView({ code }: { code: string }) {
   const left = Date.parse(data.endsAt) - now;
   const over = ended || left <= 0;
 
-  if (session && !over) {
+  // A run started before the deadline still counts (the server checks its start time), so
+  // it isn't taken away when the competition ends mid-test.
+  if (session) {
     return (
       <ContestRunner
         key={session.attemptId}
         session={session}
         contest={data}
         starting={start.isPending}
+        ended={over}
         onNext={play}
         onExit={() => {
           setSession(null);
@@ -362,32 +391,44 @@ export function ContestView({ code }: { code: string }) {
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <Link href="/competitions" className="text-sm text-fg-muted hover:text-fg">
-        ← All competitions
+    <div className="cp-root mx-auto flex w-full max-w-content flex-col gap-6">
+      <Link href="/competitions" className="cp-back">
+        <span aria-hidden="true">←</span> All competitions
       </Link>
 
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex flex-col gap-1">
-          <p className="flex items-center gap-2 text-xs font-medium tracking-wide text-accent uppercase">
-            <span className="rounded bg-accent-soft px-1.5 py-0.5">{data.language}</span>
+      <header className="cp-hero flex flex-wrap items-start justify-between gap-6 p-6 sm:p-8">
+        <div className="flex min-w-0 flex-col items-start gap-2.5">
+          <span className="cp-eyebrow">
+            <span className="rounded-full bg-accent px-1.5 text-[10px] text-accent-fg uppercase">
+              {data.language}
+            </span>
             {data.weekly
               ? "Weekly cup · Monday to Monday, UTC"
               : data.daily
                 ? "Daily race · a new one at midnight UTC"
                 : `${data.visibility === "PRIVATE" ? "Private competition" : "Public competition"} · ${durationLabel(data.durationHours)}`}
-          </p>
-          <h1 className="text-3xl font-bold tracking-tight">{titleOf(data)}</h1>
-          <p className="text-sm text-fg-muted">
-            {data.host ? `Created by ${data.host.displayName}` : "TypeBolt"} · {data.participants}{" "}
-            {data.participants === 1 ? "player" : "players"} · {data.finished}{" "}
-            {data.finished === 1 ? "try" : "tries"}
+          </span>
+          <h1 className="cp-title text-4xl sm:text-5xl">{titleOf(data)}</h1>
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-fg-muted">
+            <span>{data.host ? `Created by ${data.host.displayName}` : "By TypeBolt"}</span>
+            <span aria-hidden="true">·</span>
+            <span>
+              <span className="font-semibold text-fg tabular-nums">{data.participants}</span>{" "}
+              {data.participants === 1 ? "player" : "players"}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              <span className="font-semibold text-fg tabular-nums">{data.finished}</span>{" "}
+              {data.finished === 1 ? "try" : "tries"}
+            </span>
           </p>
         </div>
-        <div className="flex flex-col items-end gap-2">
-          <div className="text-end" aria-live="off">
-            <p className="text-xs text-fg-muted">{over ? "Ended" : "Ends in"}</p>
-            <p className="text-2xl font-semibold tabular-nums">
+        <div className="flex flex-col items-start gap-3 sm:items-end">
+          <div className="sm:text-end" aria-live="off">
+            <p className="text-[11px] font-semibold tracking-wide text-fg-muted uppercase">
+              {over ? "Ended" : "Ends in"}
+            </p>
+            <p className="cp-countdown mt-1">
               {over
                 ? new Date(data.endsAt).toLocaleString(undefined, {
                     dateStyle: "medium",
@@ -417,8 +458,8 @@ export function ContestView({ code }: { code: string }) {
         </p>
       )}
 
-      <section aria-labelledby="standings" className="flex flex-col gap-2">
-        <h2 id="standings" className="font-semibold">
+      <section aria-labelledby="standings" className="flex flex-col gap-3">
+        <h2 id="standings" className="cp-title text-xl">
           {over ? "Final standings" : "Standings"}
         </h2>
         <Standings contest={data} now={now} />

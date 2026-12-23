@@ -38,6 +38,9 @@ export function DailyRaceCard({
   const scheduled = useScheduledContest(kind, language);
   const now = useNow();
   const contest = scheduled.data;
+  // The card's own height while it loads, so the page below stays put.
+  if (scheduled.isPending)
+    return <div aria-hidden="true" className="cp-hero min-h-[8.5rem] sm:min-h-[5.4rem]" />;
   if (!contest) return null;
   const start = new Date(contest.startsAt);
   const day = start.toLocaleDateString(undefined, { day: "numeric", timeZone: "UTC" });
@@ -45,7 +48,7 @@ export function DailyRaceCard({
   return (
     <Link
       href={`/competitions/${contest.code}`}
-      className="group flex items-center justify-between gap-4 rounded-(--radius-card) border border-accent/40 bg-accent-soft/50 px-5 py-4 transition-colors hover:border-accent"
+      className="cp-hero group flex items-center justify-between gap-4 px-5 py-4 transition-[border-color,transform] duration-200 hover:-translate-y-0.5 hover:border-accent motion-reduce:hover:translate-y-0"
     >
       <span className="flex min-w-0 flex-1 items-center gap-4">
         <span
@@ -94,9 +97,7 @@ export function DailyRaceCard({
           </span>
         </span>
       </span>
-      <span className="shrink-0 rounded-full bg-accent px-4 py-1.5 text-sm font-semibold text-accent-fg transition-transform group-hover:scale-105">
-        {weekly ? "Enter" : "Play"}
-      </span>
+      <span className="cp-button cp-button-sm shrink-0">{weekly ? "Enter" : "Play"}</span>
     </Link>
   );
 }

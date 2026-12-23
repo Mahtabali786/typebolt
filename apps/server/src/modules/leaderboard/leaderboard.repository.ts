@@ -1,5 +1,6 @@
 import { Prisma } from "../../generated/prisma/client.js";
 import { prisma } from "../../services/database.js";
+import { NOT_IMPORTED } from "../tests/tests.repository.js";
 
 /**
  * Leaderboard queries. Each returns the complete ranking for one board (every eligible
@@ -68,6 +69,7 @@ export const leaderboardRepository = {
         JOIN typing_tests t ON t.id = a.test_id
         JOIN typing_results r ON r.attempt_id = a.id
         WHERE a.context = 'TEST' AND a.integrity_status = 'VERIFIED' AND a.status = 'COMPLETED'
+          AND ${NOT_IMPORTED}
           ${since} ${until}
           AND t.mode::text = ${input.mode} AND t.language_code = ${input.language}
           AND ${lengthFilter}
@@ -169,21 +171,12 @@ export const leaderboardRepository = {
         JOIN typing_results r ON r.attempt_id = a.id
         WHERE a.user_id = ANY(${userIds}::uuid[])
           AND a.context = 'TEST' AND a.integrity_status = 'VERIFIED' AND a.status = 'COMPLETED'
+          AND ${NOT_IMPORTED}
           AND t.mode::text = ${input.mode} AND t.language_code = ${input.language}
           AND ${speedLength(input)}
           AND t.variant = 'STANDARD' AND NOT t.punctuation AND NOT t.numbers
       ) recent
       WHERE n <= ${limit}
       GROUP BY user_id`;
-  },
-
-  /** The latest completed tournaments with their bracket state. */
-  completedTournaments(limit: number) {
-    return prisma.tournament.findMany({
-      where: { status: "COMPLETED" },
-      orderBy: [{ startsAt: "desc" }, { createdAt: "desc" }],
-      take: limit,
-      select: { name: true, settings: true, startsAt: true, endsAt: true, createdAt: true },
-    });
   },
 };

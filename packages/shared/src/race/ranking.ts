@@ -7,8 +7,8 @@
 export type RaceOutcome = "FINISHED" | "DNF" | "LEFT";
 
 /**
- * How a room ranks its racers. "standard": as above. "sudden-death": how far each got
- * before their first mistake (a clean run all the way, then by speed). "accuracy": the
+ * How a room ranks its racers. "standard": as above. "sudden-death": the first mistake puts
+ * a racer out; clean runs first, then how far each got before their mistake. "accuracy": the
  * most accurate first, speed only breaking ties.
  */
 export const RACE_MODES = ["standard", "sudden-death", "accuracy", "knockout"] as const;
@@ -30,7 +30,7 @@ export interface RaceEntry {
    * the keystrokes); null when the run had none.
    */
   cleanChars?: number | null;
-  /** Knockout: when this racer was knocked out (server time); null while still in. */
+  /** Knockout or sudden death: when this racer went out (server time); null while still in. */
   outAt?: number | null;
 }
 
@@ -45,19 +45,13 @@ export function rankRace(
   mode: RaceMode = "standard",
 ): RaceStanding[] {
   if (mode === "knockout") return rankKnockout(entries);
+  if (mode === "sudden-death") return rankSuddenDeath(entries);
   const placed = entries
     .filter((entry) => !entry.left && entry.result?.verified === true)
     .sort((a, b) => {
       const x = a.result;
       const y = b.result;
       if (!x || !y) return 0;
-      if (mode === "sudden-death") {
-        // Clean all the way beats any mistake; otherwise, further before the first one.
-        const reach = (entry: RaceEntry) =>
-          entry.cleanChars ??
-          (entry.result?.completed ? Number.MAX_SAFE_INTEGER : (entry.result?.correctChars ?? 0));
-        return reach(b) - reach(a) || y.wpm - x.wpm;
-      }
       if (mode === "accuracy" && x.completed === y.completed) {
         return y.accuracy - x.accuracy || y.wpm - x.wpm;
       }
@@ -82,6 +76,50 @@ export function rankRace(
     standings.push({ key: entry.key, place: null, outcome: entry.left ? "LEFT" : "DNF" });
   }
   return standings;
+}
+
+/**
+ * Sudden death: the first mistake puts a racer out at once. Those who stayed clean first
+ * (ranked as a standard race among themselves), then those who went out, the furthest
+ * before their mistake placed highest (a tie: whoever lasted longer). An out racer needs
+ * no result: their run stopped at the mistake.
+ */
+function rankSuddenDeath(entries: readonly RaceEntry[]): RaceStanding[] {
+  const isOut = (entry: RaceEntry) =>
+    (entry.outAt !== null && entry.outAt !== undefined) ||
+    (entry.cleanChars !== null && entry.cleanChars !== undefined);
+  const survivors = rankRace(
+    entries.filter((entry) => !isOut(entry)),
+    "standard",
+  );
+  const placedSurvivors = survivors.filter((standing) => standing.place !== null);
+  const out = entries
+    .filter((entry) => isOut(entry) && !entry.left)
+    .sort(
+      (a, b) =>
+        (b.cleanChars ?? 0) - (a.cleanChars ?? 0) ||
+        (b.outAt ?? Number.MAX_SAFE_INTEGER) - (a.outAt ?? Number.MAX_SAFE_INTEGER),
+    );
+  const outStandings: RaceStanding[] = [];
+  out.forEach((entry, index) => {
+    const previous = out[index - 1];
+    const tied =
+      previous !== undefined &&
+      (previous.cleanChars ?? 0) === (entry.cleanChars ?? 0) &&
+      previous.outAt === entry.outAt;
+    outStandings.push({
+      key: entry.key,
+      place: tied
+        ? (outStandings[index - 1]?.place ?? placedSurvivors.length + index + 1)
+        : placedSurvivors.length + index + 1,
+      outcome: "DNF",
+    });
+  });
+  const rest = survivors.filter((standing) => standing.place === null);
+  const left = entries
+    .filter((entry) => isOut(entry) && entry.left)
+    .map((entry) => ({ key: entry.key, place: null, outcome: "LEFT" as const }));
+  return [...placedSurvivors, ...outStandings, ...rest, ...left];
 }
 
 /**

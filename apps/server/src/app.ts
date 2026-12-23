@@ -22,9 +22,9 @@ export function createApp(): Express {
   app.use(helmet({ crossOriginResourcePolicy: { policy: "same-site" } }));
   app.use(corsMiddleware);
   // Event logs of finished tests (up to ~40k events for a 10-minute test) need more room
-  // than ordinary JSON bodies; every other route keeps the small default limit.
+  // than ordinary JSON bodies, as do the tests moved from a browser at sign-up; every other route keeps the small default limit.
   // A body already parsed by the first parser is skipped by the second.
-  app.use(/^\/api\/v\d+\/tests\/[^/]+\/submit$/, express.json({ limit: "2mb" }));
+  app.use(/^\/api\/v\d+\/tests\/(?:[^/]+\/submit|import)$/, express.json({ limit: "2mb" }));
   app.use(express.json({ limit: env.BODY_LIMIT }));
 
   app.use(API_PREFIX, createApiRouter());

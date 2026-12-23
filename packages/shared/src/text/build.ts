@@ -143,6 +143,11 @@ export function textDirection(text: string): "ltr" | "rtl" {
   return strong && /[\p{Script=Arabic}\p{Script=Hebrew}]/u.test(strong[0]) ? "rtl" : "ltr";
 }
 
+/** Small letters, by the language's own rules (Turkish I → ı). */
+const lowercased = (text: string, language: LanguageCode) =>
+  // Elsewhere İ would become an i with a loose dot after it, which no keyboard types.
+  text.replaceAll("İ", "i").toLocaleLowerCase(language);
+
 const wordCountOf = (text: string) => text.trim().split(/\s+/).length;
 
 /**
@@ -180,6 +185,12 @@ export function buildTest(input: TestSetup, seed: number): BuiltTest {
       break;
   }
 
+  if (setup.lowercase) {
+    text = lowercased(text, setup.language);
+    const more = moreText;
+    if (more) moreText = () => lowercased(more(), setup.language);
+  }
+
   const limited = setup.mode === "custom" && setup.timeLimitSeconds > 0;
   const engine: EngineConfig = {
     text,
@@ -187,6 +198,7 @@ export function buildTest(input: TestSetup, seed: number): BuiltTest {
     ...(setup.mode === "time" && { durationMs: setup.seconds * 1000 }),
     ...(limited && { durationMs: setup.timeLimitSeconds * 1000 }),
     stopOnError: setup.stopOnError,
+    correctWords: setup.correctWords,
     // The no-backspace challenge is a scoring rule, so the engine enforces it.
     allowBackspace: setup.challenge !== "no-backspace",
     reverseWords: setup.challenge === "reverse",

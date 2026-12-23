@@ -54,7 +54,6 @@ export const TABS = [
   { id: "speed", label: "Speed Rankings", icon: "trophy" },
   { id: "races", label: "Multiplayer", icon: "gamepad" },
   { id: "rating", label: "Rating", icon: "star" },
-  { id: "competition", label: "Competition Champions", icon: "crown" },
   { id: "day", label: "Daily Champions", icon: "calendar" },
   { id: "week", label: "Weekly Champions", icon: "calendar" },
   { id: "month", label: "Monthly Champions", icon: "crown" },
@@ -73,7 +72,6 @@ export function tabFilters(tab: TabId, scope: Scope): BoardFilters | null {
     case "week":
     case "month":
       return { board: "speed", scope, period: tab, mode: "time", length: 60, language: "en" };
-    case "competition":
     case "hall":
       return null;
   }

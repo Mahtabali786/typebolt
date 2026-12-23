@@ -48,7 +48,7 @@ export function PracticeRunner({
       if (!result) return;
       unsubscribe();
       const passed = drillPassed(drill.drill.targets, result);
-      recordGuestVerdict(drill.drill.mode, drill.drill.level, passed);
+      recordGuestVerdict(drill.drill.mode, drill.drill.level, passed, drill.drill.focusKeys);
       setVerdict({ mode: drill.drill.mode, level: drill.drill.level, targets, passed });
     };
     const unsubscribe = session.subscribe(check);

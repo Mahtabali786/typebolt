@@ -114,7 +114,10 @@ export async function updatePreferences(
  * and they are friends, or their own). Hidden profiles and users who blocked the viewer, or
  * whom the viewer blocked, are reported as not found, so nothing reveals that they exist.
  */
-export async function findVisibleUser(username: string, viewer: AuthContext | undefined) {
+export async function findVisibleUser(
+  username: string,
+  viewer: Pick<AuthContext, "userId"> | undefined,
+) {
   const user = await usersRepository.findByUsernameWithProfile(username);
   if (user?.status !== "ACTIVE" || !user.profile) throw HttpError.notFound("User");
   const profile = user.profile;

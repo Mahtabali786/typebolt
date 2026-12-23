@@ -52,6 +52,29 @@ export const submitTestRequestSchema = z.strictObject({
 });
 export type SubmitTestRequest = z.infer<typeof submitTestRequestSchema>;
 
+/** Tests a visitor typed before signing up, kept in their browser and moved to the account. */
+export const MAX_GUEST_TESTS = 20;
+export const importGuestTestsRequestSchema = z.strictObject({
+  tests: z
+    .array(
+      z.strictObject({
+        /** Made in the browser; becomes the attempt's id, so a repeated request adds nothing. */
+        id: z.uuid(),
+        setup: testSetupSchema,
+        seed: z.number().int().min(0).max(MAX_SEED),
+        finishedAt: isoDateTime,
+        events: z.array(engineEventSchema).min(1).max(MAX_SUBMITTED_EVENTS),
+      }),
+    )
+    .min(1)
+    .max(MAX_GUEST_TESTS),
+});
+export type ImportGuestTestsRequest = z.infer<typeof importGuestTestsRequestSchema>;
+export type GuestTestUpload = ImportGuestTestsRequest["tests"][number];
+
+export const importedGuestTestsSchema = z.object({ imported: z.number().int() });
+export type ImportedGuestTests = z.infer<typeof importedGuestTestsSchema>;
+
 export const attemptParamsSchema = z.object({ attemptId: z.uuid() });
 
 export const resultSummarySchema = z.object({

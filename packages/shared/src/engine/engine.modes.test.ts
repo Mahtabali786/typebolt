@@ -81,3 +81,36 @@ describe("no-backspace challenge", () => {
     expect(engine.events.some((event) => event.type === "deleteBackward")).toBe(false);
   });
 });
+
+describe("correct words (races)", () => {
+  it("doesn't move past a wrong word until it is fixed", () => {
+    const engine = new TypingEngine({ text: "the cat", mode: "words", correctWords: true });
+    typeKeys(engine, [...keysOf("thw"), " "]);
+    // Still on the first word: the space was a mistake that didn't advance.
+    expect(engine.snapshot(0).cursor.word).toBe(0);
+    typeKeys(engine, [BS, "e", " "]);
+    expect(engine.snapshot(0).cursor.word).toBe(1);
+  });
+
+  it("ends only once the last word is right", () => {
+    const engine = new TypingEngine({ text: "the cat", mode: "words", correctWords: true });
+    typeKeys(engine, [...keysOf("the cax")]);
+    expect(engine.status).not.toBe("finished");
+    typeKeys(engine, [" "]); // a separator doesn't end a wrong last word either
+    expect(engine.status).not.toBe("finished");
+    typeKeys(engine, [BS, "t"]);
+    expect(engine.status).toBe("finished");
+    expect(engine.result().wpm).toBeGreaterThan(0);
+  });
+
+  it("is off without backspace, where a wrong word could never be fixed", () => {
+    const engine = new TypingEngine({
+      text: "the cat",
+      mode: "words",
+      correctWords: true,
+      allowBackspace: false,
+    });
+    typeKeys(engine, [...keysOf("thw cax")]);
+    expect(engine.status).toBe("finished");
+  });
+});

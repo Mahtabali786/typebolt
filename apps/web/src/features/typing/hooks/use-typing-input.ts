@@ -116,6 +116,15 @@ export function useTypingInput(
           // Phones' keyboards often send no Backspace keydown.
           play("backspace");
         }
+        // Races: a space after a wrong word doesn't move on until the word is fixed.
+        if (
+          action.type === "insert" &&
+          (action.text === " " || action.text === "\n") &&
+          outcome.mistake &&
+          session.engine.config.correctWords
+        ) {
+          flash("Fix the word to move on");
+        }
         if (
           action.type !== "insert" &&
           !outcome.accepted &&

@@ -1,3 +1,5 @@
+import { MIN_COUNTED_ACCURACY, MIN_COUNTED_WPM } from "@typinglab/shared";
+
 import { Prisma, type TestMode } from "../../generated/prisma/client.js";
 import { prisma } from "../../services/database.js";
 
@@ -79,6 +81,18 @@ export interface StatRow {
   presses: number;
   errors: number;
   latency: bigint;
+}
+
+export interface KeyCostRow {
+  key: string;
+  slow: number;
+  wrong: number;
+  slow_ms: number;
+  wrong_ms: number;
+  lost_chars: number;
+  tests: number;
+  wpm: number;
+  duration_ms: number;
 }
 
 export interface RecordsRow {
@@ -169,6 +183,37 @@ export const analyticsRepository = {
         ${window.mode ? Prisma.sql`AND mode = ${window.mode}::"TestMode"` : Prisma.empty}
       GROUP BY sequence
       HAVING sum(presses) >= ${minPresses}`;
+  },
+
+  /**
+   * What each key cost, summed over the window's latest measured tests, with those tests'
+   * count, average speed and total time on every row. Junk runs are left out, and results
+   * from before the costs were recorded (their keys have no "slow").
+   */
+  keyCosts(window: Window, limit: number): Promise<KeyCostRow[]> {
+    return prisma.$queryRaw<KeyCostRow[]>`
+      WITH measured AS (
+        SELECT r.key_stats, r.wpm, r.duration_ms
+        ${FROM_ATTEMPTS}
+        WHERE ${attemptScope(window)}
+          AND r.wpm >= ${MIN_COUNTED_WPM} AND r.accuracy >= ${MIN_COUNTED_ACCURACY}
+          AND jsonb_path_exists(r.key_stats, '$.*.slow')
+        ORDER BY a.completed_at DESC
+        LIMIT ${limit}
+      ), totals AS (
+        SELECT count(*)::int AS tests, avg(wpm)::float8 AS wpm,
+               sum(duration_ms)::float8 AS duration_ms
+        FROM measured
+      )
+      SELECT stat.key,
+             coalesce(sum((stat.value ->> 'slow')::numeric), 0)::int AS slow,
+             coalesce(sum((stat.value ->> 'wrong')::numeric), 0)::int AS wrong,
+             coalesce(sum((stat.value ->> 'slowMs')::numeric), 0)::float8 AS slow_ms,
+             coalesce(sum((stat.value ->> 'wrongMs')::numeric), 0)::float8 AS wrong_ms,
+             coalesce(sum((stat.value ->> 'lostChars')::numeric), 0)::float8 AS lost_chars,
+             totals.tests, totals.wpm, totals.duration_ms
+      FROM measured CROSS JOIN totals, jsonb_each(measured.key_stats) AS stat
+      GROUP BY stat.key, totals.tests, totals.wpm, totals.duration_ms`;
   },
 
   /**

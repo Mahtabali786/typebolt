@@ -6,6 +6,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { niceScale, separateLabels } from "@/components/charts/scale";
 import { smoothPath } from "@/components/charts/smooth-path";
 import { smoothedAt, smoothSeries } from "@/components/charts/smooth-series";
+import { shortTime } from "@/lib/clock";
 
 /** Smoothing per line, in seconds (see `smoothedAt`). */
 const SIGMA = { wpm: 0.8, raw: 1.6 } as const;
@@ -431,7 +432,7 @@ export function SpeedChart({
                 }}
                 role="status"
               >
-                <p className="mb-0.5 font-semibold tabular-nums">{current.second}s</p>
+                <p className="mb-0.5 font-semibold tabular-nums">{shortTime(current.second)}</p>
                 <p className="flex items-center gap-1.5 tabular-nums">
                   <span className="size-1.5 rounded-full bg-accent" />
                   {Math.round(current.wpm)} WPM

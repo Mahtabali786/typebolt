@@ -11,8 +11,8 @@ import {
   type RoomState,
 } from "@typinglab/shared";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 
 import { Alert } from "@/components/ui/alert";
 import { Avatar } from "@/components/ui/avatar";
@@ -33,9 +33,8 @@ import { raceActions } from "../lib/race-actions";
 import { DailyRaceCard } from "@/features/contests/components/daily-race-card";
 
 import { CreateRoomDialog } from "./create-room-dialog";
-import { TournamentCard } from "@/features/tournaments/components/tournament-card";
-import { TournamentMatchNotice } from "@/features/tournaments/components/tournament-match-notice";
 
+import { GhostDialog } from "./ghost-dialog";
 import { InviteNotices } from "./room-invites";
 import { ServerUpdateNotice } from "./server-update-notice";
 import { OnlinePlayers } from "./online-players";
@@ -43,6 +42,18 @@ import { QuickJoinButton } from "./quick-join-button";
 import { RacesPlayed } from "./races-played";
 
 const LANGUAGE_COUNT = LANGUAGE_CODES.length;
+
+/**
+ * A profile's "Race their ghost" (/race?ghost=name) opens the picker with that player filled
+ * in. On its own, so that only this waits for the address: the lobby stays in the page's HTML.
+ */
+function GhostFromLink({ onChoose }: { onChoose: (username: string) => void }) {
+  const username = useSearchParams().get("ghost");
+  useEffect(() => {
+    if (username) onChoose(username);
+  }, [username, onChoose]);
+  return null;
+}
 
 /** Overlapping avatars, as a compact "who's here" strip. */
 function Faces({ faces, size = "sm" }: { faces: RaceFace[]; size?: "xs" | "sm" }) {
@@ -173,7 +184,7 @@ function RoomRow({ room, fetchedAt }: { room: PublicRoomSummary; fetchedAt: numb
             Join
           </Link>
         ) : (
-          <span title="Link only" aria-label="Link only" className="text-fg-subtle">
+          <span role="img" title="Link only" aria-label="Link only" className="text-fg-subtle">
             <svg aria-hidden="true" viewBox="0 0 20 20" className="size-4">
               <rect x="4.5" y="9" width="11" height="8" rx="1.5" fill="currentColor" />
               <path
@@ -195,10 +206,12 @@ function SearchStatus({
   status,
   pending,
   onCancel,
+  onRaceNow,
 }: {
   status: QueueStatus;
   pending: boolean;
   onCancel: () => void;
+  onRaceNow: () => void;
 }) {
   // Measured locally from when the search began (the server's timestamp is on its own clock).
   const [startedAt] = useState(() => Date.now());
@@ -223,13 +236,33 @@ function SearchStatus({
             ? `Your speed: ${String(status.skill)} wpm. Now matching with anyone.`
             : `Your speed: ${String(status.skill)} wpm. Opponents within ±${String(status.rangeWpm)} wpm.`}
       </p>
-      <p className="text-fg-muted">{status.searching} searching now</p>
-      <Button variant="secondary" className="mt-auto" pending={pending} onClick={onCancel}>
-        Cancel
-      </Button>
+      <p className="text-fg-muted">
+        {status.searching <= 1
+          ? "Nobody else is searching right now."
+          : `${String(status.searching)} searching now`}
+      </p>
+      {/* Alone in the queue for a while: a race now beats waiting for nobody. */}
+      {status.searching <= 1 && now - startedAt >= RACE_NOW_AFTER_MS && (
+        <p className="text-fg-muted">
+          Keep waiting, or race opponents at your speed now (that race isn&apos;t rated).
+        </p>
+      )}
+      <div className="mt-auto flex flex-wrap gap-2">
+        <Button variant="secondary" className="flex-1" pending={pending} onClick={onCancel}>
+          Cancel
+        </Button>
+        {status.searching <= 1 && now - startedAt >= RACE_NOW_AFTER_MS && (
+          <Button className="flex-1" onClick={onRaceNow}>
+            Race at your speed now
+          </Button>
+        )}
+      </div>
     </div>
   );
 }
+
+/** Searching alone this long, the search offers an unrated race at your speed instead. */
+const RACE_NOW_AFTER_MS = 15_000;
 
 /**
  * The multiplayer lobby: Quick Join (the next public race in a language), Create room, the
@@ -253,6 +286,12 @@ export function RaceLobby() {
   const search = matchmaking.state;
   const [language, setLanguage] = useState<LanguageCode>("en");
   const [creating, setCreating] = useState(false);
+  const [choosingGhost, setChoosingGhost] = useState(false);
+  const [chosenGhost, setChosenGhost] = useState("");
+  const chooseGhost = useCallback((username: string) => {
+    setChosenGhost(username);
+    setChoosingGhost(true);
+  }, []);
   const [filter, setFilter] = useState<LanguageCode | "all">("all");
   const [showRaces, setShowRaces] = useState(true);
   const [code, setCode] = useState("");
@@ -277,9 +316,16 @@ export function RaceLobby() {
 
   const online = status === "online";
   const signedOut = status === "signed-out";
+  // Nobody to match: a Quick Join race, whose opponents are built around the player's speed.
+  const raceNow = () => {
+    void (async () => {
+      if (search.kind === "searching") await matchmaking.cancel();
+      await enter("quick", () => actions.quick(language));
+    })();
+  };
 
   /** Signed out: become a guest first, then (once the socket is signed in) do it. */
-  const asGuest = async (kind: "quick" | "create" | "ghost") => {
+  const asGuest = async (kind: "quick" | "create" | "ghost", rival?: string) => {
     setQueued(kind);
     setError(null);
     try {
@@ -292,7 +338,7 @@ export function RaceLobby() {
     }
     setQueued(null);
     if (kind === "create") setCreating(true);
-    else if (kind === "ghost") void enter("ghost", () => actions.ghost(language));
+    else if (kind === "ghost") void enter("ghost", () => actions.ghost(language, rival));
     else void enter("quick", () => actions.quick(language));
   };
   const searching = search.kind === "searching";
@@ -314,7 +360,7 @@ export function RaceLobby() {
     <div className="mx-auto flex w-full max-w-content flex-col gap-8">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex flex-col gap-1">
-          <h1 className="text-3xl font-bold tracking-tight">Multiplayer</h1>
+          <h1 className="text-3xl font-bold tracking-tight">Typing races</h1>
           <p className="text-sm text-fg-muted" aria-live="polite">
             Race other typists live, in {LANGUAGE_COUNT} languages
             {live && (
@@ -352,16 +398,16 @@ export function RaceLobby() {
             variant="ghost"
             disabled={(!online && !signedOut) || searching}
             pending={pending === "ghost" || queued === "ghost"}
-            title={`Race your best run (and the week's fastest) in ${LANGUAGES[language].name}, any time`}
+            title="Race your own best run, or another player's, any time"
             onClick={() => {
-              if (signedOut) void asGuest("ghost");
-              else void enter("ghost", () => actions.ghost(language));
+              setError(null);
+              chooseGhost("");
             }}
           >
             <span aria-hidden="true" className="me-1.5">
               👻
             </span>
-            Race your ghost
+            Race a ghost
           </Button>
           <div className="order-first w-full sm:order-none sm:w-auto">
             <QuickJoinButton
@@ -379,14 +425,18 @@ export function RaceLobby() {
         </div>
       </header>
 
-      {signedOut && (
-        <Alert tone="info">
-          Race right away as a guest (Quick Join or Create room give you a name), or{" "}
-          <Link href="/login?next=%2Frace" className="underline">
-            sign in
-          </Link>{" "}
-          to keep your results and play ranked.
-        </Alert>
+      {/* Drawn from the first paint for a visitor who wasn't signed in last time, so that
+          it doesn't push the page down when the connection answers. */}
+      {(signedOut || (status === "connecting" && !user)) && (
+        <div className={signedOut ? undefined : "tl-when-signed-out"}>
+          <Alert tone="info">
+            Race right away as a guest (Quick Join or Create room give you a name), or{" "}
+            <Link href="/login?next=%2Frace" className="underline">
+              sign in
+            </Link>{" "}
+            to keep your results and play ranked.
+          </Alert>
+        </div>
       )}
       {isGuest && (
         <Alert tone="info">
@@ -399,16 +449,14 @@ export function RaceLobby() {
       )}
       <ServerUpdateNotice />
       <InviteNotices socket={socket} />
-      {error && <Alert tone="error">{error}</Alert>}
+      {error && !choosingGhost && <Alert tone="error">{error}</Alert>}
       <div className="grid gap-3 lg:grid-cols-2">
         <DailyRaceCard language={language} />
         <DailyRaceCard language={language} kind="weekly" />
       </div>
-      <TournamentCard />
-      <TournamentMatchNotice />
 
       {showOnline ? (
-        <div className="border-b border-border pb-6">
+        <div className="border-b border-border pb-4">
           <OnlinePlayers />
         </div>
       ) : (
@@ -423,13 +471,14 @@ export function RaceLobby() {
       <section aria-labelledby="join-now" className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2">
           <span className="flex items-baseline gap-3">
-            <h2 id="join-now" className="font-semibold">
+            <h2 id="join-now" className="font-semibold whitespace-nowrap">
               Join now
             </h2>
             <span
               aria-live="polite"
               className={cx(
-                "text-xs text-fg-subtle transition-opacity",
+                // Pointer-only hint: hidden on phones, where it squeezed the heading.
+                "hidden text-xs text-fg-subtle transition-opacity sm:inline",
                 hovering ? "opacity-100" : "opacity-0",
               )}
             >
@@ -451,7 +500,10 @@ export function RaceLobby() {
           />
         </div>
         {rooms.isPending ? (
-          <Spinner />
+          // As tall as the "no open rooms" line.
+          <div className="flex min-h-[3.4rem] items-center border-y border-border">
+            <Spinner />
+          </div>
         ) : rooms.error ? (
           <Alert tone="error">{errorMessage(rooms.error)}</Alert>
         ) : joinable.length === 0 ? (
@@ -460,9 +512,10 @@ export function RaceLobby() {
             <button
               type="button"
               className="text-accent underline"
-              disabled={!online}
+              disabled={(!online && !signedOut) || searching}
               onClick={() => {
-                setCreating(true);
+                if (signedOut) void asGuest("create");
+                else setCreating(true);
               }}
             >
               Create one
@@ -534,9 +587,11 @@ export function RaceLobby() {
       <RacesPlayed />
 
       <div className="grid gap-4 border-t border-border pt-8 md:grid-cols-2">
-        <section className="flex flex-col gap-3 rounded-(--radius-card) border border-border bg-surface p-5">
+        <section className="cp-card flex flex-col gap-3 p-5 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-semibold">Ranked quick match</h2>
+            <h2 className="cp-title flex items-center gap-2 text-lg">
+              <span aria-hidden="true">⚔️</span> Ranked quick match
+            </h2>
             <SeasonLine />
           </div>
           {searching ? (
@@ -546,25 +601,37 @@ export function RaceLobby() {
               onCancel={() => {
                 void matchmaking.cancel();
               }}
+              onRaceNow={raceNow}
             />
           ) : (
             <>
               <p className="text-sm text-fg-muted">
-                Race opponents of a similar speed for rating. The race starts as soon as a match is
-                found.
+                Race people of your speed for a rating that moves with every result. You&apos;re
+                matched within ±10 wpm at first, wider the longer you wait, and with anyone after 30
+                seconds. If nobody&apos;s searching, you can race opponents at your speed instead
+                (not rated).
               </p>
-              {search.kind === "ended" && <p className="text-sm text-warning">{search.message}</p>}
+              {search.kind === "ended" && (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                  <span className="text-warning">{search.message}</span>
+                  {online && !isGuest && (
+                    <button
+                      type="button"
+                      className="font-medium text-accent hover:underline"
+                      onClick={raceNow}
+                    >
+                      Race at your speed now
+                    </button>
+                  )}
+                </div>
+              )}
               {isGuest || signedOut ? (
-                <Link
-                  href="/signup?next=%2Frace"
-                  className="mt-auto inline-flex h-10 items-center justify-center rounded-lg border border-border text-sm font-medium hover:bg-surface-muted"
-                >
+                <Link href="/signup?next=%2Frace" className="cp-button-ghost mt-auto">
                   Create a free account to play ranked
                 </Link>
               ) : (
                 <Button
-                  className="mt-auto"
-                  variant="secondary"
+                  className="mt-auto h-11 rounded-xl"
                   disabled={!online || search.kind === "matched"}
                   pending={matchmaking.pending || search.kind === "matched"}
                   onClick={() => {
@@ -579,39 +646,69 @@ export function RaceLobby() {
         </section>
 
         <form
-          className="flex flex-col gap-3 rounded-(--radius-card) border border-border bg-surface p-5"
+          className="cp-card flex flex-col gap-3 p-5 sm:p-6"
           onSubmit={(event) => {
             event.preventDefault();
             const trimmed = code.trim().toUpperCase();
             if (trimmed) router.push(invitePath(trimmed));
           }}
         >
-          <h2 className="font-semibold">Join with a code</h2>
+          <h2 className="cp-title flex items-center gap-2 text-lg">
+            <span aria-hidden="true">🔑</span> Join with a code
+          </h2>
           <input
             aria-label="Room code"
             value={code}
             maxLength={6}
             autoComplete="off"
             placeholder="ABC123"
-            className="h-9 rounded-lg border border-border bg-surface px-2.5 font-mono tracking-widest uppercase"
+            className="h-11 rounded-xl border border-border bg-surface px-3 text-center font-mono text-lg tracking-[0.35em] uppercase focus:border-accent focus:outline-none"
             onChange={(event) => {
               setCode(event.target.value);
             }}
           />
-          <Button type="submit" variant="secondary" disabled={code.trim().length !== 6}>
-            Join
+          <Button
+            type="submit"
+            variant="secondary"
+            className="h-11 rounded-xl"
+            disabled={code.trim().length !== 6}
+          >
+            Join room
           </Button>
-          {online && (
-            <Link href="/race/history" className="text-sm text-accent hover:underline">
-              Your race history
+          <div className="mt-auto flex flex-wrap gap-2 pt-1">
+            {online && (
+              <Link href="/race/history" className="cp-button-ghost cp-button-sm">
+                Your race history
+              </Link>
+            )}
+            <Link href="/competitions" className="cp-button-ghost cp-button-sm">
+              Typing competitions <span aria-hidden="true">→</span>
             </Link>
-          )}
-          <Link href="/competitions" className="text-sm text-accent hover:underline">
-            Typing competitions: same text, best result counts
-          </Link>
+          </div>
         </form>
       </div>
 
+      <Suspense>
+        <GhostFromLink onChoose={chooseGhost} />
+      </Suspense>
+      {choosingGhost && (
+        <GhostDialog
+          language={language}
+          onLanguage={setLanguage}
+          initialUsername={chosenGhost}
+          pending={pending === "ghost" || queued === "ghost"}
+          error={error}
+          onClose={() => {
+            setChoosingGhost(false);
+            setError(null);
+          }}
+          onRace={(rival) => {
+            if (signedOut) void asGuest("ghost", rival);
+            else if (online) void enter("ghost", () => actions.ghost(language, rival));
+            else setError("Still connecting. Try again in a moment.");
+          }}
+        />
+      )}
       {creating && (
         <CreateRoomDialog
           language={language}

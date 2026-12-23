@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { SiteHeader } from "@/components/site-header";
 import { FriendsView } from "@/features/social/components/friends-view";
 
-export const metadata: Metadata = { title: "Friends" };
+export const metadata: Metadata = { title: "Friends", robots: { index: false } };
 
 export default function FriendsPage() {
   return (

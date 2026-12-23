@@ -106,6 +106,51 @@ export const practiceRepository = {
     });
   },
 
+  /** The language of the user's latest regular test, or null without one. */
+  async latestLanguage(userId: string): Promise<string | null> {
+    const attempt = await prisma.typingAttempt.findFirst({
+      where: { userId, context: "TEST", status: "COMPLETED", integrityStatus: "VERIFIED" },
+      orderBy: { completedAt: "desc" },
+      select: { test: { select: { languageCode: true } } },
+    });
+    return attempt?.test.languageCode ?? null;
+  },
+
+  /** Verified results with their per-key statistics, newest first (bounded). */
+  keyRuns(
+    userId: string,
+    context: "TEST" | "PRACTICE",
+    language: string,
+    since: Date,
+    limit: number,
+  ) {
+    return prisma.typingAttempt.findMany({
+      where: {
+        userId,
+        context,
+        status: "COMPLETED",
+        integrityStatus: "VERIFIED",
+        completedAt: { gte: since },
+        test: { languageCode: language },
+      },
+      orderBy: { completedAt: "desc" },
+      take: limit,
+      select: {
+        completedAt: true,
+        test: { select: { setup: true } },
+        result: { select: { wpm: true, accuracy: true, keyStats: true } },
+        exerciseAttempt: {
+          select: {
+            difficultyLevel: true,
+            passed: true,
+            focusKeys: true,
+            exercise: { select: { slug: true } },
+          },
+        },
+      },
+    });
+  },
+
   /** Regular verified tests in the 30 days before a date against those since. */
   async comparison(userId: string, split: Date) {
     const from = new Date(split.getTime() - 30 * 86_400_000);

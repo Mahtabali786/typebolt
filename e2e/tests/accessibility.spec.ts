@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
-import { newAccount, signUp } from "./support";
+import { newAccount, newPlayer, signUp } from "./support";
 
 /**
  * Automated accessibility checks (WCAG 2.1 A and AA rules that axe-core can test). They catch
@@ -10,11 +10,20 @@ import { newAccount, signUp } from "./support";
  */
 const PUBLIC_PAGES = [
   "/",
-  "/typing-test",
   "/typing-test/code",
-  "/typing-lessons",
-  "/academy",
-  "/exams",
+  "/typing-test/custom-text",
+  "/guides",
+  "/guides/good-typing-speed",
+  "/guides/finger-placement",
+  "/guides/fastest-typing-speed",
+  "/guides/improve-typing-accuracy",
+  "/guides/data-entry-typing-speed",
+  "/guides/typing-speed-by-age",
+  "/wpm-calculator",
+  "/contact",
+  "/privacy",
+  "/race",
+  "/challenges",
   "/leaderboards",
   "/login",
   "/signup",
@@ -60,3 +69,21 @@ for (const scheme of ["light", "dark"] as const) {
     });
   });
 }
+
+test("the race lobby has no detectable violations while a private room is open", async ({
+  browser,
+  page,
+}) => {
+  const host = await newPlayer(browser, "a11yhost");
+  await host.page.goto("/race");
+  await host.page.getByRole("button", { name: "Create room" }).click();
+  const dialog = host.page.getByRole("dialog");
+  await dialog.getByText("Link only").click();
+  await dialog.getByRole("button", { name: "Create room" }).click();
+  await host.page.waitForURL(/\/race\/[A-Z0-9]{6}$/);
+
+  await page.goto("/race");
+  await expect(page.getByRole("img", { name: "Link only" }).first()).toBeVisible();
+  expect(await violations(page)).toEqual([]);
+  await host.context.close();
+});

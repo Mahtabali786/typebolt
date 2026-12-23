@@ -70,6 +70,57 @@ The API refuses to start in production with an unsafe configuration: a developme
 secret, non-`Secure` cookies, or a non-HTTPS `CORS_ORIGINS`/`APP_URL`. Every other
 variable is documented in `apps/server/.env.example` and `apps/web/.env.example`.
 
+### Sign-in providers (Google, GitHub, Microsoft)
+
+The sign-in and sign-up pages show a "Continue with …" button for each provider whose client
+ID **and** secret are both set; with none set, only email and password are offered. Each
+provider needs an app registered under your own account with it, with this redirect
+(callback) address:
+
+| Provider | Redirect URI |
+| --- | --- |
+| Google | `{APP_URL}/api/v1/auth/oauth/google/callback` |
+| GitHub | `{APP_URL}/api/v1/auth/oauth/github/callback` |
+| Microsoft | `{APP_URL}/api/v1/auth/oauth/microsoft/callback` |
+
+`{APP_URL}` is `https://{DOMAIN}` in production and `http://localhost:3000` in local
+development. Register both addresses where a provider allows several (Google, Microsoft); a
+GitHub OAuth app takes one, so make one app for local development and one for production.
+
+**Google** (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`)
+
+1. In the Google Cloud Console, create or pick a project.
+2. *APIs & Services → OAuth consent screen*: choose *External*, fill in the app name and
+   support email, and add the scopes `openid`, `email` and `profile`. Publish the app when
+   you go live (in testing, only listed test users can sign in).
+3. *APIs & Services → Credentials → Create credentials → OAuth client ID*, type *Web
+   application*. Add the redirect URI(s) under *Authorized redirect URIs*.
+4. Copy the client ID and client secret.
+
+**GitHub** (`GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`)
+
+1. *Settings → Developer settings → OAuth Apps → New OAuth App*.
+2. Homepage URL: `{APP_URL}`. Authorization callback URL: the GitHub redirect URI above.
+3. Register, then *Generate a new client secret*. Copy the client ID and the secret (it is
+   shown once).
+
+**Microsoft** (`MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, `MICROSOFT_TENANT`)
+
+1. In the Azure portal, *Microsoft Entra ID → App registrations → New registration*.
+2. Supported account types: *Accounts in any organizational directory and personal
+   Microsoft accounts* (this matches `MICROSOFT_TENANT=common`; use `consumers` for personal
+   accounts only, `organizations` for work and school accounts only).
+3. Redirect URI: platform *Web*, the Microsoft redirect URI above.
+4. The *Application (client) ID* is `MICROSOFT_CLIENT_ID`. Under *Certificates & secrets →
+   New client secret*, copy the secret's **Value** (not its ID) into
+   `MICROSOFT_CLIENT_SECRET`, and note when it expires.
+
+Put the keys in `.env.production` (production) or `apps/server/.env` (local development)
+and restart the API. Treat the secrets like passwords: never commit them. A provider sign-in
+whose email matches an existing account is linked to it only when the provider vouches for
+(has verified) that email; otherwise the person is asked to sign in with their password, so
+an account can't be taken over through a provider login.
+
 ## 4. First deployment
 
 ```sh

@@ -41,14 +41,22 @@ A drill is a server-generated text, played as a **custom-text typing test** with
 
 | Mode | Text |
 |---|---|
-| Weak keys | Dictionary words dense in the weak keys, mixed with common words |
+| Single key | One key at a time: repeated, then moving to and from the keys the fingers rest on |
+| Key combinations | The letter pairs each key is most often in, then words that use them |
+| Weak keys (words) | Dictionary words dense in the weak keys, mixed with common words |
+| Sentences | Whole sentences rich in the keys (`KEY_SENTENCES`; other languages get punctuated words) |
+| Mixed keys | Each key in turn, with words that join several of them |
 | Difficult words | The user's own repeatedly mistyped words, **only if they are dictionary words**, so private custom text never reappears in a drill, mixed with hard words |
 | Finger coordination | Words containing the weak or slow pairs; alternating-hand words from level 2 |
 | Punctuation / numbers / capitalisation | Common words with that feature, denser at higher levels (numbers include prices, dates and percentages) |
-| Speed | Short familiar words |
+| Speed | Short familiar words; with chosen keys, half of them use those keys |
 | Accuracy | Weak-key words mixed with common words. Stop-on-error from level 4 |
 | Stamina | 120–280 words, punctuated from level 3 |
 | Daily | One of the recommended modes, chosen per user per day (the same drill all day) |
+
+A drill can be asked for by `minutes` (1–5): it then has enough text for that long at the user's own average speed. `keys` replaces the weak keys of the profile for every drill built around keys.
+
+To add a drill: a mode in `PRACTICE_MODES` with its info, a case in `generate` and, if it targets keys, a line in `KEYED_DESCRIPTION`. Rotating it into plans means adding it to `LADDER` (`key-plan.ts`).
 
 Word length grows with the level (`4 + 2 × level` letters at most), and so does the share of focus words.
 
@@ -59,6 +67,7 @@ Word length grows with the level (`4 + 2 × level` letters at most), and so does
 | Speed | 90% | baseline × (1 + 0.04 × level) |
 | Accuracy | 94% + level (max 99%) | baseline × 0.7 |
 | Stamina | 91% + level (max 97%) | baseline × (0.85 + 0.03 × level) |
+| Single key, key combinations | 91% + level (max 97%) | baseline × (0.5 + 0.05 × level): these are not words |
 | Others | a little above the user's own accuracy, 90–98% | baseline × (0.75 + 0.05 × level) |
 
 Without a baseline there is no speed target (`wpm: null`).
@@ -69,13 +78,50 @@ Targets are stored on `exercise_attempts` when the drill is issued. On submissio
 
 Levels run from 1 to 5 per mode. Two passes in a row at the current level move up one level; two failures in a row move down one; otherwise the level stays.
 
-## 4. Before and after
+## 4. Keys against a typing speed
+
+`GET /practice/keys?language=` (`buildKeyReport`) measures each letter, digit and mark; a visitor's browser builds the same report from its kept tests.
+
+- **What counts:** the last 100 verified regular tests in 90 days, in one language (the latest test's by default). Code, keypad, blind and reverse tests are left out. Drills are reported beside a key, never mixed in: repeating a key makes it easier.
+- **Now and before:** a key's latest tests are added up until it has 80 presses; the 80 before that are its "before". Under 15 presses a key is not rated.
+- **Errors** are wrong presses plus characters skipped by finishing the word early.
+- **Response time** is the average time since the previous key or correction.
+- **Consistency** is 100% minus the coefficient of variation of the press times, each capped at three times the test's median so one stop doesn't decide it. **Hesitations** are presses over twice the median. Both are measured from results saved since they were added.
+
+### Benchmarks (`benchmarks.ts`)
+
+The speed to measure against is the user's average (latest 10 tests), a target of 20–160 wpm, or a standard level. What that speed asks of a key comes from Dhakal et al., *Observations on Typing from 136 Million Keystrokes* (CHI 2018, tables 3 and 4), read as straight lines between its groups:
+
+| Typing speed | Time per key | Right first time | One step (time / accuracy) |
+|---|---|---|---|
+| 21 wpm (slowest tenth) | 481 ms | 89.2% | 123 ms / 3.4 points |
+| 52 wpm (everyone) | about 219 ms | 92.5% | about 41 ms / 2.2 points |
+| 90 wpm (fastest tenth) | 122 ms | 95.9% | 12 ms / 1.0 points |
+
+- *Right first time* is 100% minus the study's correction and uncorrected-error rates.
+- *One step* of time is the standard deviation between people of that speed. For accuracy it is half of it, because a mistake costs three presses. The study gives no figure for time spread at average speed, so that one is interpolated.
+- The study has no figures per letter, so every key has the same benchmark. Beyond 90 wpm the spreads and accuracy stay at the fastest group's.
+
+| Rating | Rule (the worse of time and accuracy) |
+|---|---|
+| Excellent | Meets the benchmark |
+| Good | Up to one step below |
+| Needs improvement | Up to two steps below |
+| Weak | Further; for accuracy, at least 3 errors |
+
+### The plan (`key-plan.ts`)
+
+The three weakest letters that miss the benchmark, and three drills: two from the ladder single key → combinations → words → sentences → mixed, then one for the priority. The ladder starts at the first rung for a weak key, the second for "needs improvement" and the third for "good". Two passes in a row on those keys move the start up a rung; two misses move it down. The priority is accuracy or speed, whichever is further below, and consistency once every key is good. A session under way keeps its drills. The quick test at its end is what re-rates the keys.
+
+The chosen benchmark is kept on the device (`benchmark-store.ts`).
+
+## 5. Before and after
 
 `GET /practice/progress` compares **regular, verified tests** in the 30 days before the first drill (within 90 days) with tests since. It also compares the accuracy of the most-drilled letters in ordinary typing. Custom-mode statistics are excluded, which leaves out the drills themselves.
 
 Drills never feed the speed analytics (overview, timeline, Typing DNA). Their targets are deliberately off-pace, so they would distort trends. Their keystrokes do count in key statistics.
 
-## 5. The coach
+## 6. The coach
 
 ### Input: the coach summary (privacy)
 

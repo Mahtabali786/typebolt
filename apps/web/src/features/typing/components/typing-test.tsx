@@ -3,8 +3,8 @@
 import {
   buildTest,
   configKeyFor,
-  DEFAULT_TEST_SETUP,
   describeSetup,
+  normalizeSetup,
   type TestSetup,
   type TypingDisplay,
   type TypingResult,
@@ -27,10 +27,12 @@ import { useFrameWatch } from "@/features/appearance/lib/frame-watch";
 import { useAuth } from "@/features/auth/api";
 import { HEADER_TOOLBAR_ID } from "@/components/header-toolbar";
 import { cx } from "@/lib/cx";
+import { track } from "@/lib/track";
 import { useAppearanceStore } from "@/stores/appearance-store";
 import { useTestPreferencesStore } from "@/stores/test-preferences-store";
 
 import { useFullscreen } from "../hooks/use-fullscreen";
+import { useLessons } from "../hooks/use-lessons";
 import { usePaceBest } from "../hooks/use-pace-best";
 import { useResultSaving } from "../hooks/use-result-saving";
 import { useSwallowAfterFinish } from "../hooks/use-swallow-after-finish";
@@ -43,12 +45,25 @@ import {
   useSessionStatus,
 } from "../hooks/use-typing-session";
 import { isMainRowNumberCode } from "../lib/keyboard-layouts";
+import { lessonOf } from "../lib/lessons";
 import { loadSoundEngine } from "../lib/sound";
 import { useMotion, type MotionPreset } from "../lib/motion";
+import { keepGuestTest } from "../lib/guest-history";
+import { forgetPreview, previewSeed, previewSetup } from "../lib/preview";
 import { TypingSession } from "../lib/typing-session";
+import { CapsLockNotice } from "./caps-lock-notice";
 import { GridBoard, keyPressOf, type GridBoardProps } from "./grid-board";
 import { LiveStats, ProgressLine } from "./live-stats";
+import { LazySettings } from "./lazy-settings";
 import type { SettingsTab } from "./quick-settings";
+import {
+  EXIT_FULLSCREEN,
+  FULLSCREEN,
+  GEAR,
+  IconButton,
+  PillButton,
+  ShortcutHints,
+} from "./test-chrome";
 import { TestToolbar } from "./test-toolbar";
 import { TypingStage } from "./typing-stage";
 import { TypingSurface, type FastText, type TypingSurfaceProps } from "./typing-surface";
@@ -57,9 +72,6 @@ import { TypingSurface, type FastText, type TypingSurfaceProps } from "./typing-
 // needed when a test ends (it is preloaded once the test is up), the settings on demand.
 const loadResultView = () => import("./result-view").then((module) => module.ResultView);
 const ResultView = dynamic(loadResultView);
-const QuickSettings = dynamic(() =>
-  import("./quick-settings").then((module) => module.QuickSettings),
-);
 
 const newSeed = () => Math.floor(Math.random() * 0x7fffffff);
 
@@ -77,14 +89,23 @@ export function TypingTest({
   preset?: Partial<TestSetup>;
   page?: boolean;
 }) {
-  const setup = useTestPreferencesStore((state) => state.setup);
-  const setSetup = useTestPreferencesStore((state) => state.setSetup);
+  const remembered = useTestPreferencesStore((state) => state.setup);
+  const remember = useTestPreferencesStore((state) => state.setSetup);
 
-  // A landing page opens with its own test (before the first paint, so the remembered
-  // setup never flashes). The visitor can still change everything from the toolbar.
-  useLayoutEffect(() => {
-    if (preset) setSetup({ ...DEFAULT_TEST_SETUP, ...preset });
-  }, [preset, setSetup]);
+  // A landing page opens with its own test. The visitor can still change everything from the
+  // toolbar, for this page only: the home page's remembered test stays as they left it.
+  const [pageSetup, setPageSetup] = useState(() => (preset ? previewSetup(preset) : null));
+  const setup = pageSetup ?? remembered;
+  const setSetup = useCallback(
+    (patch: Partial<TestSetup>) => {
+      if (preset) {
+        setPageSetup((current) =>
+          normalizeSetup({ ...previewSetup(preset), ...current, ...patch }),
+        );
+      } else remember(patch);
+    },
+    [preset, remember],
+  );
 
   useEffect(() => {
     void loadResultView();
@@ -101,9 +122,11 @@ export function TypingTest({
       store.setTestPage(false);
     };
   }, [page]);
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, isLoading: authLoading } = useAuth();
 
-  const [seed, setSeed] = useState(newSeed);
+  // The words already on the page while the test was loading, if any, are the ones to type.
+  const [seed, setSeed] = useState(() => previewSeed() ?? newSeed());
+  useEffect(forgetPreview, []);
   const [runId, setRunId] = useState(0);
   const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
   const settingsOpen = settingsTab !== null;
@@ -113,6 +136,16 @@ export function TypingTest({
   const [notice, setNotice] = useState<string | null>(null);
   const [recallKey, setRecallKey] = useState<string | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  // Ready to type as soon as the box appears. On arrival the page must stay at its top: a tab
+  // that isn't on screen yet has no height, so plain focus (autoFocus) would scroll it down to
+  // the box and leave the visitor in the article. Later boxes (after a result) may scroll.
+  const arrived = useRef(false);
+  const attachInput = useCallback((element: HTMLTextAreaElement | null) => {
+    input.current = element;
+    if (!element) return;
+    element.focus({ preventScroll: !arrived.current });
+    arrived.current = true;
+  }, []);
 
   const effectiveSetup = useMemo(
     () => ({ ...setup, stopOnError: preferences.stopOnError }),
@@ -129,14 +162,46 @@ export function TypingTest({
     key,
   );
   const status = useSessionStatus(session);
-  const label = describeSetup(built.setup);
-  const { state: savingState, onFirstInput } = useResultSaving(
+  useLessons();
+  // A typing lesson is played as a custom text: its results carry the lesson's name.
+  const lesson = built.setup.mode === "custom" ? lessonOf(built.setup.customText) : undefined;
+  const label = lesson
+    ? `Lesson ${lesson.title}${built.setup.lowercase ? " · lowercase" : ""}`
+    : describeSetup(built.setup);
+  const { state: savingState, onFirstInput: issueTest } = useResultSaving(
     session,
     built.setup,
     seed,
     isAuthenticated,
   );
-  const { display } = built;
+  const tracked = useMemo(
+    () => ({
+      mode: lesson ? "lesson" : built.setup.mode,
+      ...(built.setup.mode === "time" && { seconds: built.setup.seconds }),
+      language: lesson?.language ?? built.setup.language,
+    }),
+    [built.setup, lesson],
+  );
+  const onFirstInput = useCallback(() => {
+    issueTest();
+    track("typing_test_started", tracked);
+  }, [issueTest, tracked]);
+  // Once per result, however often the page renders it.
+  const trackedResult = useRef<TypingResult | null>(null);
+  useEffect(() => {
+    if (!session.result || trackedResult.current === session.result) return;
+    trackedResult.current = session.result;
+    track("typing_test_completed", tracked);
+  }, [session.result, tracked]);
+  // A lesson's text is in its language (fonts, screen readers), unlike your own text.
+  const lessonLanguage = lesson?.language;
+  const display = useMemo(
+    () =>
+      lessonLanguage && built.display.lang === null
+        ? { ...built.display, lang: lessonLanguage }
+        : built.display,
+    [built.display, lessonLanguage],
+  );
 
   // --- Memory challenge: preview, then recall ------------------------------------------
   const previewActive = display.memory && recallKey !== key;
@@ -193,6 +258,30 @@ export function TypingTest({
     onComposition: setComposition,
     flash,
   });
+
+  // --- Links home -----------------------------------------------------------------------
+  // The test and its result share one page (/), so a link home (the "Typing test" tab, the
+  // logo) would go nowhere while a result or a test is showing: it starts a new test instead.
+  useEffect(() => {
+    const onClick = (event: MouseEvent) => {
+      if (event.button !== 0) return;
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const link = (event.target as Element | null)?.closest("a[href]");
+      if (!(link instanceof HTMLAnchorElement)) return;
+      const url = new URL(link.href, window.location.href);
+      if (url.origin !== window.location.origin || url.pathname !== window.location.pathname)
+        return;
+      if (url.search || url.hash) return;
+      // Heard before the link's own handler (capture), which would see the same page and
+      // stay put; the link still runs, as a no-op.
+      next();
+      window.scrollTo({ top: 0 });
+    };
+    document.addEventListener("click", onClick, true);
+    return () => {
+      document.removeEventListener("click", onClick, true);
+    };
+  }, [next]);
 
   // --- Keyboard shortcuts --------------------------------------------------------------
   useEffect(() => {
@@ -277,7 +366,8 @@ export function TypingTest({
   // Each new test glides in: stats, text and keyboard, one after another.
   useLayoutEffect(() => {
     const items = layout.current?.querySelectorAll("[data-enter]");
-    if (!motion || !items?.length) return;
+    // Taking over from the preview: everything is already in place, so nothing glides in.
+    if (!motion || !items?.length || previewSeed() !== null) return;
     const { y, ...timing } = motion.enter;
     const tween = gsap.fromTo(
       items,
@@ -324,6 +414,15 @@ export function TypingTest({
     recordBest(configKey, result.wpm);
     recordAccuracy(configKey, result.accuracy);
   }, [result, built.setup, display.blind, recordBest, recordAccuracy]);
+
+  // Without an account, the test is kept on this device until there is one to move it to.
+  const kept = useRef<TypingResult | null>(null);
+  useEffect(() => {
+    if (!result || authLoading || isAuthenticated || kept.current === result) return;
+    kept.current = result;
+    if (session.flags.size > 0) return;
+    keepGuestTest({ setup: built.setup, seed, events: session.engine.events, result });
+  }, [result, authLoading, isAuthenticated, session, built.setup, seed]);
 
   // The completion sound, once per finished test.
   const soundOn = preferences.soundOnKeypress && !preferences.sound.silent;
@@ -372,7 +471,7 @@ export function TypingTest({
   // header while typing), beside the test elsewhere and in fullscreen, where there is no header.
   const settingsButton = (
     <IconButton label="Settings" onClick={openSettings("theme")}>
-      <path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3h-4l-.4 2.7a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1L11 21h4l.4-2.7c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5L19.4 13ZM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z" />
+      {GEAR}
     </IconButton>
   );
 
@@ -394,13 +493,7 @@ export function TypingTest({
                       input.current?.focus();
                     }}
                   >
-                    <path
-                      d={
-                        full
-                          ? "M8 4h2v6H4V8h4V4Zm6 0h2v4h4v2h-6V4ZM4 14h6v6H8v-4H4v-2Zm10 0h6v2h-4v4h-2v-6Z"
-                          : "M4 4h6v2H6v4H4V4Zm10 0h6v6h-2V6h-4V4ZM4 14h2v4h4v2H4v-6Zm14 0h2v6h-6v-2h4v-4Z"
-                      }
-                    />
+                    <path d={full ? EXIT_FULLSCREEN : FULLSCREEN} />
                   </IconButton>
                 )}
               </>
@@ -408,7 +501,7 @@ export function TypingTest({
           />
         </div>
 
-        <div data-enter className="flex flex-col gap-3">
+        <div data-enter className="mt-6 flex flex-col gap-5 short:mt-5 short:gap-4">
           <TestStats session={session} look={look} blind={display.blind} motion={motion} />
         </div>
 
@@ -420,12 +513,12 @@ export function TypingTest({
             input.current?.focus();
           }}
         >
+          <CapsLockNotice />
           <textarea
             data-typing-input
-            ref={input}
+            ref={attachInput}
             aria-label="Type the text shown"
             aria-describedby="test-rules"
-            autoFocus
             autoComplete="off"
             autoCorrect="off"
             autoCapitalize="off"
@@ -479,7 +572,7 @@ export function TypingTest({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center justify-center gap-2 transition-opacity duration-300 focus-within:opacity-100 hover:opacity-100 typing:opacity-0">
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-2 transition-opacity duration-300 focus-within:opacity-100 hover:opacity-100 typing:opacity-0 short:mt-5">
           <PillButton onClick={next} icon="↻" hint="Restart with new text (Tab)">
             New test
           </PillButton>
@@ -516,15 +609,10 @@ export function TypingTest({
           </div>
         )}
 
-        <p className="hidden text-center text-xs text-fg-muted transition-opacity md:block typing:opacity-0">
-          <kbd className="rounded border border-border px-1">tab</kbd> new test ·{" "}
-          <kbd className="rounded border border-border px-1">shift</kbd>+
-          <kbd className="rounded border border-border px-1">tab</kbd> retry ·{" "}
-          <kbd className="rounded border border-border px-1">esc</kbd> settings
-        </p>
+        <ShortcutHints />
       </div>
 
-      <QuickSettings
+      <LazySettings
         tab={settingsTab}
         onTabChange={setSettingsTab}
         onClose={closeSettings}
@@ -537,55 +625,6 @@ export function TypingTest({
 }
 
 const TEXT_WIDTH_CLASS = { narrow: "max-w-2xl", normal: "max-w-4xl", wide: "max-w-none" } as const;
-
-function IconButton({
-  label,
-  onClick,
-  children,
-}: {
-  label: string;
-  onClick: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      onClick={onClick}
-      className="flex size-8 items-center justify-center rounded-full bg-surface text-fg-muted shadow-sm ring-1 ring-border/60 transition-[color,transform] duration-300 ease-[cubic-bezier(.34,1.56,.64,1)] hover:scale-110 hover:text-accent motion-reduce:transition-none"
-    >
-      <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4 fill-current">
-        {children}
-      </svg>
-    </button>
-  );
-}
-
-/** The visible words are the button's name (voice control users say what they see). */
-function PillButton({
-  icon,
-  hint,
-  onClick,
-  children,
-}: {
-  icon: string;
-  hint: string;
-  onClick: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      title={hint}
-      onClick={onClick}
-      className="rounded-full bg-surface px-4 py-2 text-xs font-medium text-fg-muted shadow-sm ring-1 ring-border/60 transition-[color,transform] duration-300 ease-[cubic-bezier(.34,1.56,.64,1)] hover:scale-105 hover:text-fg active:scale-95 motion-reduce:transition-none"
-    >
-      <span aria-hidden="true">{icon} </span>
-      {children}
-    </button>
-  );
-}
 
 /** Live per-key statistics for the heat board while typing (empty before the first key). */
 function sessionKeyStats(session: TypingSession) {

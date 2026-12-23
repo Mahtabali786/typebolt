@@ -1,17 +1,37 @@
 import type { TestSetup } from "@typinglab/shared";
 
+import { GUIDES } from "./guides";
+
 /**
  * Content for the public landing pages (docs/SEO.md). Each page answers a different
  * question and opens a different test, so none is a keyword variant of another: the copy
  * explains what that test measures, how to read the result and how to improve.
  *
- * Content only: rendering lives in components/landing-page.tsx, routes in app/.
+ * Content only: rendering lives in components/landing-page.tsx, routes in app/. Paragraphs
+ * and points may hold links, written `[text](/path)` or `[text](https://…)`.
  */
+
+/** The drawings a section can show (components/guide-figure.tsx). */
+export type FigureId =
+  | "speed-ranges"
+  | "daily-session"
+  | "mistake-patterns"
+  | "weekly-keys"
+  | "find-f-and-j"
+  | "finger-chart"
+  | "record-speeds"
+  | "job-speeds"
+  | "keypad-home"
+  | "speed-by-age"
+  | "grade-targets";
 
 export interface LandingSection {
   heading: string;
   paragraphs: readonly string[];
+  /** A drawing, after the paragraphs. */
+  figure?: FigureId;
   points?: readonly string[];
+  table?: { caption: string; head: readonly string[]; rows: readonly (readonly string[])[] };
 }
 
 export interface LandingPage {
@@ -33,64 +53,48 @@ export interface LandingPage {
   sections: readonly LandingSection[];
   /** Paths of related landing pages, linked at the end. */
   related: readonly string[];
+  /** The day the page's content last changed (YYYY-MM-DD): the sitemap's `lastmod`. */
+  updated: string;
+  /** Guides only: the day it was first published. */
+  published?: string;
 }
+
+/** Bump a page's `updated` by hand when its content changes, never on a rebuild. */
+const REVISED = "2026-12-19";
+/** Pages that gained links to the guides added that day. */
+const REVISED_WITH_GUIDES = "2026-12-22";
 
 const HUB = "/typing-test";
 
 /** The typing test itself: the home page. Its variants keep their /typing-test/… paths. */
 export const TYPING_TEST: LandingPage = {
   path: "/",
-  title: "Free typing test: check your WPM and accuracy",
+  title: "Free typing test: check your WPM speed and accuracy",
   description:
     "Take a free online typing test and get your words per minute, accuracy, consistency and the keys that slow you down. No sign-up needed.",
   heading: "Typing test",
   intro:
     "Start typing and the clock starts with you. When the time is up you get your speed, your accuracy and a key-by-key breakdown of where you lost time.",
   linkLabel: "Typing test",
-  // No preset: the hub opens the visitor's last test setup (30 seconds of common words
+  // No preset: the hub opens the visitor's last test setup (one minute of easy words
   // on a first visit), so it is also the everyday test page.
   preset: null,
-  sections: [
-    {
-      heading: "What the result means",
-      paragraphs: [
-        "Speed is reported in words per minute (wpm), where a word is any five characters including spaces. Using a fixed word length means a test full of short words and a test full of long words are scored on the same scale.",
-        "Net wpm counts only correctly typed characters; raw wpm counts every keystroke. A large gap between the two means mistakes, not slowness, are what holds you back.",
-      ],
-      points: [
-        "Accuracy: the share of keystrokes that were right the first time.",
-        "Consistency: how steady your pace was from second to second.",
-        "Problem keys: letters you mistype or hesitate on, shown on the keyboard map.",
-      ],
-    },
-    {
-      heading: "How to get a fair score",
-      paragraphs: [
-        "Sit square to the keyboard, keep your fingers resting on the home row and look at the screen rather than your hands. Take two or three tests before you judge your speed: the first is usually a warm-up.",
-        "Aim for accuracy above 95% before you push for speed. Each mistake costs the error, the correction and the hesitation after it, so cleaner typing is almost always faster typing.",
-      ],
-    },
-    {
-      heading: "Choose a test",
-      paragraphs: [
-        "The short test above is a quick check. Longer tests show your sustained speed, and the specialised tests measure skills a word test can't: numbers, the keypad, source code and other scripts.",
-      ],
-    },
-  ],
+  // The page is the test itself: no text below it.
+  sections: [],
   related: [
     "/typing-test/1-minute",
     "/typing-test/5-minute",
     "/typing-test/numbers",
     "/typing-test/code",
     "/typing-practice",
-    "/typing-lessons",
   ],
+  updated: "2026-12-23",
 };
 
 export const TEST_VARIANTS: readonly LandingPage[] = [
   {
     path: `${HUB}/1-minute`,
-    title: "1-minute typing test: the standard WPM benchmark",
+    title: "1-minute typing test: check your WPM in 60 seconds",
     description:
       "A one-minute typing test with everyday English words. The most common way to compare typing speed, with accuracy and a per-key breakdown.",
     heading: "1-minute typing test",
@@ -102,20 +106,14 @@ export const TEST_VARIANTS: readonly LandingPage[] = [
       {
         heading: "Why one minute is the common benchmark",
         paragraphs: [
-          "Very short tests reward a lucky burst: a fast first sentence can add ten words per minute to a 15-second score. Over a full minute, bursts and stumbles even out, so two results a day apart are comparable.",
-          "Because the length is so widely used, a one-minute result is also the easiest to compare with friends, with leaderboards and with the figures quoted in job adverts.",
+          "Very short tests reward a lucky burst: a fast first sentence can add ten words per minute to a 15-second score. Over a full minute, bursts and stumbles even out, so two results a day apart are comparable. That is also why [the fastest speeds ever recorded](/guides/fastest-typing-speed) last only 15 seconds.",
+          "Because the length is so widely used, a one-minute result is also the easiest to compare with friends and with the [leaderboards](/leaderboards).",
         ],
       },
       {
-        heading: "Typical speeds",
+        heading: "What to compare your score with",
         paragraphs: [
-          "These ranges are rough guides for typing everyday English words with good accuracy:",
-        ],
-        points: [
-          "Under 30 wpm: still looking at the keys, or using a few fingers.",
-          "30 to 50 wpm: a typical everyday typist.",
-          "50 to 70 wpm: fluent touch typing, comfortable for most office work.",
-          "Over 80 wpm: fast; few people sustain this for long texts.",
+          "In a [study of 168,000 volunteers](https://userinterfaces.aalto.fi/136Mkeystrokes/), the average was about 52 wpm. A one-minute score in the 40s or 50s is ordinary, and 70 or more is clearly above average. The guide to [good typing speeds](/guides/good-typing-speed) goes through each range, and another covers [average speed by age](/guides/typing-speed-by-age).",
         ],
       },
       {
@@ -125,18 +123,19 @@ export const TEST_VARIANTS: readonly LandingPage[] = [
         ],
       },
     ],
-    related: [`${HUB}/5-minute`, `${HUB}/english`, "/typing-practice", "/typing-lessons"],
+    related: [`${HUB}/5-minute`, `${HUB}/english`, "/typing-practice"],
+    updated: REVISED_WITH_GUIDES,
   },
   {
     path: `${HUB}/5-minute`,
-    title: "5-minute typing test: measure sustained speed",
+    title: "5-minute typing test: measure your sustained speed",
     description:
       "A five-minute typing test that measures the speed you can hold, not just your best burst. Useful for job applications and tracking real progress.",
     heading: "5-minute typing test",
     intro:
       "Five minutes shows the speed you can keep up, which is the speed that matters for real work. Expect a result a few words per minute below your one-minute score.",
     linkLabel: "5-minute test",
-    preset: { mode: "time", seconds: 300, wordSet: "common", difficulty: "medium", language: "en" },
+    preset: { mode: "time", seconds: 300, wordSet: "common", difficulty: "easy", language: "en" },
     sections: [
       {
         heading: "What a longer test reveals",
@@ -148,7 +147,7 @@ export const TEST_VARIANTS: readonly LandingPage[] = [
       {
         heading: "Five minutes and job applications",
         paragraphs: [
-          "Many employers test typing over three to five minutes, because a short test overstates the speed someone can sustain at work. If you are preparing for one, practise at this length and keep your accuracy above 95%.",
+          "A short test can overstate the speed someone holds at work, which is why longer tests are used for hiring. If you are preparing for one, practise at the length the employer names. The [typing test for jobs](/typing-test/job) adds the punctuation and capitals that real documents have.",
         ],
       },
       {
@@ -159,6 +158,7 @@ export const TEST_VARIANTS: readonly LandingPage[] = [
       },
     ],
     related: [`${HUB}/1-minute`, `${HUB}/10-minute`, `${HUB}/job`, "/typing-practice"],
+    updated: REVISED,
   },
   {
     path: `${HUB}/10-minute`,
@@ -169,12 +169,12 @@ export const TEST_VARIANTS: readonly LandingPage[] = [
     intro:
       "Ten minutes is an endurance test. It tells you how your typing holds up over the kind of stretch you'd spend writing an email or a report.",
     linkLabel: "10-minute test",
-    preset: { mode: "time", seconds: 600, wordSet: "common", difficulty: "medium", language: "en" },
+    preset: { mode: "time", seconds: 600, wordSet: "common", difficulty: "easy", language: "en" },
     sections: [
       {
         heading: "When to take a long test",
         paragraphs: [
-          "Take it when you're fresh, and not as your first test of the day. Use it occasionally, for example once a week, to track your sustained speed; shorter tests are better for daily practice.",
+          "Take it when you're fresh, and not as your first test of the day. Use it occasionally, for example once a week, to track your sustained speed; shorter tests are better for daily practice. If ten minutes feels comfortable, move up to the [15-minute test](/typing-test/15-minute).",
         ],
       },
       {
@@ -191,28 +191,68 @@ export const TEST_VARIANTS: readonly LandingPage[] = [
         ],
       },
     ],
-    related: [`${HUB}/5-minute`, `${HUB}/1-minute`, `${HUB}/job`, "/typing-lessons"],
+    related: [`${HUB}/5-minute`, `${HUB}/1-minute`, `${HUB}/job`],
+    updated: REVISED,
+  },
+  {
+    path: `${HUB}/15-minute`,
+    title: "15-minute typing test: stamina over a long text",
+    description:
+      "A fifteen-minute typing test for long exams and long working sessions. See whether your speed and accuracy in the last five minutes match the first five.",
+    heading: "15-minute typing test",
+    intro:
+      "Fifteen minutes is the longest of our set tests. Nobody sprints through it: the score shows your working pace, and whether it lasts.",
+    linkLabel: "15-minute test",
+    preset: { mode: "time", seconds: 900, wordSet: "common", difficulty: "easy", language: "en" },
+    sections: [
+      {
+        heading: "Think of it as three tests",
+        paragraphs: [
+          "Split the test into three five-minute parts. In the first, hold back slightly. In the second, settle into an even rhythm. In the third, protect your accuracy, because that is where tired fingers start landing between keys.",
+          "Afterwards, compare the three parts on the speed chart. If the last third is as high as the first, your pace was right. If it sags, start slower next time.",
+        ],
+      },
+      {
+        heading: "Who needs fifteen minutes",
+        paragraphs: [
+          "Take this test if an exam or employer has told you the test is this long, or if you type for hours and want to know your real working speed. For anything else, the [5-minute test](/typing-test/5-minute) tells you nearly as much in a third of the time.",
+          "Build up to it. Be comfortable at [ten minutes](/typing-test/10-minute) first, then try fifteen once or twice a week.",
+        ],
+      },
+      {
+        heading: "Before you start",
+        points: [
+          "Set the chair and keyboard so your forearms are roughly level.",
+          "Silence notifications: one interruption ruins a long run.",
+          "Let the test finish even if it goes badly. The end is the part you are measuring.",
+          "Stop if your hands hurt. Tiredness is normal, pain isn't.",
+        ],
+        paragraphs: ["A long test punishes small discomforts, so spend a minute on the setup:"],
+      },
+    ],
+    related: [`${HUB}/10-minute`, `${HUB}/5-minute`, `${HUB}/job`],
+    updated: REVISED,
   },
   {
     path: `${HUB}/english`,
-    title: "English typing test with real sentences and punctuation",
+    title: "English typing test: easy words or full paragraphs",
     description:
-      "Type real English paragraphs with capital letters and punctuation. A closer match to everyday writing than a test of random lowercase words.",
+      "A free English typing test: start with one minute of easy, everyday words, then switch to real paragraphs with capital letters and punctuation.",
     heading: "English typing test",
     intro:
-      "Word tests use lowercase words without punctuation. This test gives you real English sentences instead, with capitals, commas and full stops, so the result reflects how you type when you write.",
-    linkLabel: "English paragraphs",
-    preset: { mode: "paragraph", paragraphLength: "medium", language: "en" },
+      "The test above starts with one minute of easy, everyday English words. For real sentences with capitals, commas and full stops, choose Paragraph in the bar above the text: the result then reflects how you type when you write.",
+    linkLabel: "English typing test",
+    preset: { mode: "time", seconds: 60, wordSet: "common", difficulty: "easy", language: "en" },
     sections: [
       {
         heading: "Why punctuation changes your speed",
         paragraphs: [
-          "Each capital letter needs Shift, and each comma or apostrophe takes a reach away from the home row. Most people type real text 10 to 20% slower than random words, so expect a lower score here.",
+          "Each capital letter needs Shift, and each comma or apostrophe takes a reach away from the home row. Expect a lower score on a paragraph than on plain words; to see the difference, take the one-minute word test first and a paragraph straight after.",
           "Use the Shift key on the opposite hand to the letter: right Shift for letters typed with the left hand and the reverse. It keeps both hands in position.",
         ],
       },
       {
-        heading: "Exact text",
+        heading: "How a paragraph is scored",
         paragraphs: [
           "A paragraph has to be typed exactly. The test ends at the last character, so your time depends on finishing it cleanly rather than on how many words fit into a minute.",
         ],
@@ -220,11 +260,134 @@ export const TEST_VARIANTS: readonly LandingPage[] = [
       {
         heading: "Other ways to practise English",
         paragraphs: [
-          "From the test settings you can also add punctuation, numbers or capitals to a word test, choose short or long paragraphs, or paste your own text.",
+          "From the bar above the text you can also add punctuation, numbers or capitals to a word test, choose short or long paragraphs, or [paste your own text](/typing-test/custom-text).",
         ],
       },
     ],
-    related: [`${HUB}/1-minute`, `${HUB}/job`, `${HUB}/urdu`, "/typing-lessons"],
+    related: [`${HUB}/1-minute`, `${HUB}/job`, `${HUB}/urdu`],
+    updated: REVISED_WITH_GUIDES,
+  },
+  {
+    path: `${HUB}/no-punctuation`,
+    title: "Typing test with no punctuation and no timer",
+    description:
+      "Type 50 everyday words in lowercase: no punctuation, no capitals, no numbers and no countdown. The simplest way to check your speed or start practising.",
+    heading: "Typing test without punctuation",
+    intro:
+      "Fifty common words, all lowercase, with nothing but letters and spaces. There is no countdown either: the test ends when you type the last word.",
+    linkLabel: "No punctuation",
+    preset: { mode: "words", wordCount: 50, wordSet: "common", difficulty: "easy", language: "en" },
+    sections: [
+      {
+        heading: "Why leave punctuation out",
+        paragraphs: [
+          "Commas, apostrophes and capitals need Shift and longer reaches, so they slow you down in ways that have little to do with how well you know the letters. Without them, the test measures one thing: how quickly you type plain words.",
+          "That makes it a good starting point for beginners, and a good check after a break from typing. It isn't a good guide to how fast you write emails. For that, use the [English paragraph test](/typing-test/english).",
+        ],
+      },
+      {
+        heading: "Typing without a timer",
+        paragraphs: [
+          "Your speed is still measured, from the first keystroke to the last, but no clock is counting down. You can slow down on a hard word without feeling that time is running out, which makes it easier to type accurately.",
+          "Choose 10, 25, 50 or 100 words above the text, or set your own number. Pausing lowers your score, so finish the words before you stop.",
+        ],
+      },
+      {
+        heading: "Adding punctuation back",
+        paragraphs: [
+          "Once the plain test feels easy, switch on punctuation in the bar above the text and compare the two scores. A big drop means the Shift key and the little fingers are what need practice, not the letters.",
+        ],
+      },
+    ],
+    related: [`${HUB}/english`, `${HUB}/accuracy`, `${HUB}/1-minute`, "/typing-practice"],
+    updated: REVISED,
+  },
+  {
+    path: `${HUB}/accuracy`,
+    title: "Typing accuracy test: one minute without Backspace",
+    description:
+      "A typing accuracy test with Backspace switched off. Every mistake stays in the text, so the result shows how accurately you type the first time.",
+    heading: "Typing accuracy test",
+    intro:
+      "Backspace is switched off for this test. Every mistake stays where you made it, so your accuracy is exactly what your fingers did the first time.",
+    linkLabel: "Accuracy test",
+    preset: {
+      mode: "time",
+      seconds: 60,
+      wordSet: "common",
+      difficulty: "easy",
+      language: "en",
+      challenge: "no-backspace",
+    },
+    sections: [
+      {
+        heading: "How accuracy is calculated",
+        paragraphs: [
+          "Accuracy is the share of your keystrokes that were right: correct keystrokes divided by all keystrokes. If you press 300 keys and 12 are wrong, your accuracy is 96%.",
+          "On TypeBolt a mistake counts even if you correct it. Some tests only count the errors left at the end, so the same typing can score higher there.",
+        ],
+      },
+      {
+        heading: "What the score tells you",
+        points: [
+          "99% or more: about one slip in a hundred keys. You have room to go faster.",
+          "96 to 98%: usable for most writing, with a slip every five to ten words.",
+          "90 to 95%: corrections are eating your time. Slow down a little.",
+          "Below 90%: more than one key in ten is wrong. Forget speed for now.",
+        ],
+        paragraphs: [
+          "Small percentages matter more than they look. Counting a word as five characters, 95% means one mistake every four words.",
+        ],
+      },
+      {
+        heading: "Using the test to improve",
+        paragraphs: [
+          "Type at the speed where you stop making mistakes, however slow that feels, and repeat the test there a few times. Then look at which letters went wrong: a few keys usually cause most of the errors. The guide to [improving typing accuracy](/guides/improve-typing-accuracy) covers what to do about them.",
+        ],
+      },
+    ],
+    related: ["/guides/improve-typing-accuracy", `${HUB}/no-punctuation`, "/typing-practice"],
+    updated: REVISED,
+  },
+  {
+    path: `${HUB}/custom-text`,
+    title: "Custom typing test: practise with your own text",
+    description:
+      "Paste any text and take a typing test on it: speeches, study notes, vocabulary or code, in any language. Get your WPM, accuracy and problem keys.",
+    heading: "Custom typing test",
+    intro:
+      "Paste or type your own text into the box, then type it. You get the same speed, accuracy and problem-key results as on every other test.",
+    linkLabel: "Your own text",
+    preset: { mode: "custom", language: "en" },
+    sections: [
+      {
+        heading: "How it works",
+        paragraphs: [
+          "Put your text in the box above the test. The test starts with your first keystroke and ends at the last character. It has to be typed exactly, including capitals, punctuation and accents.",
+        ],
+      },
+      {
+        heading: "What to use it for",
+        points: [
+          "Study notes or a speech you want to remember: typing it slowly is another way of going over it.",
+          "Names, product codes and technical terms that you type at work.",
+          "Vocabulary in a language you are learning.",
+          "A passage with many of the letters you find hard.",
+        ],
+        paragraphs: [
+          "Practising the words you really type pays off sooner than practising random ones. Good material includes:",
+        ],
+      },
+      {
+        heading: "Choosing a good text",
+        paragraphs: [
+          "A paragraph or two is enough. Plain text works best: text copied from a document can carry curly quotes, long dashes or other characters that your keyboard can't type directly, so replace those first.",
+          "Leave out passwords and confidential material. If you would rather type ready-made passages, the [English paragraph test](/typing-test/english) has them.",
+        ],
+      },
+    ],
+    related: [`${HUB}/english`, `${HUB}/code`, "/typing-practice"],
+    updated: REVISED,
   },
   {
     path: `${HUB}/numbers`,
@@ -247,18 +410,19 @@ export const TEST_VARIANTS: readonly LandingPage[] = [
       {
         heading: "Top row or keypad",
         paragraphs: [
-          "For numbers mixed into text, the top row is faster because your hands never leave the letters. For long columns of figures, such as invoices or data entry, the numeric keypad is faster: try the keypad test for that.",
+          "For numbers mixed into text, the top row suits better because your hands never leave the letters. For long columns of figures, such as invoices or data entry, the keypad is the better tool: try the [10-key test](/typing-test/numeric-keypad) for that.",
         ],
       },
     ],
     related: [`${HUB}/numeric-keypad`, `${HUB}/job`, `${HUB}/code`, "/typing-practice"],
+    updated: REVISED,
   },
   {
     path: `${HUB}/numeric-keypad`,
-    title: "Numeric keypad typing test (10-key) for data entry",
+    title: "10-key typing test: numeric keypad speed and accuracy",
     description:
       "A 10-key numeric keypad test with numbers, decimals and operators. Measures keypad speed and accuracy for data-entry and accounting work.",
-    heading: "Numeric keypad test",
+    heading: "10-key typing test (numeric keypad)",
     intro:
       "Use the keypad on the right of a full-size keyboard, and its Enter key, to type numbers, decimals and operators. The number row is blocked, so the result measures keypad skill alone.",
     linkLabel: "Numeric keypad",
@@ -273,23 +437,24 @@ export const TEST_VARIANTS: readonly LandingPage[] = [
       {
         heading: "Keypad speed and data entry",
         paragraphs: [
-          "Keypad speed is often measured in keystrokes per hour. Data-entry roles commonly ask for accuracy above 98%, because a wrong digit is far more costly than a typo in a word.",
-          "Check that Num Lock is on before you start. Laptops without a keypad can't take this test; use the number test instead.",
+          "Data-entry work often states speed in keystrokes per hour (KPH) rather than words per minute. The [WPM to KPH table](/wpm-calculator) converts one to the other, and the [data entry guide](/guides/data-entry-typing-speed) lists speeds employers ask for. Accuracy matters more here than in prose: a typo in a word is obvious, but a wrong digit looks like any other number.",
+          "Check that Num Lock is on before you start. Laptops without a keypad can't take this test; use the [number test](/typing-test/numbers) instead.",
         ],
       },
       {
         heading: "Practising on the keypad",
         paragraphs: [
           "Keep your eyes on the figures you are copying, not on the keypad: in real data entry they are on paper or another screen. Say each number to yourself in groups of two or three digits rather than one digit at a time.",
-          "The Numeric keypad training course in the lessons builds this up key by key, from the home position to decimals and operators.",
+          "For practice, take the test several times in a row at a pace where you make no mistakes, and only then speed up. Short sessions on several days work better than one long one.",
         ],
       },
     ],
-    related: [`${HUB}/numbers`, `${HUB}/job`, "/typing-lessons", "/typing-practice"],
+    related: [`${HUB}/numbers`, `${HUB}/job`, "/typing-practice"],
+    updated: REVISED_WITH_GUIDES,
   },
   {
     path: `${HUB}/code`,
-    title: "Code typing test for programmers: TypeScript, Python and Go",
+    title: "Code typing test and practice for programmers",
     description:
       "Type real code snippets with brackets, operators and indentation. A typing test for programmers, in TypeScript, Python or Go.",
     heading: "Code typing test",
@@ -316,23 +481,31 @@ export const TEST_VARIANTS: readonly LandingPage[] = [
           "Operators such as =, + and -: right little finger on the top row.",
         ],
       },
+      {
+        heading: "Coding typing practice that sticks",
+        paragraphs: [
+          "Practise in the language you write most, because each one repeats its own symbol patterns. Type the snippet slowly enough to read it, and say the symbol in your head as you press it.",
+          "To practise on your own codebase, copy a function into the [custom typing test](/typing-test/custom-text). Avoid pasting anything confidential into any website, this one included.",
+        ],
+      },
     ],
-    related: [`${HUB}/numbers`, `${HUB}/english`, "/typing-lessons", "/typing-practice"],
+    related: [`${HUB}/numbers`, `${HUB}/english`, "/typing-practice"],
+    updated: REVISED,
   },
   {
     path: `${HUB}/job`,
-    title: "Typing test for jobs: prepare for an employment typing test",
+    title: "Typing test for jobs: practise for an employment test",
     description:
-      "Practise for an employment typing test: five minutes of punctuated text, net speed and accuracy as employers measure them, and links to timed exam simulations.",
+      "Practise for an employment typing test: five minutes of text with punctuation and capitals, with your net speed, accuracy and the keys that slow you down.",
     heading: "Typing test for job applications",
     intro:
-      "Employers usually test typing over several minutes, on text with capitals and punctuation, and look at net speed and accuracy together. This test is set up the same way.",
+      "A hiring test usually looks at speed and accuracy together, on text that resembles real documents. This one runs for five minutes with capitals and punctuation, so nothing about the real test feels new.",
     linkLabel: "Job typing test",
     preset: {
       mode: "time",
       seconds: 300,
       wordSet: "common",
-      difficulty: "medium",
+      difficulty: "easy",
       punctuation: true,
       capitalization: true,
       language: "en",
@@ -341,29 +514,32 @@ export const TEST_VARIANTS: readonly LandingPage[] = [
       {
         heading: "What employers usually look for",
         paragraphs: [
-          "Requirements vary by role and employer, so check the advert or ask. As a rough guide:",
+          "There is no common standard: the required speed, accuracy and length depend on the role and the employer. Before you practise, find out from the advert or the recruiter:",
         ],
         points: [
-          "General office and administrative roles: around 30 to 40 wpm.",
-          "Typist, transcription and secretarial roles: often 50 wpm or more.",
-          "Data entry: high accuracy (often 98% or better), with keypad speed for numeric work.",
+          "The minimum speed, and whether it is net (after errors) or gross.",
+          "The minimum accuracy, and whether you may use Backspace.",
+          "How long the test lasts, and whether you copy text, numbers or audio.",
+          "For data entry, whether the target is in keystrokes per hour: see [typing speed for data entry](/guides/data-entry-typing-speed).",
         ],
       },
       {
         heading: "Net speed and accuracy",
         paragraphs: [
-          "Most employment tests report net speed, which deducts errors, or set a minimum accuracy. Some don't allow corrections at all. A fast, careless result can fail where a slower, accurate one passes.",
-          "Practise with corrections switched off now and then (the No Backspace challenge in the test settings): it trains you to slow down just enough not to make the mistake.",
+          "If a test sets a minimum accuracy, a fast, careless result can fail where a slower, accurate one passes.",
+          "Practise with corrections switched off now and then, in the [typing accuracy test](/typing-test/accuracy): it trains you to slow down just enough not to make the mistake.",
         ],
       },
       {
-        heading: "Simulate the real thing",
+        heading: "How to prepare",
         paragraphs: [
-          "The examination simulator runs timed tests with fixed pass criteria, like those used for clerical, typist and data-entry posts, and gives you a pass or fail report.",
+          "Match the real conditions: the same length, the same kind of keyboard, and no warm-up beyond what you will get on the day. Aim to beat the requirement with some room to spare, in case nerves slow you down.",
+          "TypeBolt shows your result on screen and doesn't issue certificates. If an employer asks for one, ask which provider they accept.",
         ],
       },
     ],
-    related: [`${HUB}/5-minute`, `${HUB}/numeric-keypad`, `${HUB}/english`, "/typing-lessons"],
+    related: [`${HUB}/5-minute`, `${HUB}/numeric-keypad`, `${HUB}/english`],
+    updated: REVISED_WITH_GUIDES,
   },
   {
     path: `${HUB}/urdu`,
@@ -392,31 +568,43 @@ export const TEST_VARIANTS: readonly LandingPage[] = [
       {
         heading: "Other languages and scripts",
         paragraphs: [
-          "For any other language, choose custom text in the test settings and paste a passage. Your speed and accuracy are measured in the same way.",
-          "To learn Urdu touch typing from the start, the Urdu course in the lessons starts with the most frequent letters, then moves on to common words and a short paragraph.",
+          "The language menu above the text has 60 languages, including Arabic, Persian, Hindi and Bengali. For anything else, paste a passage into the [custom typing test](/typing-test/custom-text). Your speed and accuracy are measured in the same way.",
         ],
       },
     ],
-    related: [`${HUB}/english`, `${HUB}/1-minute`, "/typing-practice", "/typing-lessons"],
+    related: [`${HUB}/english`, `${HUB}/1-minute`, "/typing-practice"],
+    updated: REVISED,
   },
 ];
 
 export const TYPING_PRACTICE: LandingPage = {
   path: "/typing-practice",
-  title: "Typing practice that targets your weak keys",
+  title: "Free typing practice that targets your weak keys",
   description:
     "Free typing practice that adapts to you: drills built from the keys and letter pairs you miss most, a keyboard map of your mistakes, and progress over time.",
   heading: "Typing practice",
   intro:
-    "Repeating tests makes you a little faster. Practising the exact keys you get wrong makes you a lot faster. Start with the warm-up below, then let TypeBolt build drills from your results.",
+    "Repeating tests makes you a little faster. Practising the exact keys you get wrong makes you a lot faster. Start with the warm-up above, then let TypeBolt build drills from your results.",
   linkLabel: "Typing practice",
-  preset: { mode: "words", wordCount: 50, wordSet: "common", difficulty: "medium", language: "en" },
+  preset: { mode: "time", seconds: 60, wordSet: "common", difficulty: "easy", language: "en" },
   sections: [
     {
       heading: "How practice works",
       paragraphs: [
         "Every test you take records how long each key and each pair of letters took, and how often you missed it. The keyboard map on your result shows this at a glance: the darker the key, the more time it costs you.",
-        "With a free account, the practice area turns that history into short drills that concentrate on your slowest keys and letter pairs, and checks whether they improve.",
+        "With a free account, the [practice plan](/practice) turns that history into short drills that concentrate on your slowest keys and letter pairs, and checks whether they improve. You can try the drills without an account too; they just aren't saved.",
+      ],
+    },
+    {
+      heading: "If you are a beginner",
+      paragraphs: [
+        "Rest your index fingers on F and J, the two keys with a small ridge, and let the other fingers fall on the keys beside them. Give each key to one finger and always use the same one. Start with easy words and no clock, as in the [test without punctuation](/typing-test/no-punctuation), and don't look at the speed for the first week. For a full course, follow the [four-week touch typing plan](/guides/learn-touch-typing).",
+      ],
+    },
+    {
+      heading: "If you have typed for years",
+      paragraphs: [
+        "Adults who taught themselves rarely need to start again. In [a motion-capture study of everyday typists](https://userinterfaces.aalto.fi/how-we-type/), self-taught people were about as fast as those who had learned touch typing. What helped was using the same finger for the same key and keeping the hands still. Work on those two habits and on your worst few keys.",
       ],
     },
     {
@@ -435,51 +623,72 @@ export const TYPING_PRACTICE: LandingPage = {
       ],
     },
   ],
-  related: ["/typing-lessons", "/", `${HUB}/1-minute`, `${HUB}/numbers`],
+  related: ["/", `${HUB}/1-minute`, `${HUB}/numbers`],
+  updated: REVISED_WITH_GUIDES,
 };
 
-export const TYPING_LESSONS: LandingPage = {
-  path: "/typing-lessons",
-  title: "Free touch typing lessons, from the home row up",
+/** A small tool with its own route: the form is rendered as the page's children. */
+export const WPM_CALCULATOR: LandingPage = {
+  path: "/wpm-calculator",
+  title: "WPM calculator: work out words per minute and KPH",
   description:
-    "Learn to touch type with structured lessons: finger placement, the home row, every row of the keyboard, then speed, numbers and code. Free, at your own pace.",
-  heading: "Typing lessons",
+    "Calculate typing speed from the characters or words you typed and the time it took. Includes the WPM formula, net and raw speed, and a WPM to KPH table.",
+  heading: "WPM calculator",
   intro:
-    "Touch typing means typing without looking at the keys, every finger responsible for its own keys. The lessons teach it one step at a time, and each step must be passed before the next opens.",
-  linkLabel: "Typing lessons",
+    "Enter how much you typed and how long it took to get your speed in words per minute, characters per minute and keystrokes per hour.",
+  linkLabel: "WPM calculator",
   sections: [
     {
-      heading: "How the lessons are organised",
+      heading: "What WPM means",
       paragraphs: [
-        "The beginner course starts with where your fingers rest and adds one row of the keyboard at a time. Each lesson has a short exercise with a target speed and accuracy, so you only move on when the previous keys feel natural.",
-        "Later courses build speed and accuracy and cover specialised skills such as numbers, the keypad and code.",
+        "WPM stands for words per minute. In typing, a “word” isn't a dictionary word: it is [any five characters, counting spaces and punctuation](https://www.yorku.ca/mack/RN-TextEntrySpeed.html). That way a text full of long words and a text full of short ones can be compared.",
       ],
     },
     {
-      heading: "How long it takes",
+      heading: "How to calculate WPM",
       paragraphs: [
-        "Most people need a few weeks of short daily sessions to touch type every letter, and a few months to overtake their old speed. Expect to be slower at first: it is a sign you have stopped looking at the keys.",
+        "Divide the number of characters by five, then divide by the minutes it took. If you type 1,200 characters in 4 minutes: 1,200 ÷ 5 = 240 words, and 240 ÷ 4 = 60 wpm.",
+        "If you only know the number of real words, use that instead and treat the answer as an estimate, because your words may be longer or shorter than five characters.",
       ],
     },
     {
-      heading: "Tips for learning",
-      paragraphs: [],
-      points: [
-        "Keep your eyes on the screen, even when it feels slow.",
-        "Return each finger to the home row after every reach.",
-        "Short daily sessions are better than long occasional ones.",
-        "Don't race the lessons: accuracy targets are there for a reason.",
+      heading: "Net WPM and raw WPM",
+      paragraphs: [
+        "Raw (or gross) WPM counts everything you typed. Net WPM allows for mistakes. Sites do this in different ways: some subtract one word for each error left in the text, while [TypeBolt's typing test](/) counts only the characters you typed correctly. That is why the same typing can score differently on two sites, and why it's best to compare results from the same one.",
+      ],
+    },
+    {
+      heading: "WPM to KPH",
+      paragraphs: [
+        "Data-entry work often uses keystrokes per hour (KPH). One word per minute is five keystrokes a minute, or 300 an hour, so multiply WPM by 300. To go from KPH to WPM, divide by 300.",
+      ],
+      table: {
+        caption: "Words per minute, characters per minute and keystrokes per hour",
+        head: ["WPM", "CPM", "KPH"],
+        rows: [30, 40, 50, 60, 70, 80, 100].map((wpm) => [
+          String(wpm),
+          (wpm * 5).toLocaleString("en"),
+          (wpm * 300).toLocaleString("en"),
+        ]),
+      },
+    },
+    {
+      heading: "Measure it instead",
+      paragraphs: [
+        "You don't have to count characters yourself: a [1-minute typing test](/typing-test/1-minute) measures your speed and accuracy together, and the [10-key test](/typing-test/numeric-keypad) does it for the numeric keypad. To judge the number you get, see [what counts as a good typing speed](/guides/good-typing-speed).",
       ],
     },
   ],
-  related: ["/typing-practice", "/", `${HUB}/1-minute`, `${HUB}/code`],
+  related: ["/guides/good-typing-speed", `${HUB}/1-minute`, `${HUB}/numeric-keypad`],
+  updated: REVISED,
 };
 
 export const LANDING_PAGES: readonly LandingPage[] = [
   TYPING_TEST,
   ...TEST_VARIANTS,
   TYPING_PRACTICE,
-  TYPING_LESSONS,
+  WPM_CALCULATOR,
+  ...GUIDES,
 ];
 
 const BY_PATH = new Map(LANDING_PAGES.map((page) => [page.path, page]));

@@ -70,7 +70,7 @@ export const DEFAULT_GUEST_SETTINGS: GuestTypingSettings = {
   stopOnError: false,
   quickRestart: true,
   hideUiWhileTyping: true,
-  soundOnKeypress: true,
+  soundOnKeypress: false,
   display: DEFAULT_TYPING_DISPLAY,
 };
 
@@ -117,13 +117,41 @@ export const useTestPreferencesStore = create<TestPreferencesState>()(
     }),
     {
       name: "typinglab:test-preferences",
-      version: 2,
-      // Version 2 made the default text smaller (32 → 28 px): a browser still on the old
-      // default moves to the new one; any other size someone chose is kept.
+      version: 7,
+      // A browser still on an old default moves to the new one; anything someone chose is
+      // kept. Version 2: smaller text (32 → 28 px). Version 3: letter and word spacing
+      // (0 → 0.02 em and 0 → 0.15 em). Version 4: the Simple theme without a backdrop
+      // pattern, and no keypress sound (Carbon, pattern and sound were the defaults).
+      // Version 6: every saved test starts again from the default (easy words, one minute).
+      // Landing pages used to overwrite it, so a saved one may never have been chosen.
+      // Version 7: the Light theme (Simple was the default).
       migrate: (persisted, version) => {
-        const stored = persisted as { guest?: { display?: { fontSize?: unknown } } } | null;
+        const stored = persisted as {
+          setup?: unknown;
+          guest?: {
+            soundOnKeypress?: unknown;
+            display?: {
+              fontSize?: unknown;
+              letterSpacing?: unknown;
+              wordSpacing?: unknown;
+              theme?: unknown;
+              backgroundPattern?: unknown;
+            };
+          };
+        } | null;
         const display = stored?.guest?.display;
-        if (version < 2 && display?.fontSize === 32) display.fontSize = 28;
+        if (display && version < 2 && display.fontSize === 32) display.fontSize = 28;
+        if (display && version < 3) {
+          if (display.letterSpacing === 0) display.letterSpacing = 0.02;
+          if (display.wordSpacing === 0) display.wordSpacing = 0.15;
+        }
+        if (version < 4) {
+          if (display?.theme === "carbon") display.theme = "simple";
+          if (display?.backgroundPattern === true) display.backgroundPattern = false;
+          if (stored?.guest?.soundOnKeypress === true) stored.guest.soundOnKeypress = false;
+        }
+        if (version < 7 && display?.theme === "simple") display.theme = "light";
+        if (version < 6 && stored) delete stored.setup;
         return persisted as TestPreferencesState;
       },
       // A stored setup from an older version is re-validated and repaired, never trusted.

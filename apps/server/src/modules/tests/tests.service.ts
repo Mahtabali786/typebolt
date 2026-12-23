@@ -6,14 +6,17 @@ import {
   buildTest,
   challengeCriteriaSchema,
   configKeyFor,
+  countsForRecords,
   describeSetup,
   drillPassed,
   examCriteriaSchema,
   judgeExam,
+  lowercaseChangesText,
   MAX_SEED,
   meetsChallengeCriteria,
   normalizeSetup,
   practiceModeFromSlug,
+  REPEATED_KEY_MODES,
   replayEvents,
   testSetupSchema,
   type ChallengeOutcome,
@@ -26,6 +29,7 @@ import {
   type SubmittedTest,
   type SubmitTestRequest,
   type TestSetup,
+  type TypingResult,
 } from "@typinglab/shared";
 
 import type { TestMode, TestVariant } from "../../generated/prisma/client.js";
@@ -39,15 +43,15 @@ import {
   isRankedAttempt,
   reportCompetitionResult,
 } from "../race/race.results.js";
-import { assessIntegrity, reviewRhythm } from "./tests.integrity.js";
-import { testsRepository, type IssueOptions } from "./tests.repository.js";
+import { assessIntegrity, GUEST_IMPORT_FLAG, reviewRhythm } from "./tests.integrity.js";
+import { testsRepository, type CompletedAttempt, type IssueOptions } from "./tests.repository.js";
 
 const gzipAsync = promisify(gzip);
 
 /** Issued tests stay open this long beyond their duration (words modes: from issue). */
 const SUBMISSION_GRACE_MS = 15 * 60_000;
 /** Keystroke logs are kept this long unless they back a personal record or need review. */
-const REPLAY_RETENTION_MS = 90 * 86_400_000;
+export const REPLAY_RETENTION_MS = 90 * 86_400_000;
 /** Configuration key stored for tests that are never compared (custom text). */
 const NOT_COMPARABLE = "custom";
 
@@ -72,7 +76,8 @@ function variantOf(setup: TestSetup): TestVariant {
   if (setup.wordSet === "alternating") return "ALTERNATING_HANDS";
   if (setup.wordSet === "numpad") return "NUMPAD";
   if (setup.difficulty === "hard") return "DIFFICULT_WORDS";
-  if (setup.capitalization) return "CAPITALIZATION";
+  // Letter case changed either way: not the standard test the leaderboards compare.
+  if (setup.capitalization || lowercaseChangesText(setup)) return "CAPITALIZATION";
   return "STANDARD";
 }
 
@@ -131,11 +136,52 @@ export async function issueAttempt(
   return { attemptId: attempt.id, seed, setup, expiresAt: attempt.expiresAt.toISOString() };
 }
 
+/** What a scored test stores: its result, keystroke log, mistakes and per-key statistics. */
+export async function scoredAttempt(
+  setup: TestSetup,
+  result: TypingResult,
+  events: readonly EngineEvent[],
+  completedAt: Date,
+  retainUntil: Date | null,
+): Promise<Pick<CompletedAttempt, "result" | "replay" | "mistakes" | "stats">> {
+  return {
+    result: {
+      wpm: result.wpm,
+      rawWpm: result.rawWpm,
+      accuracy: result.accuracy,
+      consistency: result.consistency,
+      correctChars: result.correctChars,
+      incorrectChars: result.incorrectChars,
+      extraChars: result.extraChars,
+      missedChars: result.missedChars,
+      durationMs: Math.round(result.durationMs),
+      speedSamples: result.history.map((sample) => ({ ...sample })),
+      // Plain objects: Prisma's JSON input type needs index-signature-compatible values.
+      keyStats: Object.fromEntries(
+        Object.entries(result.keyStats).map(([key, stat]) => [key, { ...stat }]),
+      ),
+    },
+    replay: { keystrokes: new Uint8Array(await gzipAsync(JSON.stringify(events))), retainUntil },
+    mistakes: result.mistakes.slice(0, 500).map((mistake) => ({
+      wordIndex: mistake.wordIndex,
+      expectedWord: mistake.expected,
+      typedWord: mistake.typed,
+    })),
+    stats: {
+      day: new Date(completedAt.toISOString().slice(0, 10)),
+      languageCode: setup.language,
+      mode: MODE[setup.mode],
+      keys: result.keyStats,
+      bigrams: result.bigramStats,
+    },
+  };
+}
+
 /**
  * Text appended during a time test must be exactly what the generator produces next for
  * this setup and seed — otherwise a client could append easier text than it was given.
  */
-function appendsMatch(
+export function appendsMatch(
   events: readonly EngineEvent[],
   moreText: (() => string) | undefined,
 ): boolean {
@@ -204,7 +250,9 @@ export async function submitTest(
   const previous = comparable
     ? await testsRepository.findPersonalRecord(auth.userId, configKey)
     : null;
-  const isNew = comparable && (!previous || result.wpm > previous.result.wpm);
+  // A junk run (mashing, nearly every letter wrong) is saved but earns no record, XP or badge.
+  const counted = countsForRecords(result);
+  const isNew = comparable && counted && (!previous || result.wpm > previous.result.wpm);
 
   // Practice drills are judged against the targets set when they were generated.
   const exercise = attempt.exerciseAttempt;
@@ -269,42 +317,16 @@ export async function submitTest(
     completedAt: now,
     integrityStatus: verified ? "VERIFIED" : "FLAGGED",
     integrityFlags: [...flags, ...review],
-    result: {
-      wpm: result.wpm,
-      rawWpm: result.rawWpm,
-      accuracy: result.accuracy,
-      consistency: result.consistency,
-      correctChars: result.correctChars,
-      incorrectChars: result.incorrectChars,
-      extraChars: result.extraChars,
-      missedChars: result.missedChars,
-      durationMs: Math.round(result.durationMs),
-      speedSamples: result.history.map((sample) => ({ ...sample })),
-      // Plain objects: Prisma's JSON input type needs index-signature-compatible values.
-      keyStats: Object.fromEntries(
-        Object.entries(result.keyStats).map(([key, stat]) => [key, { ...stat }]),
-      ),
-    },
-    replay: {
-      keystrokes: new Uint8Array(await gzipAsync(JSON.stringify(input.events))),
-      // Logs behind a personal record or a flag are kept for review; others expire.
-      retainUntil:
-        isNew || !verified || review.length > 0
-          ? null
-          : new Date(now.getTime() + REPLAY_RETENTION_MS),
-    },
-    mistakes: result.mistakes.slice(0, 500).map((mistake) => ({
-      wordIndex: mistake.wordIndex,
-      expectedWord: mistake.expected,
-      typedWord: mistake.typed,
-    })),
-    stats: {
-      day: new Date(now.toISOString().slice(0, 10)),
-      languageCode: setup.language,
-      mode: MODE[setup.mode],
-      keys: result.keyStats,
-      bigrams: result.bigramStats,
-    },
+    // Logs behind a personal record or a flag are kept for review; others expire.
+    ...(await scoredAttempt(
+      setup,
+      result,
+      input.events,
+      now,
+      isNew || !verified || review.length > 0
+        ? null
+        : new Date(now.getTime() + REPLAY_RETENTION_MS),
+    )),
     personalRecord: isNew ? { configKey } : null,
     exercisePassed: practice?.passed ?? lessonPassed,
     exam: exam && { passed: exam.passed, checks: exam.checks },
@@ -381,22 +403,24 @@ export async function submitTest(
     xpAwarded: saved.challengeXp,
   };
 
-  // Achievements count verified runs only.
-  const awarded = verified
-    ? await awardForTest(
-        auth.userId,
-        {
-          wpm: result.wpm,
-          accuracy: result.accuracy,
-          consistency: result.consistency,
-          durationMs: result.durationMs,
-          correctChars: result.correctChars,
-          isPersonalBest: isNew,
-        },
-        now,
-        { challenge: challengePassed, lesson: lesson?.passed === true },
-      )
-    : null;
+  // Achievements and XP count verified runs that aren't junk.
+  const awarded =
+    verified && counted
+      ? await awardForTest(
+          auth.userId,
+          {
+            wpm: result.wpm,
+            accuracy: result.accuracy,
+            consistency: result.consistency,
+            durationMs: result.durationMs,
+            correctChars: result.correctChars,
+            isPersonalBest: isNew,
+            repeatedKeys: mode !== null && REPEATED_KEY_MODES.includes(mode),
+          },
+          now,
+          { challenge: challengePassed, lesson: lesson?.passed === true },
+        )
+      : null;
 
   return {
     attemptId,
@@ -448,6 +472,9 @@ export async function setResultShared(auth: AuthContext, attemptId: string, shar
   if (!result) throw HttpError.notFound("Result");
   if (shared && result.attempt.integrityStatus !== "VERIFIED") {
     throw new HttpError("CONFLICT", "Flagged results can't be shared");
+  }
+  if (shared && result.attempt.integrityFlags.includes(GUEST_IMPORT_FLAG)) {
+    throw new HttpError("CONFLICT", "Tests typed before you signed up can't be shared");
   }
   const sharedAt = shared ? (result.sharedAt ?? new Date()) : null;
   const updated = await testsRepository.setShared(attemptId, sharedAt);

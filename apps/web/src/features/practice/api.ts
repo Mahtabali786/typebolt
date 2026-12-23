@@ -2,10 +2,12 @@
 
 import {
   coachReportSchema,
+  keyReportSchema,
   performanceProfileSchema,
   practiceProgressSchema,
   practiceSessionSchema,
   type CoachReport,
+  type LanguageCode,
   type PracticeMode,
 } from "@typinglab/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -20,6 +22,7 @@ import { apiRequest } from "@/lib/api-client";
 export const practiceKeys = {
   profile: [...analyticsRoot, "practice", "profile"] as const,
   progress: [...analyticsRoot, "practice", "progress"] as const,
+  keys: [...analyticsRoot, "practice", "keys"] as const,
   coach: [...analyticsRoot, "coach"] as const,
 };
 
@@ -45,18 +48,36 @@ export function usePracticeProgress(enabled = true) {
   });
 }
 
-/** A drill to start: a mode, and optionally the letters it should focus on. */
+/** How each key does in the user's ordinary tests (signed-in users only: `enabled`). */
+export function useKeyReport(enabled = true) {
+  return useQuery({
+    enabled,
+    queryKey: practiceKeys.keys,
+    queryFn: ({ signal }) => apiRequest("/practice/keys", keyReportSchema, { signal }),
+    staleTime: STALE_MS,
+  });
+}
+
+/** A drill to start: a mode, and optionally the letters it should focus on and its length. */
 export interface DrillChoice {
   mode: PracticeMode;
   keys?: readonly string[] | undefined;
+  minutes?: number | undefined;
+  /** The language of the keys (default: English). */
+  language?: LanguageCode | undefined;
 }
 
 export function useStartPractice() {
   return useMutation({
-    mutationFn: ({ mode, keys }: DrillChoice) =>
+    mutationFn: ({ mode, keys, minutes, language }: DrillChoice) =>
       apiRequest("/practice/sessions", practiceSessionSchema, {
         method: "POST",
-        body: keys && keys.length > 0 ? { mode, keys } : { mode },
+        body: {
+          mode,
+          ...(keys && keys.length > 0 && { keys }),
+          ...(minutes && { minutes }),
+          ...(language && { language }),
+        },
       }),
   });
 }

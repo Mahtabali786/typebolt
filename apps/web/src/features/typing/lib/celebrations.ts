@@ -1,5 +1,7 @@
 import type { CelebrationIntensity } from "@typinglab/shared";
 
+import { paletteFor, type AccentPalette } from "@/lib/accent-palette";
+
 /**
  * Milestone and record celebrations: particle bursts drawn on one canvas that sits over the
  * typing area (or a result figure), never the whole page. A canvas keeps each frame to a
@@ -97,7 +99,8 @@ function particle(partial: Partial<Particle> & Pick<Particle, "shape" | "x" | "y
 interface Palette {
   hot: string;
   dark: boolean;
-  accent: string;
+  /** The theme's accent and its shades: every burst is in the theme's colour. */
+  c: AccentPalette;
 }
 
 /** The particles of one celebration, around (x, y), within `reach` pixels. */
@@ -112,7 +115,7 @@ function build(
 ): Particle[] {
   const n = (value: number) => Math.max(1, Math.round(value * count));
   const t = (seconds: number) => seconds * time;
-  const { hot } = palette;
+  const { hot, c } = palette;
   const list: Particle[] = [];
   const radial = (amount: number, make: (angle: number, speed: number) => Particle) => {
     for (let index = 0; index < amount; index++) {
@@ -123,9 +126,9 @@ function build(
 
   switch (kind) {
     case "record-wpm": {
-      const gold = ["#fff7d6", "#fde68a", "#fbbf24", "#f59e0b"];
+      const shades = [c.palest, c.lighter, c.light, c.accent];
       list.push(
-        particle({ shape: "glow", x, y, size: 34, shrink: 2.2, life: t(0.4), colors: ["#fbbf24"] }),
+        particle({ shape: "glow", x, y, size: 34, shrink: 2.2, life: t(0.4), colors: [c.accent] }),
       );
       list.push(
         particle({
@@ -135,7 +138,7 @@ function build(
           size: reach * 0.15,
           shrink: 6,
           life: t(0.7),
-          colors: ["#fcd34d"],
+          colors: [c.light],
           squash: 0.6,
         }),
       );
@@ -150,7 +153,7 @@ function build(
           drag: 0.05,
           life: t(random(0.6, 1)),
           size: random(4, 8),
-          colors: [pick(gold)],
+          colors: [pick(shades)],
         }),
       );
       radial(n(12), (angle, speed) =>
@@ -163,12 +166,12 @@ function build(
           drag: 0.06,
           life: t(random(0.7, 1)),
           size: random(4, 7),
-          colors: ["#fff7d6"],
+          colors: [c.palest],
           flicker: true,
         }),
       );
-      // Stars and glints pop out with the gold.
-      const stars = ["#fde047", "#f9a8d4", "#a5f3fc", "#c4b5fd", "#fdba74"];
+      // Stars and glints pop out with it, in the accent and its neighbouring hues.
+      const stars = [c.light, c.warm, c.cool, c.lighter, c.accent];
       radial(n(14), (angle, speed) =>
         particle({
           shape: "star",
@@ -203,7 +206,7 @@ function build(
       break;
     }
     case "record-accuracy": {
-      const tint = "#34d399";
+      const tint = c.accent;
       for (let index = 0; index < 3; index++) {
         list.push(
           particle({
@@ -246,7 +249,7 @@ function build(
           drag: 0.08,
           life: t(random(0.6, 0.9)),
           size: random(4, 6),
-          colors: ["#a7f3d0"],
+          colors: [c.lighter],
           flicker: true,
         }),
       );
@@ -346,7 +349,7 @@ export class CelebrationStage {
     const text = style.color.match(/\d+(\.\d+)?/g)?.map(Number) ?? [255, 255, 255];
     const dark = ((text[0] ?? 0) + (text[1] ?? 0) + (text[2] ?? 0)) / 3 > 128;
     this.additive = dark;
-    const accent = style.getPropertyValue("--tl-accent").trim() || "#60a5fa";
+    const c = paletteFor(style.getPropertyValue("--tl-accent").trim() || "#60a5fa");
     const reach = Math.min(220, Math.max(90, this.height * 0.75)) * REACH[options.intensity];
     const particles = build(
       kind,
@@ -355,7 +358,7 @@ export class CelebrationStage {
       reach,
       COUNT[options.intensity],
       options.durationMs / BASE_DURATION_MS,
-      { hot: dark ? "#ffffff" : "#0f172a", dark, accent },
+      { hot: dark ? "#ffffff" : "#0f172a", dark, c },
     );
     this.bursts.push({ particles, anchor: shift(), shift });
     if (!this.frame) {

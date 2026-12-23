@@ -43,6 +43,7 @@ import {
   type RacePhase,
 } from "../lib/race";
 import { RaceFinish, type FinishAction } from "./race-finish";
+import { RunSummary } from "./run-summary";
 import { RaceDisplaySettings } from "./race-display-settings";
 import { useRacerCursors } from "../lib/view-prefs";
 import { RaceTrack, RaceViewControls } from "./race-track";
@@ -389,7 +390,30 @@ export function RaceRoomView({ code }: { code: string }) {
       </div>
     );
   }
-  // Also after a reconnect: the room may have closed meanwhile (e.g. a server restart).
+  // Also after a reconnect: the room may have closed meanwhile (e.g. a server restart). A
+  // player who had finished keeps their run on screen: it was scored, only the race is gone.
+  const ownRun = session?.result ?? null;
+  if (joinError && ownRun) {
+    return (
+      <div className="flex flex-col items-start gap-4">
+        <div className="w-full">
+          <RunSummary
+            result={ownRun}
+            saving={{ status: "guest" }}
+            note={
+              <span>
+                The race was interrupted ({joinError}), so it has no final ranking. Your run still
+                counts as a typing test.
+              </span>
+            }
+          />
+        </div>
+        <ButtonLink href="/race" variant="secondary">
+          Back to races
+        </ButtonLink>
+      </div>
+    );
+  }
   if (joinError) {
     return (
       <div className="flex flex-col items-start gap-4">
@@ -640,7 +664,8 @@ export function RaceRoomView({ code }: { code: string }) {
     );
   }
 
-  const rematch = () => {
+  // Only a ghost race can be run again: the same rival, or your own best run.
+  const raceGhostAgain = () => {
     void run("rematch", (actions) => actions.rematch()).then((next) => {
       if (next) router.push(invitePath(next.code));
     });
@@ -657,15 +682,15 @@ export function RaceRoomView({ code }: { code: string }) {
           { label: "Lobby", href: "/race" },
         ]
       : [
-          {
-            label: room.practice
-              ? "Race your ghost again"
-              : room.nextCode
-                ? "Join the rematch"
-                : "Rematch",
-            pending: pending === "rematch",
-            onClick: rematch,
-          },
+          ...(room.practice
+            ? [
+                {
+                  label: "Race the ghost again",
+                  pending: pending === "rematch",
+                  onClick: raceGhostAgain,
+                },
+              ]
+            : []),
           { label: "Quick Join", pending: pending === "quick", onClick: quickJoin },
         ];
   const finishView = (
@@ -685,9 +710,6 @@ export function RaceRoomView({ code }: { code: string }) {
   const resultsPage = (
     <div className="flex flex-col gap-6">
       {header}
-      {phase.kind === "finished" && room.nextCode && room.visibility !== "MATCH" ? (
-        <Alert tone="info">Someone opened a rematch with the same settings. Join them!</Alert>
-      ) : null}
       {finishView}
     </div>
   );
@@ -750,8 +772,10 @@ export function RaceRoomView({ code }: { code: string }) {
     lastAcceptedAt === null ? 0 : serverNow(clock?.offsetMs, lastAcceptedAt),
   );
   const idleLeftMs = activityAt + RACE_LIMITS.inactiveMs - now;
-  // Knockout: once out, the run stops counting and the text locks; the race plays on.
-  const knockedOut = room.settings.mode === "knockout" && meInRoom?.out === true;
+  // Knockout or sudden death: once out, the run stops counting and the text locks; the race
+  // plays on for the others.
+  const outMode = room.settings.mode === "knockout" || room.settings.mode === "sudden-death";
+  const knockedOut = outMode && meInRoom?.out === true && (session?.result ?? null) === null;
   const idle =
     phase.kind === "racing" &&
     !knockedOut &&
@@ -782,7 +806,9 @@ export function RaceRoomView({ code }: { code: string }) {
             )}
             {knockedOut && (
               <Alert tone="info">
-                You&apos;re knocked out: you were furthest behind. Watch who survives.
+                {room.settings.mode === "sudden-death"
+                  ? "You're out: one mistake ends the run in sudden death. You're ranked by how far you got. Watch who stays clean."
+                  : "You're knocked out: you were furthest behind. Watch who survives."}
               </Alert>
             )}
             {rejected && (
@@ -799,25 +825,10 @@ export function RaceRoomView({ code }: { code: string }) {
         label="Race"
         onNext={() => undefined}
         nextLabel="Waiting for results"
-        renderResult={(saving) => (
+        renderResult={(saving, result) => (
           <div className="flex flex-col gap-4">
+            <RunSummary result={result} saving={saving} />
             {players}
-            {saving.status === "error" ? (
-              <Alert tone="error">
-                Your run couldn&apos;t be scored: {saving.message} It won&apos;t be ranked.
-              </Alert>
-            ) : saving.status === "saved-unconfirmed" ? (
-              <p className="text-sm text-fg-muted">
-                Scored. The ranking appears when everyone has finished.
-              </p>
-            ) : saving.status === "saved" ? (
-              <p className="text-sm text-fg-muted">
-                Scored: {Math.round(saving.submission.result.wpm)} wpm. The ranking appears when
-                everyone has finished.
-              </p>
-            ) : (
-              <p className="text-sm text-fg-muted">Scoring your run…</p>
-            )}
           </div>
         )}
         inputLabel="Type the race text"

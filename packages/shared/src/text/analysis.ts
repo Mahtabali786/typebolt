@@ -1,4 +1,5 @@
 import { graphemes } from "../engine/graphemes.js";
+import { WORD_LISTS } from "../content/words.js";
 import type { TestSetup } from "./setup.js";
 
 /**
@@ -68,6 +69,16 @@ export function classifyWordError(expected: string, typed: string): WordErrorAna
 }
 
 /**
+ * Whether lowercase makes this test's text different (and so easier): plain word tests are in
+ * small letters already, except in languages that capitalise common words (German nouns).
+ */
+export function lowercaseChangesText(setup: TestSetup): boolean {
+  if (!setup.lowercase || setup.mode === "code") return false;
+  if (setup.mode === "paragraph" || setup.mode === "custom" || setup.punctuation) return true;
+  return WORD_LISTS[setup.language].some((word) => word !== word.toLowerCase());
+}
+
+/**
  * Canonical key of a test's comparable configuration, used for personal records: two
  * results are compared only when every rule that affects difficulty is the same.
  * Custom text is not comparable (returns null).
@@ -93,5 +104,7 @@ export function configKeyFor(setup: TestSetup): string | null {
     );
   }
   parts.push(setup.challenge, `s${Number(setup.stopOnError)}`);
+  // Only when on, so records set before the option existed keep their key.
+  if (lowercaseChangesText(setup)) parts.push("lower");
   return parts.join(":");
 }

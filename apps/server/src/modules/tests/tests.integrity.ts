@@ -21,6 +21,13 @@ export const INTEGRITY_FLAGS = {
   SPEED: "SPEED_OUTLIER",
 } as const;
 
+/**
+ * Marks a test typed before sign-up and moved from the browser. The server re-scored it but
+ * never issued it, so it counts in the player's own history and key statistics only: not on
+ * leaderboards or the public profile, nor for records, streaks or achievements.
+ */
+export const GUEST_IMPORT_FLAG = "GUEST_IMPORT";
+
 /** Faster than any recorded sustained human typing. */
 const MAX_PLAUSIBLE_WPM = 250;
 /** Allowance for clock and network differences when comparing durations. */

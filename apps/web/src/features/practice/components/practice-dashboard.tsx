@@ -1,14 +1,19 @@
 "use client";
 
 import {
+  keysToPractise,
+  planForKeys,
   PRACTICE_MODES,
+  rateKeys,
+  type KeyPlan,
+  type KeyReport,
   type PracticeMode,
   type PracticeProgress,
   type PracticeSession,
 } from "@typinglab/shared";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { ButtonLink } from "@/components/ui/button";
 import { useProgression } from "@/features/achievements/api";
@@ -16,27 +21,30 @@ import { useKeyAnalytics, useOverview } from "@/features/analytics/api";
 import { Icon } from "@/features/analytics/components/icons";
 import { chartPoints, type ChartPoint } from "@/features/analytics/lib/points";
 import { useAuth } from "@/features/auth/api";
+import { useGuestStats } from "@/features/typing/lib/guest-history";
 import { errorMessage } from "@/lib/api-client";
 
 import {
+  useKeyReport,
   usePracticeProfile,
   usePracticeProgress,
   useStartPractice,
   type DrillChoice,
 } from "../api";
-import { guestDrill, guestLevel } from "../lib/guest-practice";
-import { keysFromParam, PLAN_KEYS_MAX, planSteps } from "../lib/plan";
-import { weakestLetters } from "../lib/weak-keys";
-import { CoachPanel } from "./coach-panel";
+import { benchmarkWpm, useBenchmark } from "../lib/benchmark-store";
+import { guestDrill, guestKeyReport, guestLevel } from "../lib/guest-practice";
+import { keysFromParam, PLAN_KEYS_MAX, planSteps, type PlanStep } from "../lib/plan";
+import { CoachPlan } from "./coach-plan";
+import { KeyPerformance } from "./key-performance";
+import { KeyProgress } from "./key-progress";
 import {
-  KeysPanel,
+  KeyDrills,
   ModeBars,
   PracticePaths,
   SpeedPanel,
   StatSpark,
   StatTile,
   TrainingCard,
-  TrainingPlan,
 } from "./practice-panels";
 import { PracticeRunner } from "./practice-runner";
 
@@ -47,13 +55,29 @@ interface Playing {
   step: number | null;
 }
 
+/** A session under way keeps its drills, whatever the results of the first ones change. */
+interface Session {
+  keys: string[];
+  plan: KeyPlan | null;
+  steps: PlanStep[];
+}
+
+const EMPTY_REPORT: KeyReport = {
+  language: "en",
+  tests: 0,
+  averageWpm: null,
+  averageAccuracy: null,
+  keys: [],
+  recentDrills: [],
+};
+
 const isMode = (value: string | null): value is PracticeMode =>
   (PRACTICE_MODES as readonly (string | null)[]).includes(value);
 
 /**
  * The practice page: today's training (the weakest keys from the result that sent you here,
- * from recent tests, or picked on the keyboard, and the drills for them in order), your
- * numbers, the keys to work on and your speed, every practice path, and the coach's plan.
+ * from recent tests, or picked on the keyboard, and the drills for them in order), how every
+ * key does against a typing speed, progress, all the drills, and the coach's plan.
  * Visitors get the drills too, made in the browser and not saved.
  */
 export function PracticeDashboard() {
@@ -70,36 +94,61 @@ export function PracticeDashboard() {
   const overview = useOverview({ range: "30d" }, { enabled: signedIn });
   const progression = useProgression();
   const start = useStartPractice();
+  // Without an account: the tests kept in this browser.
+  const kept = useGuestStats(guest);
+  const ownReport = useKeyReport(signedIn);
+  const keptReport = useMemo(() => (guest ? guestKeyReport(kept.runs) : undefined), [guest, kept]);
+  const report = signedIn ? ownReport.data : keptReport;
+  const reportLoading = authLoading || (signedIn && ownReport.isPending);
+  const benchmarkChoice = useBenchmark();
+  useEffect(() => {
+    void useBenchmark.persist.rehydrate();
+  }, []);
+  const wpm = benchmarkWpm(benchmarkChoice, report);
+  const { rated, unrated, benchmark } = useMemo(
+    () => rateKeys(report ?? EMPTY_REPORT, wpm),
+    [report, wpm],
+  );
   const [coachOpen, setCoachOpen] = useState(false);
 
   const [playing, setPlaying] = useState<Playing | null>(null);
   const [done, setDone] = useState<ReadonlySet<number>>(new Set());
   const [pendingStep, setPendingStep] = useState<number | null>(null);
+  const [session, setSession] = useState<Session | null>(null);
 
   const resultKeys = keysFromParam(params.get("keys"));
   const fromResult = resultKeys.length > 0;
-  const keys = fromResult
-    ? resultKeys
-    : keysFromParam((profile.data?.weakKeys ?? []).join("")).slice(0, 4);
-  const steps = planSteps(keys, profile.data);
-  // A new set of keys (another result's "Practise these keys") starts the plan afresh.
-  const planKey = keys.join("");
+  // Another choice of keys, or another speed to reach, starts the plan afresh.
+  const planKey = `${resultKeys.join("")}:${String(wpm)}`;
   const [shownPlan, setShownPlan] = useState(planKey);
   if (shownPlan !== planKey) {
     setShownPlan(planKey);
-    setDone(new Set());
-    setPlaying(null);
+    if (!playing) {
+      setDone(new Set());
+      setSession(null);
+    }
   }
+  const nextKeys = fromResult ? resultKeys : keysToPractise(rated);
+  const nextPlan =
+    nextKeys.length > 0 ? planForKeys(nextKeys, rated, report?.recentDrills ?? []) : null;
+  const { keys, plan, steps } = session ?? {
+    keys: nextKeys,
+    plan: nextPlan,
+    steps: planSteps(nextPlan, profile.data, report?.language),
+  };
 
   const play = (choice: DrillChoice, step: number | null) => {
-    const begin = (session: PracticeSession) => {
-      setPlaying({ session, choice, step });
-      if (step !== null) setDone((previous) => new Set(previous).add(step));
+    const begin = (drill: PracticeSession) => {
+      setPlaying({ session: drill, choice, step });
+      if (step !== null) {
+        setSession({ keys, plan, steps });
+        setDone((previous) => new Set(previous).add(step));
+      }
       window.scrollTo({ top: 0 });
     };
     // Visitors: built here, played unsaved.
     if (!signedIn) {
-      begin(guestDrill(choice));
+      begin(guestDrill(choice, report?.averageWpm ?? null));
       return;
     }
     setPendingStep(step);
@@ -111,22 +160,23 @@ export function PracticeDashboard() {
     });
   };
   const practise = (mode: PracticeMode) => {
-    play({ mode }, null);
+    play({ mode, language: report?.language }, null);
+  };
+  /** A drill built around keys; about a minute, so it is easy to do another. */
+  const drillKeys = (mode: PracticeMode, chosen: readonly string[]) => {
+    play({ mode, keys: chosen, language: report?.language, minutes: 1 }, null);
   };
   const playStep = (index: number) => {
     const step = steps[index];
-    if (step) play({ mode: step.mode, keys: step.keys }, index);
-  };
-  const drillKeys = (letters: string[]) => {
-    play({ mode: "weak-keys", keys: letters }, null);
+    if (step) play(step, index);
   };
   // Clicking a letter on the keyboard changes the keys in focus (kept in the address).
   const toggleKey = (key: string) => {
-    const nextKeys = keys.includes(key)
+    const chosen = keys.includes(key)
       ? keys.filter((item) => item !== key)
       : [...keys, key].slice(0, PLAN_KEYS_MAX);
     const query = new URLSearchParams(params.toString());
-    if (nextKeys.length > 0) query.set("keys", nextKeys.join(""));
+    if (chosen.length > 0) query.set("keys", chosen.join(""));
     else query.delete("keys");
     const text = query.toString();
     router.replace(text ? `${pathname}?${text}` : pathname, { scroll: false });
@@ -145,7 +195,7 @@ export function PracticeDashboard() {
       if (started.current) return;
       started.current = true;
       if (isMode(drillParam)) play({ mode: drillParam }, null);
-      else if (resultKeys.length > 0) play({ mode: "weak-keys", keys: resultKeys }, 0);
+      else if (resultKeys.length > 0) drillKeys("weak-keys", resultKeys);
       const rest = new URLSearchParams(params.toString());
       rest.delete("start");
       rest.delete("drill");
@@ -195,12 +245,17 @@ export function PracticeDashboard() {
   const pendingMode = busy ? start.variables.mode : null;
   // Until the linked drill starts (and `start` leaves the address), the plan waits.
   const pendingStart = startParam !== null;
+  // An account's levels come with its progress; a visitor's are kept on this device.
+  const levelOf = (mode: PracticeMode) =>
+    signedIn
+      ? (progress.data?.modes.find((entry) => entry.mode === mode)?.nextLevel ?? 1)
+      : guestLevel(mode);
   const streak = progression.data?.streakDays ?? 0;
-  const letters = weakestLetters(keyStats.data?.keys ?? [], 5);
-  const timeline = overview.data?.timeline ?? [];
+  const speed = signedIn ? overview.data : kept;
+  const timeline = speed?.timeline ?? [];
   // Every recent test when there are only a day or two of them, so the lines show real runs.
-  const points = overview.data
-    ? chartPoints(overview.data, (date) =>
+  const points = speed
+    ? chartPoints(speed, (date) =>
         new Date(`${date}T00:00:00`).toLocaleDateString(undefined, {
           day: "numeric",
           month: "short",
@@ -229,7 +284,8 @@ export function PracticeDashboard() {
         <div className="pr-card flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
           <p className="text-fg-muted">
             <span className="font-medium text-fg">Practising as a guest.</span> Every drill works;
-            your levels stay on this device and nothing is saved to an account.
+            your levels and last tests stay on this device. Sign up and your tests move to your
+            account.
           </p>
           <ButtonLink
             href={`/signup?next=${encodeURIComponent(pathname)}`}
@@ -247,30 +303,41 @@ export function PracticeDashboard() {
         </p>
       )}
 
-      {authLoading || pendingStart || (signedIn && profile.isPending && !fromResult) ? (
+      {pendingStart || reportLoading || (signedIn && profile.isPending) ? (
         <div className="h-52 animate-pulse rounded-2xl bg-surface-muted" aria-hidden="true" />
       ) : (
         <TrainingCard
           keys={keys}
+          plan={plan}
+          benchmarkWpm={wpm}
           steps={steps}
           done={done}
           busy={busy}
           pending={pendingStep}
           onStart={playStep}
           onToggleKey={toggleKey}
+          onAgain={() => {
+            setSession(null);
+            setDone(new Set());
+          }}
         />
       )}
 
       {signedIn && <StatsRow progress={progress.data} timeline={timeline} points={points} />}
 
+      <KeyPerformance
+        report={report}
+        rated={rated}
+        unrated={unrated}
+        benchmark={benchmark}
+        loading={reportLoading}
+        error={signedIn && ownReport.isError ? errorMessage(ownReport.error) : null}
+        busy={busy}
+        onDrill={drillKeys}
+      />
+
       <div className="grid gap-5 lg:grid-cols-2">
-        <KeysPanel
-          keys={letters}
-          loading={signedIn && keyStats.isPending}
-          signedIn={signedIn}
-          busy={busy}
-          onDrill={drillKeys}
-        />
+        <KeyProgress rated={rated} benchmark={benchmark} loading={reportLoading} />
         <SpeedPanel
           timeline={timeline}
           points={points}
@@ -279,26 +346,40 @@ export function PracticeDashboard() {
         />
       </div>
 
+      <KeyDrills
+        keys={keys}
+        progress={progress.data}
+        levelOf={levelOf}
+        busy={busy}
+        pending={pendingStep === null ? pendingMode : null}
+        onPractise={(mode) => {
+          // The daily drill picks its own keys and is the same all day.
+          if (mode === "daily") practise(mode);
+          else drillKeys(mode, keys);
+        }}
+      />
+
       <PracticePaths
         progress={progress.data}
-        levelOf={(mode: PracticeMode) =>
-          progress.data?.modes.find((entry) => entry.mode === mode)?.nextLevel ?? guestLevel(mode)
-        }
+        levelOf={levelOf}
         busy={busy}
         pending={pendingStep === null ? pendingMode : null}
         onPractise={practise}
       />
 
       {signedIn ? (
-        <TrainingPlan
+        <CoachPlan
           progress={progress.data}
+          tests={overview.data?.tests ?? []}
+          pairs={keyStats.data?.weakBigrams ?? []}
+          keys={keyStats.data?.keys ?? []}
           expanded={coachOpen}
           onToggle={() => {
             setCoachOpen((open) => !open);
           }}
-        >
-          <CoachPanel onPractise={practise} busy={busy} />
-        </TrainingPlan>
+          onPractise={practise}
+          busy={busy}
+        />
       ) : (
         guest && (
           <section className="pr-card flex flex-wrap items-center justify-between gap-4 p-5">

@@ -37,6 +37,7 @@ Consecutive identical words are avoided.
 | **Punctuation** | Sentences of 4–12 words end in `.` (most often), `?` or `!`. About 12% of other words take a comma, about 3% a `;` or `:`, and about 4% are wrapped in quotes or brackets (English). Sentence starts are capitalised in English. Urdu uses `،` `۔` `؟` `؛`. The text always ends with a full stop. |
 | **Numbers** | About 15% of words are replaced by numbers of 1–4 digits; about 10% of those are years (1900–2030). |
 | **Capitals** | About 20% of words are Capitalised and about 3% of short words are in CAPITALS. Not available for scripts without letter case (Urdu). |
+| **Lowercase** | The whole text in small letters; punctuation and numbers stay. Also for **paragraphs, custom text and typing lessons** (not code). Turns Capitals off, and the reverse. Not available for scripts without letter case. Where it changes the text it has its own personal records, and it never counts for the standard speed leaderboards. |
 
 ## 4. Challenges
 

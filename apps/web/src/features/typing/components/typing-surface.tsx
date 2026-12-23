@@ -217,6 +217,62 @@ export function layoutBox(target: HTMLElement, root: HTMLElement): CaretBox | nu
   return { x, y, width: target.offsetWidth, height: target.offsetHeight };
 }
 
+/**
+ * A character's box for the caret. A gap between words (or the mark at the very end) is an
+ * inline-block whose box is the line's height, while letters are plain text whose box is
+ * the font's: their centres differ by up to a pixel. So a gap takes its height and top from
+ * a letter of its word, and the caret slides along the line at one steady height instead of
+ * twitching (or, at a one-pixel difference, jumping) at every word end and every space.
+ */
+export function letterBox(target: HTMLElement, root: HTMLElement): CaretBox | null {
+  const box = layoutBox(target, root);
+  if (!box || target.dataset.state) return box;
+  const letter = target.closest("[data-w]")?.querySelector<HTMLElement>("[data-state]");
+  const line = letter ? layoutBox(letter, root) : null;
+  // A letter on another line (a word broken across lines) doesn't say where this one is.
+  if (!line || Math.abs(line.y + line.height / 2 - (box.y + box.height / 2)) > box.height / 2)
+    return box;
+  return { ...box, y: line.y, height: line.height };
+}
+
+/**
+ * Shows the caret (or hides it, at 0). Plain styles, not GSAP: any GSAP call wakes its ticker,
+ * which then runs on every frame for seconds. One per keystroke kept it running through the
+ * whole test, with the page's styles worked out again each frame, in the way of the keys.
+ */
+function showCaret(element: HTMLElement, opacity: number) {
+  const next = String(opacity);
+  if (element.style.opacity !== next) element.style.opacity = next;
+  const visibility = opacity > 0 ? "visible" : "hidden";
+  if (element.style.visibility !== visibility) element.style.visibility = visibility;
+}
+
+/** The line scroll's eases as CSS, for the presets that have an equivalent. */
+const SCROLL_EASE: Record<string, string> = {
+  "power1.out": "cubic-bezier(0.25, 0.46, 0.45, 0.94)",
+  "power2.out": "cubic-bezier(0.215, 0.61, 0.355, 1)",
+  "power3.inOut": "cubic-bezier(0.77, 0, 0.175, 1)",
+  "expo.inOut": "cubic-bezier(1, 0, 0, 1)",
+  "sine.inOut": "cubic-bezier(0.445, 0.05, 0.55, 0.95)",
+  "back.out(1.4)": "cubic-bezier(0.175, 0.885, 0.32, 1.22)",
+  "steps(4)": "steps(4)",
+};
+
+/**
+ * Moves the text to a line: a CSS transition, which runs without the page's help (see
+ * `showCaret`). Springy eases with no CSS equivalent settle softly instead.
+ */
+function scrollText(
+  element: HTMLElement,
+  y: number,
+  line: { duration: number; ease: string } | null,
+) {
+  element.style.transition = line
+    ? `transform ${String(line.duration)}s ${SCROLL_EASE[line.ease] ?? "cubic-bezier(0.2, 1.1, 0.3, 1)"}`
+    : "none";
+  element.style.transform = `translate(0px, ${String(y)}px)`;
+}
+
 /** Two character boxes on the same line (less than half a line apart). */
 function sameLine(a: CaretBox, b: CaretBox): boolean {
   return Math.abs(a.y - b.y) < Math.max(a.height, b.height) / 2;
@@ -367,6 +423,7 @@ export function TypingSurface({
   }, [snapshot.words]);
   const ghostRefs = useRef(new Map<string, HTMLDivElement>());
   /** Each racer's "behind" (↑) and "ahead" (↓) chips, for a caret outside the visible lines. */
+  const tagRefs = useRef(new Map<string, HTMLSpanElement>());
   const edgeRefs = useRef(new Map<string, HTMLSpanElement>());
 
   // The text reflows without a keystroke when the box resizes (window, phone rotation, a
@@ -420,7 +477,7 @@ export function TypingSurface({
     const fontPx = parseFloat(getComputedStyle(root).fontSize) || 32;
     const boxAt = (at: number) => {
       const target = root.querySelector<HTMLElement>(`[data-at="${String(at)}"]`);
-      return target ? layoutBox(target, root) : null;
+      return target ? letterBox(target, root) : null;
     };
     // One step per character: a linear CSS transition across that character, timed to end
     // as the next begins. The compositor runs the motion (nothing runs on the page each
@@ -474,10 +531,10 @@ export function TypingSurface({
       }
       const to = boxAt(index + 1);
       // Along a line: to the next character. At a line's end: across the last one.
-      const span = to && Math.abs(to.y - from.y) < 1 ? to.x - from.x : from.width;
+      const span = to && Math.abs(to.y - from.y) < from.height / 2 ? to.x - from.x : from.width;
       const at = (share: number) =>
         rtl ? from.x + from.width - span * share : from.x + span * share;
-      if (line === null || Math.abs(line - from.y) >= 1) {
+      if (line === null || Math.abs(line - from.y) >= from.height / 2) {
         // A new line (or the first step): stand where the pace is now, then glide on.
         place({ x: at(fraction), y: from.y, height: from.height }, 0);
         getComputedStyle(element).getPropertyValue("transform");
@@ -532,8 +589,23 @@ export function TypingSurface({
       const root = inner.current;
       if (root) {
         // Read every position first, then write: no layout thrashing between racers.
-        const placed: { element: HTMLDivElement; key: string; box: CaretBox | null; x: number }[] =
-          [];
+        const placed: {
+          element: HTMLDivElement;
+          key: string;
+          box: CaretBox | null;
+          x: number;
+          tag: HTMLSpanElement | undefined;
+          tagWidth: number;
+          tagHeight: number;
+        }[] = [];
+        // Where the text is now, mid-scroll included: the names sit outside its clipping.
+        const view = surface.current;
+        const shiftX = isCode ? -(view?.scrollLeft ?? 0) : 0;
+        const shiftY = isCode
+          ? -(view?.scrollTop ?? 0)
+          : new DOMMatrixReadOnly(getComputedStyle(root).transform).m42;
+        const viewWidth = view?.clientWidth ?? 0;
+        const viewHeight = view?.clientHeight ?? 0;
         for (const [key, entry] of glides.current) {
           const element = ghostRefs.current.get(key);
           if (!element) continue;
@@ -576,7 +648,16 @@ export function TypingSurface({
             }
           }
           if (index > moved.fxAt) glides.current.set(key, { ...moved, fxAt: index });
-          placed.push({ element, key, box, x });
+          const tag = tagRefs.current.get(key);
+          placed.push({
+            element,
+            key,
+            box,
+            x,
+            tag,
+            tagWidth: tag?.offsetWidth ?? 0,
+            tagHeight: tag?.offsetHeight ?? 0,
+          });
         }
         // Where each caret is against the visible lines: above them (behind, on a line
         // already scrolled away), inside, or below them (ahead).
@@ -599,7 +680,22 @@ export function TypingSurface({
             if (chip) chip.style.display = side === edge ? "" : "none";
           }
         }
-        for (const { element, key, box, x } of placed) {
+        for (const { element, key, box, x, tag, tagWidth, tagHeight } of placed) {
+          if (tag) {
+            // The name sits right above its caret, inside the text's sides. Racers at the
+            // same place overlap, names and carets alike, and part as one pulls ahead.
+            const middle = box ? box.y + box.height / 2 + shiftY : -1;
+            const inView = box !== null && middle >= 0 && middle <= viewHeight;
+            tag.style.visibility = inView ? "visible" : "hidden";
+            if (inView) {
+              const left = Math.max(
+                0,
+                Math.min(viewWidth - tagWidth, x + shiftX - (rtl ? tagWidth - 2 : 0)),
+              );
+              const top = box.y + shiftY - tagHeight;
+              tag.style.transform = `translate(${String(left)}px, ${String(top)}px)`;
+            }
+          }
           if (!box) {
             element.style.visibility = "hidden";
             continue;
@@ -618,7 +714,7 @@ export function TypingSurface({
     return () => {
       cancelAnimationFrame(frame);
     };
-  }, [racing, motion, rtl, look.rivalEffects, fxSettings, fxMode]);
+  }, [racing, motion, rtl, isCode, look.rivalEffects, fxSettings, fxMode]);
 
   // Advance the window once the caret is well past its start, to the first word of a line
   // at least 20 words back: the lines from there on keep their breaks, so nothing moves.
@@ -657,9 +753,7 @@ export function TypingSurface({
     scroll.current.offset = offset;
     // A moved window replaces the words above, and a reflow moves every line: jump,
     // or the text would visibly slide.
-    if (motion && !snapNext.current)
-      gsap.to(element, { y: -offset, ...motion.line, overwrite: true });
-    else gsap.set(element, { y: -offset, overwrite: true });
+    scrollText(element, -offset, motion && !snapNext.current ? motion.line : null);
   }, [cursor.word, start, isCode, look, snapshot.words.length, motion, layoutVersion]);
 
   // The lit line and the trail follow the caret's line; they never touch the text's layout.
@@ -704,10 +798,10 @@ export function TypingSurface({
       root?.querySelector<HTMLElement>("[data-caret]") ??
       null;
     if (!element || !root) return;
-    const char = target ? layoutBox(target, root) : null;
+    const char = target ? letterBox(target, root) : null;
     if (!target || !char || caretStyle === "OFF" || status === "finished") {
       glider.current?.stop();
-      gsap.set(element, { autoAlpha: 0, overwrite: true });
+      showCaret(element, 0);
       last.current.placed = false;
       return;
     }
@@ -718,11 +812,13 @@ export function TypingSurface({
     const caretGlides = look.caretMotion === "smooth" || look.caretMotion === "pulse";
     const glide = motion && smoothCaret && caretGlides && last.current.placed && !snapNext.current;
     snapNext.current = false;
-    gsap.set(element, { autoAlpha: caretStyle === "BLOCK" ? 0.35 : 1 });
+    showCaret(element, caretStyle === "BLOCK" ? 0.35 : 1);
     // Along a line the caret springs and keeps its speed from key to key, so fast typing
     // flows; a new line is a jump. Stepped (retro) presets keep their pixel-like tween.
     glider.current ??= new CaretGlide(element);
-    const sameLine = Math.abs(caretLine.current - box.y) < 1;
+    // Half a line apart or more is a new line; anything less is the same line (sub-pixel
+    // rounding must never turn a glide into a jump).
+    const sameLine = Math.abs(caretLine.current - box.y) < char.height / 2;
     caretLine.current = box.y;
     if (glide && motion.caret.ease.startsWith("steps")) {
       glider.current.stop();
@@ -763,16 +859,23 @@ export function TypingSurface({
   const patch = (previous: EngineSnapshot, next: EngineSnapshot): boolean => {
     if (isCode || display.reverse || display.blind || hideUntyped || composition) return false;
     if (next.status !== "running" || previous.status !== "running") return false;
-    if (previous.words.length !== next.words.length) return false;
+    // Words loaded onto the end are fine (React draws them just after, far below the caret);
+    // anything else changing the list isn't.
+    if (next.words.length < previous.words.length) return false;
     const from = previous.cursor.word;
     const to = next.cursor.word;
     // The same word, or one step on to the next (a space).
     if (to !== from && to !== from + 1) return false;
-    const last = next.words.length - 1;
-    if (to === last || from === last) return false;
-    // A window move re-renders the words (see "Advance the window").
-    if (to - start >= 20 + WINDOW_STEP || to >= start + WINDOW) return false;
-    for (let at = 0; at < next.words.length; at++) {
+    // The last word has no gap after it (and ends the test): React draws it.
+    const last = previous.words.length - 1;
+    if (to >= last || from >= last) return false;
+    // The next word must be drawn already (the window moves just after, in React's render).
+    if (to >= start + WINDOW) return false;
+    // When words were added, the old last word gains its gap: it's far ahead, so React
+    // redraws it just after, with the new ones.
+    const settled =
+      next.words.length > previous.words.length ? previous.words.length - 1 : previous.words.length;
+    for (let at = 0; at < settled; at++) {
       if (at !== from && at !== to && previous.words[at] !== next.words[at]) return false;
     }
     const changed = to === from ? [to] : [from, to];
@@ -1133,21 +1236,35 @@ export function TypingSurface({
                 else ghostRefs.current.delete(ghost.key);
               }}
               aria-hidden="true"
+              data-racer-caret=""
               // Light: other racers' carets are a hint beside the text, never on par with yours.
               className="pointer-events-none invisible absolute top-0 left-0 w-[2px] rounded-full opacity-40"
               style={{ background: ghost.color ?? "var(--tl-fg-subtle)" }}
-            >
-              <span
-                className="absolute top-full left-0 mt-px rounded-sm px-1 font-sans text-[10px] leading-tight font-medium whitespace-nowrap text-white opacity-90"
-                style={{ background: ghost.color ?? "var(--tl-fg-muted)" }}
-              >
-                {ghost.label}
-              </span>
-            </div>
+            />
           ))}
           {wordNodes}
         </div>
       </div>
+      {ghosts && ghosts.length > 0 && (
+        // The racers' names, above their carets: outside the text's box, which would clip
+        // the ones on its first line.
+        <div aria-hidden="true" dir="ltr" className="pointer-events-none absolute inset-0 z-10">
+          {ghosts.map((ghost) => (
+            <span
+              key={ghost.key}
+              ref={(element) => {
+                if (element) tagRefs.current.set(ghost.key, element);
+                else tagRefs.current.delete(ghost.key);
+              }}
+              data-racer-name=""
+              className="invisible absolute top-0 left-0 max-w-32 truncate rounded-sm px-1 font-sans text-[10px] leading-tight font-medium text-white opacity-95"
+              style={{ background: ghost.color ?? "var(--tl-fg-muted)" }}
+            >
+              {ghost.label}
+            </span>
+          ))}
+        </div>
+      )}
       {ghosts && ghosts.length > 0 && !isCode && (
         <>
           {(["up", "down"] as const).map((edge) => (
@@ -1245,7 +1362,11 @@ const Word = memo(function Word({
 
   // A word keeps the space after it: a line can't start with a space that didn't fit.
   return (
-    <span data-w={index} className={word.separator === " " ? "whitespace-nowrap" : undefined}>
+    // Not in code: it never wraps, and "nowrap" would swallow the indent at a line's start.
+    <span
+      data-w={index}
+      className={!isCode && word.separator === " " ? "whitespace-nowrap" : undefined}
+    >
       {isCode && word.indent && <span aria-hidden="true">{word.indent}</span>}
       <span
         ref={current ? currentRef : undefined}

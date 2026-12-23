@@ -1,6 +1,7 @@
 import {
   createRoomSchema,
   emptySchema,
+  ghostRaceSchema,
   joinRoomSchema,
   queueJoinSchema,
   quickRaceSchema,
@@ -38,9 +39,9 @@ export function registerRaceHandlers(
     await matchmaking.leave(auth.userId);
     return race.quick(auth.userId, input.language);
   });
-  bindAcked(socket, "room:ghost", quickRaceSchema, async (input, auth) => {
+  bindAcked(socket, "room:ghost", ghostRaceSchema, async (input, auth) => {
     await matchmaking.leave(auth.userId);
-    return race.ghost(auth.userId, input.language);
+    return race.ghost(auth.userId, input.language, input.username);
   });
   bindAcked(socket, "room:rematch", emptySchema, async (_input, auth) => {
     await matchmaking.leave(auth.userId);

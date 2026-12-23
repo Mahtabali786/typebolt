@@ -140,8 +140,8 @@ export function PeriodChampions({ period }: { period: ChampionPeriod }) {
   );
 }
 
-/** Tournament winners or the all-time record holders, as a wall of champions. */
-export function ChampionWall({ kind }: { kind: "competition" | "hall" }) {
+/** The all-time record holders, as a wall of champions. */
+export function ChampionWall() {
   const champions = useChampions();
   if (champions.isPending) {
     return (
@@ -153,22 +153,18 @@ export function ChampionWall({ kind }: { kind: "competition" | "hall" }) {
     );
   }
   if (champions.error) return <Alert tone="error">{errorMessage(champions.error)}</Alert>;
-  const list = kind === "hall" ? champions.data.hallOfFame : champions.data.tournaments;
+  const list = champions.data.hallOfFame;
   return (
     <section className="flex flex-col gap-3">
       <p className="text-sm text-fg-muted">
-        {kind === "hall"
-          ? "The all-time record holder of every English speed board."
-          : "Winners of the latest weekly cups, newest first."}
+        The all-time record holder of every English speed board.
       </p>
       {list.length === 0 ? (
         <div className="lb-card px-6 py-12 text-center">
           <Icon name="laurel" className="mx-auto size-10 text-accent" />
           <p className="mt-2 font-semibold">No champions yet</p>
           <p className="mt-1 text-sm text-fg-muted">
-            {kind === "hall"
-              ? "Finish a verified test to set the first record."
-              : "Join the weekly cup to become its first champion."}
+            Finish a verified test to set the first record.
           </p>
         </div>
       ) : (
@@ -177,7 +173,7 @@ export function ChampionWall({ kind }: { kind: "competition" | "hall" }) {
             <ChampionCard
               key={`${champion.label}-${String(index)}`}
               champion={champion}
-              caption={kind === "hall" ? `${champion.label} record` : champion.label}
+              caption={`${champion.label} record`}
             />
           ))}
         </div>

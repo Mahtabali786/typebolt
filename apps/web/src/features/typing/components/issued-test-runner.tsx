@@ -1,6 +1,6 @@
 "use client";
 
-import { buildTest, type IssuedTest } from "@typinglab/shared";
+import { buildTest, type IssuedTest, type TypingResult } from "@typinglab/shared";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { cx } from "@/lib/cx";
@@ -8,6 +8,7 @@ import { cx } from "@/lib/cx";
 import { useResultSaving, type SavingState } from "../hooks/use-result-saving";
 import { useSwallowAfterFinish } from "../hooks/use-swallow-after-finish";
 import { useTypingInput } from "../hooks/use-typing-input";
+import { CapsLockNotice } from "./caps-lock-notice";
 import { BackgroundEffect } from "./background-effect";
 import { useTypingPreferences } from "../hooks/use-typing-preferences";
 import { TYPING_FONT_VARIABLES } from "../lib/fonts";
@@ -35,7 +36,7 @@ export interface IssuedTestRunnerProps {
   onNext: () => void;
   nextLabel: string;
   /** Replaces the default result view (exams show their own report). */
-  renderResult?: (saving: SavingState) => ReactNode;
+  renderResult?: (saving: SavingState, result: TypingResult) => ReactNode;
   /** Screen-reader label for the hidden input. */
   inputLabel?: string;
   /** Ignore typing for now (a race countdown); the text is already visible. */
@@ -157,7 +158,7 @@ export function IssuedTestRunner({
       <div className="flex flex-col gap-8">
         {header}
         {renderResult ? (
-          renderResult(saving)
+          renderResult(saving, result)
         ) : (
           <ResultView
             result={result}
@@ -235,6 +236,7 @@ export function IssuedTestRunner({
           still={motion === null}
           particles={preferences.display.particleEffects}
         />
+        <CapsLockNotice />
         <textarea
           data-typing-input
           ref={input}

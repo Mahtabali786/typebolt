@@ -111,25 +111,31 @@ export const raceRepository = {
 
   /**
    * The fastest race run: the player's own (`userId`), or anyone's since `since` other than
-   * `excludeUserId`. Null when there is none, or its speed samples are unreadable.
+   * `excludeUserId`; or one given attempt. Null when there is none, or its speed samples are
+   * unreadable.
    */
   async bestRun(query: {
     language: string;
     userId?: string;
     since?: Date;
     excludeUserId?: string;
+    attemptId?: string;
   }): Promise<GhostRun | null> {
     const base = raceRuns(query.language, query.userId, query.since);
     const row = await prisma.typingResult.findFirst({
       where: {
-        attempt: {
-          ...base,
-          // Someone else's run: an active, signed-up account (guests can race their own).
-          ...(query.excludeUserId !== undefined && {
-            userId: { not: query.excludeUserId },
-            user: { status: "ACTIVE", isGuest: false },
-          }),
-        },
+        attempt:
+          query.attemptId !== undefined
+            ? { id: query.attemptId }
+            : {
+                ...base,
+                // Someone else's run: an active, signed-up account whose profile is public
+                // (guests can race their own).
+                ...(query.excludeUserId !== undefined && {
+                  userId: { not: query.excludeUserId },
+                  user: { status: "ACTIVE", isGuest: false, profile: { visibility: "PUBLIC" } },
+                }),
+              },
       },
       orderBy: [{ wpm: "desc" }, { createdAt: "asc" }],
       select: {

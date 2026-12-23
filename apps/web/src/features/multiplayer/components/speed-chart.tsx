@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 
 import { smoothArea, smoothPath } from "@/components/charts/smooth-path";
+import { cx } from "@/lib/cx";
 
 export interface SpeedSeries {
   label: string;
@@ -16,6 +17,8 @@ const H = 230;
 const PAD = { top: 22, right: 16, bottom: 26, left: 38 };
 /** Below this width the chart keeps its layout and scales down instead. */
 const MIN_W = 360;
+/** How near (in chart units) the pointer must be to another racer's line to pick it out. */
+const NEAR_PX = 16;
 
 /** Tracks an element's width (for a chart drawn at its real size, so text stays crisp). */
 function useWidth<T extends HTMLElement>(fallback: number) {
@@ -71,27 +74,39 @@ function Pill({
 
 /**
  * Speed during the race: the player's smoothed speed (with its raw per-second speed faintly
- * behind), against one rival, with the player's average and peak marked. Drawn at the real
- * width of its container; hover or arrow keys read out any second; a table view is below.
+ * behind), against every other racer in light lines, with the player's average and peak
+ * marked. Drawn at the real width of its container; hover or arrow keys read out any
+ * second; a table view is below.
  */
 export function SpeedChart({
   mine,
   raw,
-  rival,
+  others,
   average,
 }: {
   mine: SpeedSeries;
-  /** The player's unsmoothed speed per second, drawn faintly. */
+  /** The player's raw speed per second (lightly smoothed), drawn faintly. */
   raw: number[] | null;
-  rival: SpeedSeries | null;
+  /** Everyone else who raced, best placed first. */
+  others: readonly SpeedSeries[];
   average: number;
 }) {
   const id = useId();
   const [box, measured] = useWidth<HTMLDivElement>(640);
   const W = Math.max(MIN_W, measured);
   const [hover, setHover] = useState<number | null>(null);
-  const length = Math.max(mine.values.length, rival?.values.length ?? 0, 2);
-  const top = Math.max(40, ...mine.values, ...(rival?.values ?? []), average);
+  // The racer whose line is picked out (pointer near it, or their name hovered); the others
+  // stay faint so your own line reads clearly.
+  const [focus, setFocus] = useState<string | null>(null);
+  const length = Math.max(mine.values.length, ...others.map((series) => series.values.length), 2);
+  // Every line counts towards the top, the raw one too: nothing is drawn off the chart.
+  const top = Math.max(
+    40,
+    ...mine.values,
+    ...(raw ?? []),
+    ...others.flatMap((series) => series.values),
+    average,
+  );
   const step = top > 150 ? 40 : 20;
   const yMax = Math.ceil((top * 1.12) / step) * step;
   const x = (second: number) => PAD.left + (second / (length - 1)) * (W - PAD.left - PAD.right);
@@ -99,7 +114,6 @@ export function SpeedChart({
   const points = (values: number[]) =>
     values.map((value, second) => ({ x: x(second), y: y(value) }));
   const minePoints = points(mine.values);
-  const rivalPoints = rival ? points(rival.values) : [];
   const peak = mine.values.reduce(
     (best, value, second) => (value > best.value ? { value, second } : best),
     { value: 0, second: 0 },
@@ -113,14 +127,27 @@ export function SpeedChart({
   const last = (values: number[]) =>
     values.length > 0 ? { x: x(values.length - 1), y: y(values.at(-1) ?? 0) } : null;
   const mineEnd = last(mine.values);
-  const rivalEnd = rival ? last(rival.values) : null;
-  const shown = [mine, ...(rival ? [rival] : [])];
+  const shown = [mine, ...others];
 
-  const pick = (clientX: number, rect: DOMRect) => {
+  const pick = (clientX: number, clientY: number, rect: DOMRect) => {
     const local = ((clientX - rect.left) / rect.width) * W;
-    const second = Math.round(((local - PAD.left) / (W - PAD.left - PAD.right)) * (length - 1));
-    setHover(Math.min(length - 1, Math.max(0, second)));
+    const second = Math.min(
+      length - 1,
+      Math.max(0, Math.round(((local - PAD.left) / (W - PAD.left - PAD.right)) * (length - 1))),
+    );
+    setHover(second);
+    // The other racer whose line is nearest the pointer at that second, if it's close.
+    const localY = ((clientY - rect.top) / rect.height) * H;
+    let nearest: { label: string; distance: number } | null = null;
+    for (const series of others) {
+      const value = series.values[second];
+      if (value === undefined) continue;
+      const distance = Math.abs(y(value) - localY);
+      if (distance < (nearest?.distance ?? NEAR_PX)) nearest = { label: series.label, distance };
+    }
+    setFocus(nearest?.label ?? null);
   };
+  const picked = others.find((series) => series.label === focus) ?? null;
 
   // The peak's pill sits above the point, kept inside the plot.
   const peakX = Math.min(W - PAD.right - 34, Math.max(PAD.left + 34, x(peak.second)));
@@ -132,12 +159,42 @@ export function SpeedChart({
           Speed during the race
         </figcaption>
         <div className="flex flex-wrap items-center gap-4 text-xs text-fg-muted">
-          {shown.map((series) => (
-            <span key={series.label} className="flex items-center gap-1.5">
-              <span className="h-0.5 w-4 rounded-full" style={{ background: series.color }} />
-              {series.label}
-            </span>
-          ))}
+          {shown.map((series) => {
+            const theirs = series !== mine;
+            const lit = !theirs || focus === series.label;
+            return (
+              <span
+                key={series.label}
+                // Hovering a name picks out that racer's line.
+                onPointerEnter={
+                  theirs
+                    ? () => {
+                        setFocus(series.label);
+                      }
+                    : undefined
+                }
+                onPointerLeave={
+                  theirs
+                    ? () => {
+                        setFocus(null);
+                      }
+                    : undefined
+                }
+                className={cx(
+                  "flex items-center gap-1.5 transition-opacity",
+                  theirs && "cursor-default",
+                  focus !== null && !lit && "opacity-50",
+                  focus === series.label && "font-semibold text-fg",
+                )}
+              >
+                <span
+                  className={cx("w-4 rounded-full", lit ? "h-1" : "h-0.5")}
+                  style={{ background: series.color, opacity: lit ? 1 : 0.45 }}
+                />
+                {series.label}
+              </span>
+            );
+          })}
           <span className="flex items-center gap-1.5">
             <span className="w-4 border-t-2 border-dashed border-warning" />
             Your Ø
@@ -153,10 +210,11 @@ export function SpeedChart({
           aria-label={`Your speed peaked at ${String(peak.value)} wpm; your average was ${String(average)} wpm.`}
           tabIndex={0}
           onPointerMove={(event) => {
-            pick(event.clientX, event.currentTarget.getBoundingClientRect());
+            pick(event.clientX, event.clientY, event.currentTarget.getBoundingClientRect());
           }}
           onPointerLeave={() => {
             setHover(null);
+            setFocus(null);
           }}
           onKeyDown={(event) => {
             if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
@@ -223,28 +281,44 @@ export function SpeedChart({
               className="animate-[tl-fade-up_0.9s_ease-out_0.3s_both]"
             />
           )}
-          {rival && (
+          {/* The other racers: very faint behind your line, until one is picked out. */}
+          {others.map((series) => (
             <path
-              d={smoothPath(rivalPoints)}
+              key={series.label}
+              d={smoothPath(points(series.values))}
               pathLength={1}
               fill="none"
-              stroke={rival.color}
-              strokeWidth="2"
+              stroke={series.color}
+              strokeOpacity={focus === series.label ? 0 : focus ? 0.1 : 0.22}
+              strokeWidth="1.25"
               strokeLinejoin="round"
               strokeLinecap="round"
-              className="tl-draw"
+              className="tl-draw transition-[stroke-opacity] duration-200"
             />
-          )}
+          ))}
           <path
             d={smoothPath(minePoints)}
             pathLength={1}
             fill="none"
             stroke={mine.color}
+            strokeOpacity={picked ? 0.45 : 1}
             strokeWidth="2.5"
             strokeLinejoin="round"
             strokeLinecap="round"
-            className="tl-draw"
+            className="tl-draw transition-[stroke-opacity] duration-200"
           />
+          {/* The picked-out racer, on top: bold and in full colour. */}
+          {picked && (
+            <path
+              d={smoothPath(points(picked.values))}
+              fill="none"
+              stroke={picked.color}
+              strokeWidth="2.75"
+              strokeLinejoin="round"
+              strokeLinecap="round"
+              style={{ filter: `drop-shadow(0 0 4px ${picked.color})` }}
+            />
+          )}
           <line
             x1={PAD.left}
             x2={W - PAD.right}
@@ -256,8 +330,11 @@ export function SpeedChart({
             strokeDasharray="5 4"
           />
           {[
-            rivalEnd && { point: rivalEnd, color: rival?.color ?? "" },
-            mineEnd && { point: mineEnd, color: mine.color },
+            ...others.map((series) => {
+              const end = last(series.values);
+              return end && { point: end, color: series.color, faint: focus !== series.label };
+            }),
+            mineEnd && { point: mineEnd, color: mine.color, faint: false },
           ].map(
             (end, index) =>
               end && (
@@ -265,8 +342,9 @@ export function SpeedChart({
                   key={index}
                   cx={end.point.x}
                   cy={end.point.y}
-                  r="3.5"
+                  r={end.faint ? 2.5 : 3.5}
                   fill={end.color}
+                  fillOpacity={end.faint ? 0.3 : 1}
                   stroke="var(--tl-surface)"
                   strokeWidth="1.5"
                   className="animate-[tl-fade-up_0.4s_ease-out_1s_both]"
@@ -317,7 +395,8 @@ export function SpeedChart({
                 stroke="var(--tl-fg-subtle)"
                 strokeDasharray="3 3"
               />
-              {[rival, mine].map((series) =>
+              {/* Dots for your line and the picked-out one; the rest stay in the readout. */}
+              {[picked, mine].map((series) =>
                 series?.values[hover] !== undefined ? (
                   <circle
                     key={series.label}
@@ -343,7 +422,14 @@ export function SpeedChart({
           >
             <p className="mb-1 text-fg-muted">{hover} s</p>
             {shown.map((series) => (
-              <p key={series.label} className="flex items-center justify-between gap-3">
+              <p
+                key={series.label}
+                className={cx(
+                  "flex items-center justify-between gap-3",
+                  focus !== null && series !== mine && focus !== series.label && "opacity-50",
+                  focus === series.label && "font-semibold",
+                )}
+              >
                 <span className="flex items-center gap-1.5 text-fg-muted">
                   <span className="size-2 rounded-full" style={{ background: series.color }} />
                   {series.label}
@@ -362,7 +448,11 @@ export function SpeedChart({
               <tr>
                 <th className="text-start font-medium">Second</th>
                 <th className="text-end font-medium">{mine.label}</th>
-                {rival && <th className="text-end font-medium">{rival.label}</th>}
+                {others.map((series) => (
+                  <th key={series.label} className="text-end font-medium">
+                    {series.label}
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
@@ -370,7 +460,11 @@ export function SpeedChart({
                 <tr key={second}>
                   <td>{second}</td>
                   <td className="text-end">{mine.values[second] ?? "–"}</td>
-                  {rival && <td className="text-end">{rival.values[second] ?? "–"}</td>}
+                  {others.map((series) => (
+                    <td key={series.label} className="text-end">
+                      {series.values[second] ?? "–"}
+                    </td>
+                  ))}
                 </tr>
               ))}
             </tbody>

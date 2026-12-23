@@ -26,6 +26,7 @@ import {
   Failed,
   HistoryCard,
   KeyboardCard,
+  KeyImpactCard,
   KpiCards,
   Loading,
   MistypedKeysCard,
@@ -68,7 +69,6 @@ function Sidebar() {
     { href: "/settings", label: "Settings", icon: "settings" },
     { href: "/achievements", label: "Achievements", icon: "trophy" },
     { href: "/practice", label: "Practice weak keys", icon: "target" },
-    { href: "/academy", label: "Help & lessons", icon: "help" },
   ];
   const share = async () => {
     if (!user) return;
@@ -110,7 +110,7 @@ function Sidebar() {
           onClick={() => {
             void share();
           }}
-          className="mt-1 inline-flex items-center gap-1.5 rounded-lg bg-(--an) px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90"
+          className="mt-1 inline-flex items-center gap-1.5 rounded-lg bg-(--an) px-3 py-1.5 text-xs font-semibold text-accent-fg hover:opacity-90"
         >
           {copied ? "Link copied" : "Share now"}
           <Icon name="arrow" className="size-3.5" />
@@ -258,6 +258,11 @@ export function AnalyticsDashboard() {
           </div>
           <Ready query={keys}>{(data) => <MistypedKeysCard keys={data} />}</Ready>
           <Ready query={keys}>{(data) => <SlowKeysCard keys={data} />}</Ready>
+          {keys.data?.impact && (
+            <div className="min-w-0 md:col-span-2">
+              <KeyImpactCard impact={keys.data.impact} />
+            </div>
+          )}
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">

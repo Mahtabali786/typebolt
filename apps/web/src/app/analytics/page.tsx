@@ -4,7 +4,7 @@ import { SiteHeader } from "@/components/site-header";
 import { AnalyticsDashboard } from "@/features/analytics/components/analytics-dashboard";
 import { RequireAuth } from "@/features/auth/components/require-auth";
 
-export const metadata: Metadata = { title: "Analytics" };
+export const metadata: Metadata = { title: "Analytics", robots: { index: false } };
 
 export default function AnalyticsPage() {
   return (

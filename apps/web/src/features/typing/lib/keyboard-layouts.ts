@@ -10,6 +10,22 @@ import { FINGER_COLUMNS, FINGERS, type Finger, type KeyboardLayout } from "@typi
 export type { Finger };
 export { FINGERS };
 
+/**
+ * Soft tints per finger (finger colours option), the same on every theme: dark labels on
+ * pastel keys, mixed into the theme's surface so they sit well on dark themes too.
+ */
+export const FINGER_TINT: Record<Finger, string> = {
+  "left-pinky": "#f4c0d1",
+  "left-ring": "#f5c4b3",
+  "left-middle": "#fac775",
+  "left-index": "#c0dd97",
+  "right-index": "#9fe1cb",
+  "right-middle": "#b5d4f4",
+  "right-ring": "#cecbf6",
+  "right-pinky": "#f4c0d1",
+  thumb: "#d3d1c7",
+};
+
 interface LayoutRows {
   /** Unshifted characters per row (number, top, home, bottom). */
   base: [string, string, string, string];

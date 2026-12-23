@@ -591,19 +591,21 @@ export type TypingDisplay = {
 } & { appearance: Appearance };
 
 /**
- * Defaults: a quiet, minimal test in the style of the fastest typing sites. A dark neutral
- * Carbon theme with the Mesh backdrop, Roboto Mono at 28 px with 1.6 line spacing, four lines, a smooth line caret, the
+ * Defaults: a quiet, minimal test in the style of the fastest typing sites. The plain
+ * Light theme with no backdrop pattern, Roboto Mono at 28 px with 1.6 line spacing, four lines, a smooth line caret, the
  * four live stats, letters that simply change colour (no animations or effects), no keyboard.
  */
 export const DEFAULT_TYPING_DISPLAY: TypingDisplay = {
-  theme: "carbon",
+  theme: "light",
   accent: null,
   font: "roboto-mono",
   fontSize: 28,
   lineHeight: 1.6,
   fontWeight: 400,
-  letterSpacing: 0,
-  wordSpacing: 0,
+  // A touch of air between letters and a clear gap between words (0.6 em + 0.15 em):
+  // easier to read ahead at speed, with the font's own shapes kept.
+  letterSpacing: 0.02,
+  wordSpacing: 0.15,
   visibleLines: 4,
   textWidth: "normal",
   motion: "minimal",
@@ -628,7 +630,7 @@ export const DEFAULT_TYPING_DISPLAY: TypingDisplay = {
   caretFxLevel: 3,
   caretFxThresholds: [...DEFAULT_CARET_THRESHOLDS],
   caretFxIntensity: 70,
-  backgroundPattern: true,
+  backgroundPattern: false,
   patternStyle: "mesh",
   patternStrength: 50,
   showTimer: true,
