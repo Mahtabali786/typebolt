@@ -1,6 +1,7 @@
 import type { RacesPlayed } from "@typinglab/shared";
 
 import { prisma } from "../../services/database.js";
+import { TtlCache } from "../../utils/cache.js";
 
 /**
  * Finished races per language for the lobby's "Races played" table: today (so far),
@@ -8,10 +9,9 @@ import { prisma } from "../../services/database.js";
  * The lobby polls it, so the answer is cached briefly.
  */
 
-const CACHE_MS = 60_000;
 const DAY_MS = 86_400_000;
 
-let cached: { at: number; value: RacesPlayed } | null = null;
+const cache = new TtlCache(60_000, 10 * 60_000);
 
 interface Row {
   language: string;
@@ -21,9 +21,13 @@ interface Row {
   last30: bigint;
 }
 
-export async function racesPlayed(now = new Date()): Promise<RacesPlayed> {
-  if (cached && now.getTime() - cached.at < CACHE_MS) return cached.value;
+export function racesPlayed(now = new Date()): Promise<RacesPlayed> {
+  // Keyed by day, so yesterday's count is never shown as today's.
+  const day = now.toISOString().slice(0, 10);
+  return cache.get(day, () => countRaces(now), now.getTime());
+}
 
+async function countRaces(now: Date): Promise<RacesPlayed> {
   const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   const yesterday = new Date(today.getTime() - DAY_MS);
   // "Last 7 days" and "last 30 days" include today.
@@ -50,7 +54,7 @@ export async function racesPlayed(now = new Date()): Promise<RacesPlayed> {
   }));
   const sum = (key: "today" | "yesterday" | "last7Days" | "last30Days") =>
     languages.reduce((total, row) => total + row[key], 0);
-  const value: RacesPlayed = {
+  return {
     total: {
       today: sum("today"),
       yesterday: sum("yesterday"),
@@ -59,6 +63,4 @@ export async function racesPlayed(now = new Date()): Promise<RacesPlayed> {
     },
     languages,
   };
-  cached = { at: now.getTime(), value };
-  return value;
 }

@@ -34,9 +34,11 @@ import {
  * Leaderboards. A board's full ranking is computed by one query and cached for a minute
  * (`rankings`), then paged in memory. Every page of a board, the viewer's own rank and the
  * friends view (the global ranking filtered to friends, ranks recounted) come from the same
- * snapshot, so they never contradict each other. Boards are at most a minute stale.
+ * snapshot, so they never contradict each other. A board in use is at most a minute stale;
+ * the first visitor after a quiet spell sees the last one (up to five minutes old) at once
+ * while it is computed again.
  */
-const rankings = new TtlCache(60_000);
+const rankings = new TtlCache(60_000, 4 * 60_000);
 
 interface Snapshot<R> {
   rows: R[];
@@ -87,16 +89,30 @@ async function paginate<R extends { user_id: string }>(
   return { page, me, total: ranked.length, circle };
 }
 
-/** Display details for the users on a page (and the viewer). */
+type Players = Map<string, Awaited<ReturnType<typeof leaderboardRepository.players>>[number]>;
+
+async function loadPlayers(userIds: string[]): Promise<Players> {
+  const ids = [...new Set(userIds)];
+  if (ids.length === 0) return new Map();
+  return new Map((await leaderboardRepository.players(ids)).map((user) => [user.id, user]));
+}
+
+/** Loads the display details for a page (and the viewer), then builds its entries. */
 async function decorate<R extends { user_id: string }, E>(
   paged: Pick<Paged<R>, "page" | "me">,
   build: (row: R) => E,
 ) {
-  const ids = [...paged.page.map((entry) => entry.row.user_id)];
+  const ids = paged.page.map((entry) => entry.row.user_id);
   if (paged.me) ids.push(paged.me.row.user_id);
-  const players = new Map(
-    (await leaderboardRepository.players(ids)).map((user) => [user.id, user]),
-  );
+  return dress(paged, await loadPlayers(ids), build);
+}
+
+/** The entries of a page (and the viewer's own) with their display details. */
+function dress<R extends { user_id: string }, E>(
+  paged: Pick<Paged<R>, "page" | "me">,
+  players: Players,
+  build: (row: R) => E,
+) {
   const entry = ({ row, rank }: { row: R; rank: number }) => {
     const user = players.get(row.user_id);
     return {
@@ -178,14 +194,12 @@ export async function speedBoard(
     .slice(0, 3);
 
   const shown = [...paged.page, ...risers, ...(paged.me ? [paged.me] : [])];
-  const recent = new Map(
-    (
-      await leaderboardRepository.recentSpeeds(
-        [...new Set(shown.map(({ row }) => row.user_id))],
-        config,
-      )
-    ).map((entry) => [entry.user_id, entry.wpm.map(round1)]),
-  );
+  const shownIds = [...new Set(shown.map(({ row }) => row.user_id))];
+  const [speeds, players] = await Promise.all([
+    leaderboardRepository.recentSpeeds(shownIds, config),
+    loadPlayers(shownIds),
+  ]);
+  const recent = new Map(speeds.map((entry) => [entry.user_id, entry.wpm.map(round1)]));
   const build = (row: SpeedRow) => ({
     wpm: round1(row.wpm),
     accuracy: round1(row.accuracy),
@@ -196,8 +210,8 @@ export async function speedBoard(
     const row = shown.find((item) => item.rank === entry.rank)?.row;
     return { ...entry, change: row ? change(row, entry.rank) : null };
   };
-  const { entries, me } = await decorate(paged, build);
-  const climbers = await decorate({ page: risers, me: null }, build);
+  const { entries, me } = dress(paged, players, build);
+  const climbers = dress({ page: risers, me: null }, players, build);
   return {
     entries: entries.map(withChange),
     me: me ? withChange(me) : null,
@@ -339,12 +353,7 @@ export function previousStart(period: ChampionPeriod, start: Date): Date {
 async function championsOf(
   picks: { userId: string; wpm: number | null; accuracy: number | null; label: string; at: Date }[],
 ): Promise<Champion[]> {
-  const players = new Map(
-    (await leaderboardRepository.players(picks.map((pick) => pick.userId))).map((user) => [
-      user.id,
-      user,
-    ]),
-  );
+  const players = await loadPlayers(picks.map((pick) => pick.userId));
   return picks.flatMap((pick) => {
     const user = players.get(pick.userId);
     if (!user) return [];
@@ -376,7 +385,12 @@ const speedPick = (row: SpeedRow, label: string) => ({
  * Daily, weekly and monthly champions (the leaders so far and the last winners), the latest
  * tournament winners and the all-time record holder of every speed board.
  */
-export async function champions(now = new Date()): Promise<Champions> {
+export function champions(now = new Date()): Promise<Champions> {
+  // Keyed by day: at midnight UTC the periods start over.
+  return rankings.get(`champions:${now.toISOString().slice(0, 10)}`, () => loadChampions(now));
+}
+
+async function loadChampions(now: Date): Promise<Champions> {
   const periods = await Promise.all(
     CHAMPION_PERIODS.map(async (period) => {
       const from = periodStart(period, now);

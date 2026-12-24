@@ -23,6 +23,7 @@ import { chartPoints, type ChartPoint } from "@/features/analytics/lib/points";
 import { useAuth } from "@/features/auth/api";
 import { useGuestStats } from "@/features/typing/lib/guest-history";
 import { errorMessage } from "@/lib/api-client";
+import { wasSignedIn } from "@/lib/session-hint";
 
 import {
   useKeyReport,
@@ -84,7 +85,10 @@ export function PracticeDashboard() {
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
-  const { isAuthenticated, isLoading: authLoading } = useAuth();
+  const { isAuthenticated, isLoading: sessionLoading } = useAuth();
+  // A browser that wasn't signed in last time gets the visitor's page straight away, without
+  // waiting for the server to say so; the account's page replaces it if there is one.
+  const authLoading = sessionLoading && wasSignedIn();
   const guest = !authLoading && !isAuthenticated;
   const signedIn = isAuthenticated;
 
@@ -189,7 +193,8 @@ export function PracticeDashboard() {
   const startParam = params.get("start");
   const drillParam = params.get("drill");
   useEffect(() => {
-    if (startParam === null || authLoading) return;
+    // Which kind of drill to start does depend on the answer: that waits for it.
+    if (startParam === null || sessionLoading) return;
     // After this render: starting a drill updates the page.
     const timer = window.setTimeout(() => {
       if (started.current) return;
@@ -207,7 +212,7 @@ export function PracticeDashboard() {
     };
     // Runs once per visit with `start`; `play` and the rest are read as they are then.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [startParam, authLoading]);
+  }, [startParam, sessionLoading]);
 
   if (playing) {
     // Within the plan, "next" moves on to the next step; after the last, back to the plan.
@@ -265,12 +270,7 @@ export function PracticeDashboard() {
   return (
     <div className="pr-root flex flex-col gap-5">
       <header className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="pr-title text-4xl sm:text-5xl">Practice</h1>
-          <p className="mt-2 text-fg-muted">
-            Sharpen your skills with focused drills and personalised practice.
-          </p>
-        </div>
+        <PracticeTitle />
         {signedIn && streak > 0 && (
           <Link href="/achievements" className="pr-streak">
             <Icon name="flame" className="size-5" filled />
@@ -401,6 +401,27 @@ export function PracticeDashboard() {
           </section>
         )
       )}
+    </div>
+  );
+}
+
+/** The page before its scripts run, in the server's HTML: the heading and the plan's place. */
+export function PracticeLoading() {
+  return (
+    <div className="pr-root flex flex-col gap-5">
+      <PracticeTitle />
+      <div className="h-52 animate-pulse rounded-2xl bg-surface-muted" aria-hidden="true" />
+    </div>
+  );
+}
+
+function PracticeTitle() {
+  return (
+    <div>
+      <h1 className="pr-title text-4xl sm:text-5xl">Practice</h1>
+      <p className="mt-2 text-fg-muted">
+        Sharpen your skills with focused drills and personalised practice.
+      </p>
     </div>
   );
 }

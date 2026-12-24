@@ -80,6 +80,12 @@ const nextConfig: NextConfig = {
   headers: () =>
     Promise.resolve([
       { source: "/:path*", headers: securityHeaders },
+      // Public answers Vercel's CDN may keep for as long as the API says (its edge-cache.ts):
+      // by default it doesn't cache what a rewrite brings from another host.
+      ...["/api/v1/platform", "/api/v1/races/played"].map((source) => ({
+        source,
+        headers: [{ key: "x-vercel-enable-rewrite-caching", value: "1" }],
+      })),
       // API answers are data, not pages: never listed in search (app/robots.ts).
       { source: "/api/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex" }] },
       // Pages opened from email links carry single-use tokens in the URL: never leak them

@@ -38,6 +38,7 @@ import { HttpError } from "../../utils/http-error.js";
 import { logger } from "../../utils/logger.js";
 import { recordLessonAttempt } from "../academy/academy.progress.js";
 import { awardForTest } from "../achievements/achievements.engine.js";
+import { scheduledContests } from "../contests/contests.cache.js";
 import {
   checkCompetitionSubmission,
   isRankedAttempt,
@@ -421,6 +422,8 @@ export async function submitTest(
           { challenge: challengePassed, lesson: lesson?.passed === true },
         )
       : null;
+
+  if (contestRow) scheduledContests.invalidate(contestRow.code);
 
   return {
     attemptId,

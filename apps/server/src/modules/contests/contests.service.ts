@@ -30,6 +30,7 @@ import { Prisma } from "../../generated/prisma/client.js";
 import { HttpError } from "../../utils/http-error.js";
 import { toPage } from "../../utils/http/pagination.js";
 import type { Page } from "../../utils/http/response.js";
+import { scheduledContests } from "./contests.cache.js";
 import { issueAttempt } from "../tests/tests.service.js";
 import {
   contestsRepository,
@@ -115,7 +116,13 @@ export async function getWeeklyContest(
 }
 
 /** A competition the site runs on a schedule: opened once, by whoever asks first. */
-async function scheduledContest(
+function scheduledContest(
+  ...args: Parameters<typeof loadScheduledContest>
+): Promise<ContestSummary> {
+  return scheduledContests.get(args[0], () => loadScheduledContest(...args));
+}
+
+async function loadScheduledContest(
   code: string,
   name: string,
   language: LanguageCode,

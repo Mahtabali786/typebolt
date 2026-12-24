@@ -8,6 +8,15 @@ export const SIGNED_IN_HINT_KEY = "typinglab:signed-in";
 /** Runs in <head> before the first paint. */
 export const sessionHintScript = `(function(){try{if(localStorage.getItem("${SIGNED_IN_HINT_KEY}")==="1")document.documentElement.dataset.signedIn=""}catch(_){}})();`;
 
+/** Whether this browser was signed in last time (false when unknown). */
+export function wasSignedIn(): boolean {
+  try {
+    return localStorage.getItem(SIGNED_IN_HINT_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 /** Records what the session check found, for the next first paint. */
 export function rememberSignedIn(signedIn: boolean): void {
   try {

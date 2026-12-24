@@ -11,8 +11,21 @@ import { PrismaClient } from "../generated/prisma/client.js";
  */
 export const DATABASE_SESSION_OPTIONS = "-c TimeZone=UTC";
 
+/**
+ * How long an unused connection stays open. The driver's default is 10 seconds, so on a quiet
+ * site nearly every visitor paid for a new connection (TCP, TLS and sign-in: half a second
+ * with a database in another region). Kept under the five minutes after which hosted
+ * databases commonly suspend and drop connections themselves.
+ */
+const CONNECTION_IDLE_MS = 4 * 60_000;
+
 export const prisma = new PrismaClient({
-  adapter: new PrismaPg({ connectionString: env.DATABASE_URL, options: DATABASE_SESSION_OPTIONS }),
+  adapter: new PrismaPg({
+    connectionString: env.DATABASE_URL,
+    options: DATABASE_SESSION_OPTIONS,
+    idleTimeoutMillis: CONNECTION_IDLE_MS,
+    keepAlive: true,
+  }),
 });
 
 /** Resolves `true` when the database answers within `timeoutMs`. Never throws. */

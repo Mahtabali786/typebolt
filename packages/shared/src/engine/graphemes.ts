@@ -3,7 +3,11 @@
  * reader perceives as one symbol — never a UTF-16 code unit. See docs/TYPING_ENGINE.md §1.
  */
 
-const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+/** Made on first use: creating one takes long enough to notice while a page starts. */
+let segmenter: Intl.Segmenter | undefined;
+
+/** Printable ASCII and "\n": every character is its own cluster (unlike "\r\n"). */
+const SIMPLE = /^[\x20-\x7e\n]*$/;
 
 /** Canonical composition, so `"é"` and `"é"` compare equal. */
 export function normalize(text: string): string {
@@ -12,6 +16,8 @@ export function normalize(text: string): string {
 
 /** Splits text into grapheme clusters. */
 export function graphemes(text: string): string[] {
+  if (SIMPLE.test(text)) return text.split("");
+  segmenter ??= new Intl.Segmenter(undefined, { granularity: "grapheme" });
   return Array.from(segmenter.segment(text), (part) => part.segment);
 }
 

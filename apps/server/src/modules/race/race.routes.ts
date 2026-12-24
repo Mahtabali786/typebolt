@@ -10,6 +10,8 @@ import { Router } from "express";
 import { z } from "zod";
 
 import { prisma } from "../../services/database.js";
+import { TtlCache } from "../../utils/cache.js";
+import { cacheAtEdge } from "../../utils/http/edge-cache.js";
 import { HttpError } from "../../utils/http-error.js";
 import { findActiveSeason } from "../rating/rating.service.js";
 import { handle } from "../../utils/http/handler.js";
@@ -18,6 +20,9 @@ import { raceHistory, raceResult } from "./race.history.js";
 import { raceRepository } from "./race.repository.js";
 import { getRaceService } from "./race.instance.js";
 import { racesPlayed } from "./race.stats.js";
+
+/** The season is the same for everyone and changes four times a year. */
+const seasons = new TtlCache(60_000);
 
 // Mounted at /races. Live rooms are joined and played over Socket.IO; these are read-only.
 export const raceRoutes = Router()
@@ -30,7 +35,7 @@ export const raceRoutes = Router()
   .get(
     "/season",
     handle({ auth: "optional" }, async ({ auth }): Promise<RaceSeason | null> => {
-      const season = await findActiveSeason();
+      const season = await seasons.get("active", () => findActiveSeason());
       if (!season) return null;
       const mine = auth
         ? await prisma.competitionRating.findUnique({
@@ -68,7 +73,11 @@ export const raceRoutes = Router()
   )
   .get(
     "/played",
-    handle({}, () => racesPlayed()),
+    handle({}, async ({ res }) => {
+      const played = await racesPlayed();
+      cacheAtEdge(res, 60, 3600);
+      return played;
+    }),
   )
   .get(
     "/online",
